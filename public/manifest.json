@@ -1,0 +1,45 @@
+{
+  "name": "Movie Arena - Movies, Live Sports & Cinema",
+  "short_name": "Movie Arena",
+  "description": "Stream HD movies, trending TV series, live sports stadium matches, VIP cinema audio, and wildlife documentaries on Movie Arena.",
+  "start_url": "/",
+  "scope": "/",
+  "id": "/?app=movie-arena",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07080d",
+  "theme_color": "#f59e0b",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/movie_arena_192.png?v=5",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/movie_arena_512.png?v=5",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/movie_arena_maskable.png?v=5",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png?v=5",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "categories": [
+    "entertainment",
+    "movies",
+    "sports",
+    "video"
+  ]
+}

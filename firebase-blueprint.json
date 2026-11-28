@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile with roles (customer/employee/admin) and subscription state",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full display name of user"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address"
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether user email has been verified"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Selected avatar identifier"
+        },
+        "bio": {
+          "type": "string",
+          "description": "User bio"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "employee", "admin"]
+        },
+        "subscriptionType": {
+          "type": "string",
+          "enum": ["trial", "premium"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending_approval", "rejected"]
+        },
+        "trialExpiry": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "premiumExpiry": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "referralCode": {
+          "type": "string"
+        },
+        "referredBy": {
+          "type": "string"
+        },
+        "assignedStaffUid": {
+          "type": "string"
+        },
+        "playlists": {
+          "type": "array"
+        },
+        "moviePlaylists": {
+          "type": "array"
+        },
+        "favorites": {
+          "type": "array"
+        },
+        "watchHistory": {
+          "type": "array"
+        },
+        "activeDevices": {
+          "type": "array"
+        }
+      },
+      "required": ["fullName", "email", "role", "subscriptionType", "status"]
+    },
+    "WatchHistoryEntry": {
+      "title": "Watch History Entry",
+      "description": "User playback progress entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string" },
+        "posterPath": { "type": "string" },
+        "season": { "type": "number" },
+        "episode": { "type": "number" },
+        "progress": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "type"]
+    },
+    "Room": {
+      "title": "Coupling Room",
+      "description": "A synchronized watching room for social pairing, watch parties, or Smart TV sync",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "tv"]
+        },
+        "title": { "type": "string" },
+        "season": { "type": "number" },
+        "episode": { "type": "number" },
+        "overview": { "type": "string" },
+        "posterPath": { "type": "string" },
+        "backdropPath": { "type": "string" },
+        "playbackState": {
+          "type": "string",
+          "enum": ["playing", "paused", "idle"]
+        },
+        "videoServer": { "type": "string" },
+        "currentTime": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastEmote": { "type": "string" },
+        "lastEmoteTime": { "type": "string" },
+        "isRegisteredTv": { "type": "boolean" },
+        "members": { "type": "array" }
+      },
+      "required": ["hostUid", "mediaType", "playbackState"]
+    },
+    "RoomMember": {
+      "title": "Room Member Presence",
+      "description": "Active member presence inside a watch room",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name"]
+    },
+    "RoomChat": {
+      "title": "Room Chat Message",
+      "description": "Live chat message inside a synchronized watch room",
+      "type": "object",
+      "properties": {
+        "sender": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "message": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sender", "message"]
+    },
+    "PaymentVerification": {
+      "title": "Payment Verification Queue",
+      "description": "A payment claim sent by a customer with an MPESA receipt",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "amountPaid": { "type": "number" },
+        "screenshotUrl": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userName", "screenshotUrl", "status", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "Support Ticket",
+      "description": "User complaints or help requests routed to specific employee referring agent or admin",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "message": { "type": "string" },
+        "response": { "type": "string" },
+        "assignedToUid": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "message", "status", "createdAt"]
+    },
+    "MovieReview": {
+      "title": "Movie Review",
+      "description": "User review and rating for movies and series (PII-free)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "movieId": { "type": "string" },
+        "movieTitle": { "type": "string" },
+        "rating": { "type": "number" },
+        "reviewText": { "type": "string" },
+        "likes": { "type": "number" },
+        "isFlagged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "movieId", "rating", "reviewText"]
+    },
+    "IptvChannel": {
+      "title": "IPTV Channel",
+      "description": "Configured Live TV channel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "category": { "type": "string" },
+        "logo": { "type": "string" }
+      },
+      "required": ["name", "url"]
+    },
+    "VisitorSession": {
+      "title": "Visitor Session",
+      "description": "Authenticated user telemetry session keyed by auth UID",
+      "type": "object",
+      "properties": {
+        "visitorId": { "type": "string" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "activeTab": { "type": "string" },
+        "activeMedia": { "type": "string" },
+        "device": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["visitorId"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Primary user profiles (owner and admin read/write only)"
+    },
+    "users/{userId}/history/{historyId}": {
+      "schema": "WatchHistoryEntry",
+      "description": "User-scoped playback watch history"
+    },
+    "rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Real-time sync movie watching coupling and Smart TV pairing rooms"
+    },
+    "rooms/{roomId}/users/{memberId}": {
+      "schema": "RoomMember",
+      "description": "Active members connected to a watch room"
+    },
+    "rooms/{roomId}/chats/{chatId}": {
+      "schema": "RoomChat",
+      "description": "Live chat messages in a watch room"
+    },
+    "payments/{paymentId}": {
+      "schema": "PaymentVerification",
+      "description": "Manual MPESA subscription verification records"
+    },
+    "support/{ticketId}": {
+      "schema": "SupportTicket",
+      "description": "Support queries and agent drafting system"
+    },
+    "movie_reviews/{reviewId}": {
+      "schema": "MovieReview",
+      "description": "User ratings and reviews for movies and series"
+    },
+    "iptv_channels/{channelId}": {
+      "schema": "IptvChannel",
+      "description": "Configured live IPTV channels"
+    },
+    "visitors/{visitorId}": {
+      "schema": "VisitorSession",
+      "description": "Viewer session telemetry keyed by user UID"
+    },
+    "visitors/{visitorId}/history/{historyId}": {
+      "schema": "WatchHistoryEntry",
+      "description": "Viewer session watch history keyed by user UID"
+    }
+  }
+}

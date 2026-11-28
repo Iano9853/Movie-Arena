@@ -1,0 +1,1124 @@
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import Hls from "hls.js";
+import {
+  Tv,
+  Clock,
+  Volume2,
+  VolumeX,
+  RotateCcw,
+  Maximize,
+  Smile,
+  Radio,
+  Play,
+  Activity,
+  SkipForward,
+  SkipBack,
+  ExternalLink,
+  ShieldCheck,
+  Layers,
+  Loader2
+} from "lucide-react";
+import {
+  ARENA_TV_LIVE_HLS_FEEDS,
+  ARENA_KIDS_LIVE_HLS_FEEDS,
+  KidsLiveStreamFeed,
+  getLivePlaylistItem
+} from "../data/arenaTvData";
+import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "../lib/streamingServers";
+import { isInsideIframe } from "../lib/safeWeb";
+
+interface ArenaChannelPlayerProps {
+  initialChannel?: "Arena TV" | "Arena Kids";
+  onPlayMediaGlobal?: (title: string, url: string, type: "movie" | "tv" | "local" | "music") => void;
+  currentEmbedServer?: string;
+  getEmbedIframeUrl?: (
+    server: string,
+    type: "movie" | "tv",
+    id: string | number,
+    season?: number,
+    episode?: number
+  ) => string;
+  updateEmbedServer?: (server: string) => void;
+  vidsrcMeDomainSuffix?: string;
+  onCycleVidsrcMeMirror?: () => void;
+}
+
+interface ResolvedEpisodeMeta {
+  episodeNumber: number;
+  title: string;
+  durationSeconds: number;
+}
+
+export default function ArenaChannelPlayer({
+  initialChannel,
+  currentEmbedServer,
+  getEmbedIframeUrl,
+  updateEmbedServer
+}: ArenaChannelPlayerProps) {
+  const [activeChannel, setActiveChannel] = useState<"Arena TV" | "Arena Kids">(initialChannel || "Arena TV");
+  const insideSandboxedHost = isInsideIframe();
+
+  useEffect(() => {
+    if (initialChannel) {
+      setActiveChannel(initialChannel);
+    }
+  }, [initialChannel]);
+
+  // BOTH Arena TV & Arena Kids support:
+  // 1) "live_hls": 24/7 native HLS channels (Nickelodeon USA/UK/90s/Nick Jr on Arena TV; Akili/Pluto/Cartoons/PBS on Arena Kids) -> ZERO sandbox blocks
+  // 2) "schedule": Full Episode Marathon Schedule with Episode->Next Episode & Show->Next Show auto-advance
+  const [broadcastMode, setBroadcastMode] = useState<"live_hls" | "schedule">("live_hls");
+
+  // Schedule engine playback layer:
+  // - Inside a sandboxed iframe (like AI Studio preview), default to "sandbox_free" (youtube-nocookie / dailymotion full episodes + postMessage auto-next) so "Disable sandbox" NEVER blocks playback.
+  // - Outside an iframe (standalone tab / mobile / PWA), default to "tmdb_embed" (9 full-episode TMDB embed servers).
+  const [scheduleSourceMode, setScheduleSourceMode] = useState<"sandbox_free" | "tmdb_embed">(
+    insideSandboxedHost ? "sandbox_free" : "tmdb_embed"
+  );
+
+  // Auto-advance mode when an episode finishes:
+  // - "next_episode": S1E1 -> S1E2 -> S1E3... then Next Show when season ends
+  // - "next_show": rotates straight to Next Show in the channel lineup after each episode
+  const [autoAdvanceEnabled, setAutoAdvanceEnabled] = useState<boolean>(true);
+  const [autoAdvanceMode, setAutoAdvanceMode] = useState<"next_episode" | "next_show">("next_episode");
+
+  // Live HLS feeds state (separate feed lists for Arena TV vs Arena Kids)
+  const activeFeedList = activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS;
+  const [selectedLiveFeed, setSelectedLiveFeed] = useState<KidsLiveStreamFeed>(activeFeedList[0]);
+  const [hlsError, setHlsError] = useState<string | null>(null);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+
+  // Schedule lineup & active episode state
+  const [liveData, setLiveData] = useState(() => getLivePlaylistItem(activeChannel));
+  const [selectedSlotIndex, setSelectedSlotIndex] = useState<number>(liveData.activeIndex);
+  const [selectedSeason, setSelectedSeason] = useState<number>(liveData.activeItem.season || 1);
+  const [selectedEpisode, setSelectedEpisode] = useState<number>(liveData.activeItem.episodeNumber || 1);
+  const [episodeRemainingSeconds, setEpisodeRemainingSeconds] = useState<number>(liveData.activeItem.durationSeconds || 1380);
+  const [episodeElapsedSeconds, setEpisodeElapsedSeconds] = useState<number>(0);
+
+  // Hydrated TMDB seasons & episode titles for the active show
+  const [showSeasons, setShowSeasons] = useState<Array<{ seasonNumber: number; episodeCount: number }>>([]);
+  const [seasonEpisodes, setSeasonEpisodes] = useState<ResolvedEpisodeMeta[]>([]);
+
+  // Sandbox-free resolved stream (YouTube full episode / Dailymotion full episode)
+  const [resolvedFreeStream, setResolvedFreeStream] = useState<{
+    loading: boolean;
+    youtubeId: string | null;
+    dailymotionId: string | null;
+    matchedTitle: string | null;
+    useDailymotionFallback: boolean;
+  }>({
+    loading: false,
+    youtubeId: null,
+    dailymotionId: null,
+    matchedTitle: null,
+    useDailymotionFallback: false
+  });
+
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+
+  const videoContainerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const failedFeedsRef = useRef<Set<string>>(new Set());
+
+  // Sync live feed list when switching between Arena TV and Arena Kids
+  useEffect(() => {
+    const feeds = activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS;
+    setSelectedLiveFeed(feeds[0]);
+    failedFeedsRef.current.clear();
+    setHlsError(null);
+
+    const fresh = getLivePlaylistItem(activeChannel);
+    setLiveData(fresh);
+    setSelectedSlotIndex(fresh.activeIndex);
+    setSelectedSeason(fresh.activeItem.season || 1);
+    setSelectedEpisode(fresh.activeItem.episodeNumber || 1);
+    setEpisodeRemainingSeconds(fresh.activeItem.durationSeconds || 1380);
+    setEpisodeElapsedSeconds(0);
+    setReloadNonce((n) => n + 1);
+  }, [activeChannel]);
+
+  const activeSlot = liveData.playlist[selectedSlotIndex] || liveData.activeItem;
+  const tmdbId = activeSlot.tmdbId;
+  const activeEpisodeMeta = seasonEpisodes.find((ep) => ep.episodeNumber === selectedEpisode);
+  const activeEpisodeTitle = activeEpisodeMeta?.title || `Episode ${selectedEpisode}`;
+  const currentEpisodeDuration = activeEpisodeMeta?.durationSeconds || activeSlot.durationSeconds || 1380;
+
+  // Hydrate real TMDB season counts when show changes
+  useEffect(() => {
+    if (!tmdbId) {
+      setShowSeasons([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/tv/details/${tmdbId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.seasons)) return;
+        const parsed = data.seasons
+          .filter((s: any) => Number(s.season_number) > 0 && Number(s.episode_count) > 0)
+          .map((s: any) => ({
+            seasonNumber: Number(s.season_number),
+            episodeCount: Number(s.episode_count)
+          }))
+          .sort((a: any, b: any) => a.seasonNumber - b.seasonNumber);
+        setShowSeasons(parsed);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tmdbId]);
+
+  // Hydrate real TMDB episode titles & runtimes for selected show + season
+  useEffect(() => {
+    if (!tmdbId) {
+      setSeasonEpisodes([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/tv/${tmdbId}/season/${selectedSeason}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.episodes)) return;
+        const mapped: ResolvedEpisodeMeta[] = data.episodes
+          .map((ep: any) => ({
+            episodeNumber: Number(ep.episode_number) || 1,
+            title: ep.name || `Episode ${ep.episode_number || 1}`,
+            durationSeconds: ep.runtime ? Math.max(300, Number(ep.runtime) * 60) : (activeSlot.durationSeconds || 1380)
+          }))
+          .sort((a: ResolvedEpisodeMeta, b: ResolvedEpisodeMeta) => a.episodeNumber - b.episodeNumber);
+        setSeasonEpisodes(mapped);
+        const match = mapped.find((m) => m.episodeNumber === selectedEpisode);
+        if (match) {
+          setEpisodeRemainingSeconds(match.durationSeconds);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tmdbId, selectedSeason]);
+
+  // Resolve Sandbox-Free full episode when in schedule + sandbox_free mode
+  useEffect(() => {
+    if (broadcastMode !== "schedule" || scheduleSourceMode !== "sandbox_free") return;
+    let cancelled = false;
+    setResolvedFreeStream({
+      loading: true,
+      youtubeId: null,
+      dailymotionId: null,
+      matchedTitle: null,
+      useDailymotionFallback: false
+    });
+
+    const params = new URLSearchParams({
+      title: activeSlot.showTitle,
+      season: String(selectedSeason),
+      episode: String(selectedEpisode),
+      episodeTitle: activeEpisodeTitle
+    });
+
+    fetch(`/api/arena-tv/episode-stream?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const ytDur = Number(data?.youtubeDuration) || 0;
+        const dmDur = Number(data?.dailymotionDuration) || 0;
+        const streamDur = ytDur > 120 ? ytDur : dmDur > 120 ? dmDur : currentEpisodeDuration;
+        setEpisodeRemainingSeconds(streamDur);
+        setEpisodeElapsedSeconds(0);
+        setResolvedFreeStream({
+          loading: false,
+          youtubeId: data?.youtubeId || null,
+          dailymotionId: data?.dailymotionId || null,
+          matchedTitle: data?.youtubeTitle || data?.dailymotionTitle || null,
+          useDailymotionFallback: !data?.youtubeId && Boolean(data?.dailymotionId)
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedFreeStream({
+            loading: false,
+            youtubeId: null,
+            dailymotionId: null,
+            matchedTitle: null,
+            useDailymotionFallback: false
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastMode, scheduleSourceMode, activeSlot.showTitle, selectedSeason, selectedEpisode, activeEpisodeTitle, reloadNonce]);
+
+  const maxEpisodesInCurrentSeason =
+    seasonEpisodes.length > 0
+      ? seasonEpisodes[seasonEpisodes.length - 1].episodeNumber
+      : showSeasons.find((s) => s.seasonNumber === selectedSeason)?.episodeCount ||
+        activeSlot.totalEpisodesInSeason ||
+        20;
+
+  // Advance cleanly to next episode of same show OR next show in marathon
+  const advancePlayback = useCallback(
+    (forceMode?: "next_episode" | "next_show") => {
+      const mode = forceMode || autoAdvanceMode;
+      setEpisodeElapsedSeconds(0);
+
+      if (mode === "next_episode") {
+        if (selectedEpisode < maxEpisodesInCurrentSeason) {
+          const nextEp = selectedEpisode + 1;
+          setSelectedEpisode(nextEp);
+          const nextMeta = seasonEpisodes.find((e) => e.episodeNumber === nextEp);
+          setEpisodeRemainingSeconds(nextMeta?.durationSeconds || activeSlot.durationSeconds || 1380);
+          setReloadNonce((n) => n + 1);
+          return;
+        }
+        // End of season: check if next season exists
+        const nextSeasonObj = showSeasons.find((s) => s.seasonNumber === selectedSeason + 1);
+        if (nextSeasonObj) {
+          setSelectedSeason(nextSeasonObj.seasonNumber);
+          setSelectedEpisode(1);
+          setEpisodeRemainingSeconds(activeSlot.durationSeconds || 1380);
+          setReloadNonce((n) => n + 1);
+          return;
+        }
+      }
+
+      // Move to Next Show in the channel schedule (Ep 1)
+      const nextIdx = (selectedSlotIndex + 1) % liveData.playlist.length;
+      const nextShow = liveData.playlist[nextIdx];
+      setSelectedSlotIndex(nextIdx);
+      setSelectedSeason(nextShow.season || 1);
+      setSelectedEpisode(1);
+      setEpisodeRemainingSeconds(nextShow.durationSeconds || 1380);
+      setReloadNonce((n) => n + 1);
+    },
+    [
+      autoAdvanceMode,
+      selectedEpisode,
+      maxEpisodesInCurrentSeason,
+      seasonEpisodes,
+      activeSlot.durationSeconds,
+      showSeasons,
+      selectedSeason,
+      selectedSlotIndex,
+      liveData.playlist
+    ]
+  );
+
+  // Sync back to real-time broadcast slot
+  const handleSyncWithClock = () => {
+    const fresh = getLivePlaylistItem(activeChannel);
+    setLiveData(fresh);
+    setSelectedSlotIndex(fresh.activeIndex);
+    setSelectedSeason(fresh.activeItem.season || 1);
+    setSelectedEpisode(fresh.activeItem.episodeNumber || 1);
+    setEpisodeRemainingSeconds(fresh.activeItem.durationSeconds || 1380);
+    setEpisodeElapsedSeconds(0);
+    setHlsError(null);
+    setReloadNonce((n) => n + 1);
+  };
+
+  // Episode countdown timer (handles both full-episode auto-advance when embed doesn't emit ended)
+  useEffect(() => {
+    if (broadcastMode !== "schedule") return;
+    const interval = setInterval(() => {
+      setEpisodeElapsedSeconds((prev) => prev + 1);
+      setEpisodeRemainingSeconds((prev) => {
+        if (prev <= 1) {
+          if (autoAdvanceEnabled) {
+            setTimeout(() => advancePlayback(), 50);
+          }
+          return activeSlot.durationSeconds || 1380;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [broadcastMode, autoAdvanceEnabled, advancePlayback, activeSlot.durationSeconds]);
+
+  // Real player end-of-episode listener (YouTube postMessage playerState===0, Dailymotion video_end, HTML5 ended)
+  useEffect(() => {
+    if (broadcastMode !== "schedule" || !autoAdvanceEnabled) return;
+
+    const handlePlayerMessage = (event: MessageEvent) => {
+      try {
+        let data = event.data;
+        if (typeof data === "string") {
+          try {
+            data = JSON.parse(data);
+          } catch {
+            // URL-encoded postMessage (Dailymotion)
+            if (data.includes("event=video_end") || data.includes("event=ended")) {
+              if (episodeElapsedSeconds >= 60) advancePlayback();
+              return;
+            }
+          }
+        }
+        if (!data || typeof data !== "object") return;
+
+        const isYouTubeEnded =
+          (data.event === "onStateChange" && data.info === 0) ||
+          (data.event === "infoDelivery" && data.info?.playerState === 0) ||
+          data.info?.playerState === 0;
+
+        const isEmbedEnded =
+          data.event === "video_end" ||
+          data.event === "video_ended" ||
+          data.event === "ended" ||
+          data.event === "completed" ||
+          data.event === "finish" ||
+          data.type === "video-ended" ||
+          data.status === "ended";
+
+        if ((isYouTubeEnded || isEmbedEnded) && episodeElapsedSeconds >= 45) {
+          advancePlayback();
+        }
+      } catch {}
+    };
+
+    window.addEventListener("message", handlePlayerMessage);
+    return () => window.removeEventListener("message", handlePlayerMessage);
+  }, [broadcastMode, autoAdvanceEnabled, episodeElapsedSeconds, advancePlayback]);
+
+  // Attach Hls.js for 24/7 Live HLS broadcast (works on BOTH Arena TV and Arena Kids!)
+  const isLiveHlsMode = broadcastMode === "live_hls";
+  useEffect(() => {
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+    setHlsError(null);
+    setIsBuffering(false);
+
+    if (!isLiveHlsMode || !videoRef.current || !selectedLiveFeed?.streamUrl) return;
+
+    const video = videoRef.current;
+    const proxiedUrl = `/api/proxy-m3u8?url=${encodeURIComponent(selectedLiveFeed.streamUrl)}`;
+
+    const onWaiting = () => setIsBuffering(true);
+    const onPlaying = () => setIsBuffering(false);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("playing", onPlaying);
+
+    if (Hls.isSupported()) {
+      let retries = 0;
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        manifestLoadingMaxRetry: 2,
+        levelLoadingMaxRetry: 2,
+        fragLoadingMaxRetry: 3
+      });
+      hlsRef.current = hls;
+      hls.loadSource(proxiedUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setIsBuffering(false);
+        video.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (data.fatal) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 2) {
+            retries++;
+            hls.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+          } else {
+            hls.destroy();
+            failedFeedsRef.current.add(selectedLiveFeed.id);
+            const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
+            if (fallbackFeed) {
+              setSelectedLiveFeed(fallbackFeed);
+            } else {
+              setHlsError("Live broadcast stream is temporarily busy. Switch to Full Episode Schedule or tap Reconnect Live.");
+            }
+          }
+        }
+      });
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = proxiedUrl;
+      video.play().catch(() => {});
+    }
+
+    return () => {
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("playing", onPlaying);
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [isLiveHlsMode, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+    }
+  }, [isMuted]);
+
+  const handleToggleFullscreen = () => {
+    if (!videoContainerRef.current) return;
+    if (!document.fullscreenElement) {
+      videoContainerRef.current.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  const formatTime = (totalSecs: number) => {
+    const safe = Math.max(0, Math.floor(totalSecs));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    const parts = [];
+    if (hrs > 0) parts.push(hrs.toString().padStart(2, "0"));
+    parts.push(mins.toString().padStart(2, "0"));
+    parts.push(secs.toString().padStart(2, "0"));
+    return parts.join(":");
+  };
+
+  const server = normalizeServerId(currentEmbedServer || "vidlink");
+  const tmdbIframeUrl =
+    tmdbId && getEmbedIframeUrl
+      ? getEmbedIframeUrl(server, "tv", tmdbId, selectedSeason, selectedEpisode)
+      : tmdbId
+        ? buildCanonicalEmbedUrl(server, "tv", tmdbId, selectedSeason, selectedEpisode)
+        : "";
+
+  const sandboxFreeIframeUrl =
+    resolvedFreeStream.useDailymotionFallback && resolvedFreeStream.dailymotionId
+      ? `https://www.dailymotion.com/embed/video/${resolvedFreeStream.dailymotionId}?autoplay=1&api=postMessage`
+      : resolvedFreeStream.youtubeId
+        ? `https://www.youtube-nocookie.com/embed/${resolvedFreeStream.youtubeId}?autoplay=1&rel=0&enablejsapi=1`
+        : resolvedFreeStream.dailymotionId
+          ? `https://www.dailymotion.com/embed/video/${resolvedFreeStream.dailymotionId}?autoplay=1&api=postMessage`
+          : "";
+
+  const activeScheduleIframeUrl =
+    scheduleSourceMode === "sandbox_free" ? sandboxFreeIframeUrl : tmdbIframeUrl;
+
+  const isKidsChannel = activeChannel === "Arena Kids";
+
+  // Preview what will play automatically next
+  const nextUpLabel =
+    autoAdvanceMode === "next_episode" && selectedEpisode < maxEpisodesInCurrentSeason
+      ? `${activeSlot.showTitle} • S${selectedSeason} Ep${selectedEpisode + 1}`
+      : `${liveData.playlist[(selectedSlotIndex + 1) % liveData.playlist.length].showTitle} • S1 Ep1`;
+
+  return (
+    <div className="space-y-6 text-left animate-fadeIn">
+      {/* TELEVISION HEADER BANNER & CHANNEL SWITCHER */}
+      <div
+        className={`bg-gradient-to-r ${
+          isKidsChannel
+            ? "from-orange-950/60 via-[#120c08] to-neutral-950 border-orange-500/30 shadow-[0_0_30px_rgba(249,115,22,0.12)]"
+            : "from-purple-950/60 via-[#0d0a1a] to-neutral-950 border-purple-500/30 shadow-[0_0_30px_rgba(168,85,247,0.12)]"
+        } border rounded-3xl p-5 md:p-6 relative overflow-hidden`}
+      >
+        <div
+          className={`absolute top-0 right-0 w-48 h-48 ${
+            isKidsChannel ? "bg-orange-500/10" : "bg-purple-600/10"
+          } rounded-full blur-3xl pointer-events-none`}
+        />
+
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center space-x-2">
+              <span className="flex h-2.5 w-2.5 relative">
+                <span
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
+                    isKidsChannel ? "bg-orange-400" : "bg-purple-400"
+                  } opacity-75`}
+                />
+                <span
+                  className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                    isKidsChannel ? "bg-orange-500" : "bg-purple-500"
+                  }`}
+                />
+              </span>
+              <span
+                className={`text-[10px] ${
+                  isKidsChannel
+                    ? "bg-orange-950/50 border-orange-500/40 text-orange-300"
+                    : "bg-purple-950/40 border-purple-500/40 text-purple-300"
+                } border font-extrabold px-2.5 py-0.5 rounded-full font-mono uppercase tracking-wider`}
+              >
+                ● 24/7 Live TV & Full-Episode Marathon
+              </span>
+            </div>
+
+            <h3 className="text-2xl font-black font-display tracking-tight text-white uppercase pt-1 flex items-center gap-2">
+              <span>{isKidsChannel ? "Arena Kids Network 🧸" : "Arena TV Network 👑"}</span>
+            </h3>
+
+            <p className="text-xs text-zinc-400 max-w-xl font-sans">
+              {isKidsChannel
+                ? "Watch 24/7 live Akili Kids & cartoon HLS feeds or run the automated full-episode Cartoon Schedule with zero sandbox errors."
+                : "Watch 24/7 live Nickelodeon USA/UK & 90s Nick HLS broadcasts, or switch to the Automated Full-Episode Marathon with next-episode autoplay."}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSyncWithClock}
+            className={`px-4 py-2 ${
+              isKidsChannel
+                ? "bg-orange-600/20 hover:bg-orange-600/30 border-orange-500/40 text-orange-300"
+                : "bg-purple-600/20 hover:bg-purple-600/30 border-purple-500/40 text-purple-300"
+            } border hover:text-white rounded-xl text-xs font-black uppercase tracking-wide transition-all flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 shrink-0`}
+            title="Sync with live station broadcast clock"
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" />
+            <span>Sync Live TV</span>
+          </button>
+        </div>
+
+        {/* CHANNEL & PLAYBACK MODE SWITCHER */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-5 border-t border-white/5 pt-4">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveChannel("Arena TV")}
+              className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none ${
+                activeChannel === "Arena TV"
+                  ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-500/20 border-b-2 border-purple-400"
+                  : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
+              }`}
+            >
+              <Tv className="w-4 h-4 text-purple-400 shrink-0" />
+              <span>Arena TV 👑</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveChannel("Arena Kids")}
+              className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none ${
+                activeChannel === "Arena Kids"
+                  ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-xl shadow-orange-500/20 border-b-2 border-orange-400"
+                  : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
+              }`}
+            >
+              <Smile className="w-4 h-4 text-orange-300 shrink-0" />
+              <span>Arena Kids Network 🧸</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 p-1 rounded-xl text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setBroadcastMode("live_hls");
+                setHlsError(null);
+              }}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                broadcastMode === "live_hls"
+                  ? isKidsChannel
+                    ? "bg-orange-500 text-black font-black shadow"
+                    : "bg-purple-500 text-white font-black shadow"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {isKidsChannel ? "📡 Live Kids TV (HLS)" : "📡 Live Nick TV (HLS)"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBroadcastMode("schedule")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                broadcastMode === "schedule"
+                  ? isKidsChannel
+                    ? "bg-orange-500 text-black font-black shadow"
+                    : "bg-purple-500 text-white font-black shadow"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {isKidsChannel ? "🎬 Cartoon Schedule (Full Eps)" : "🎬 Show Schedule (Full Eps)"}
+            </button>
+          </div>
+        </div>
+
+        {/* LIVE HLS FEED CHIPS (Available on BOTH Arena TV & Arena Kids!) */}
+        {isLiveHlsMode && (
+          <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-white/5">
+            <span className={`text-[10px] font-mono font-bold uppercase ${isKidsChannel ? "text-orange-300" : "text-purple-300"}`}>
+              {isKidsChannel ? "Kids Channels:" : "Nickelodeon & Family Channels:"}
+            </span>
+            {activeFeedList.map((feed) => {
+              const active = selectedLiveFeed.id === feed.id;
+              return (
+                <button
+                  key={feed.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLiveFeed(feed);
+                    setHlsError(null);
+                  }}
+                  className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    active
+                      ? isKidsChannel
+                        ? "bg-orange-500 text-black shadow"
+                        : "bg-purple-500 text-white shadow"
+                      : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white" : "bg-emerald-400 animate-pulse"}`} />
+                  <span>{feed.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* MAIN TELEVISION CHASSIS */}
+      <div className="space-y-4">
+        <div className="bg-[#06070a] border-4 border-neutral-800 rounded-3xl p-3 sm:p-5 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] relative overflow-hidden">
+          {/* TV Bezel Top Status Bar */}
+          <div className="flex items-center justify-between pb-3 px-2 border-b border-white/10 mb-3 text-[10px] font-mono tracking-widest text-zinc-400 gap-2">
+            <div className="flex items-center space-x-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981] shrink-0" />
+              <span className="text-white font-extrabold uppercase tracking-wider truncate">
+                {isLiveHlsMode
+                  ? `${isKidsChannel ? "CH 02" : "CH 01"} • ${selectedLiveFeed.name}`
+                  : `${isKidsChannel ? "CH 02" : "CH 01"} • ${activeSlot.showTitle} (S${selectedSeason} Ep${selectedEpisode}: ${activeEpisodeTitle})`}
+              </span>
+            </div>
+
+            <div className="flex items-center space-x-3 shrink-0">
+              <span
+                className={`${
+                  isKidsChannel
+                    ? "bg-orange-950/60 border-orange-500/30 text-orange-300"
+                    : "bg-purple-950/60 border-purple-500/30 text-purple-300"
+                } border px-2 py-0.5 rounded font-bold uppercase`}
+              >
+                {isLiveHlsMode ? selectedLiveFeed.badge : `S${selectedSeason} E${selectedEpisode}`}
+              </span>
+              {!isLiveHlsMode && (
+                <span className="hidden sm:inline text-zinc-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3 inline mr-1" />
+                  {formatTime(episodeRemainingSeconds)} left
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 16:9 SCREEN DISPLAY */}
+          <div
+            ref={videoContainerRef}
+            className="aspect-video bg-black rounded-2xl overflow-hidden relative border border-white/10 shadow-2xl group"
+          >
+            {isLiveHlsMode ? (
+              hlsError ? (
+                <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
+                  <Tv className="w-10 h-10 text-purple-400" />
+                  <p className="text-xs text-zinc-300 max-w-md">{hlsError}</p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBroadcastMode("schedule")}
+                      className="px-4 py-2 bg-purple-500 hover:bg-purple-400 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
+                    >
+                      Play Episode Schedule ▶
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
+                        setSelectedLiveFeed(activeFeedList[(idx + 1) % activeFeedList.length]);
+                        setHlsError(null);
+                      }}
+                      className="px-3 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-bold rounded-xl cursor-pointer"
+                    >
+                      Try Next Live Feed
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <video
+                  ref={videoRef}
+                  key={selectedLiveFeed.id}
+                  className="w-full h-full object-contain bg-black relative z-10"
+                  autoPlay
+                  playsInline
+                  muted={isMuted}
+                  controls
+                />
+              )
+            ) : scheduleSourceMode === "sandbox_free" && resolvedFreeStream.loading ? (
+              <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-2">
+                <Loader2 className="w-10 h-10 text-purple-400 animate-spin" />
+                <p className="text-xs text-white font-bold">
+                  Loading {activeSlot.showTitle} (S{selectedSeason} Ep{selectedEpisode})...
+                </p>
+                <p className="text-[11px] text-zinc-400">Using sandbox-free direct episode player</p>
+              </div>
+            ) : activeScheduleIframeUrl ? (
+              <iframe
+                key={`${activeScheduleIframeUrl}-${reloadNonce}`}
+                src={activeScheduleIframeUrl}
+                title={`${activeSlot.showTitle} S${selectedSeason}E${selectedEpisode}`}
+                className="w-full h-full border-0 bg-black relative z-10"
+                allowFullScreen
+                referrerPolicy="no-referrer-when-downgrade"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; gyroscope"
+              />
+            ) : (
+              <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
+                <Tv className="w-10 h-10 text-amber-400" />
+                <p className="text-xs text-zinc-200 font-bold max-w-md">
+                  No direct sandbox-free mirror matched for {activeSlot.showTitle} S{selectedSeason} Ep{selectedEpisode}.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {tmdbIframeUrl && (
+                    <a
+                      href={tmdbIframeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase rounded-xl flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open Full S{selectedSeason}E{selectedEpisode} in New Tab</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => advancePlayback("next_episode")}
+                    className="px-3.5 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    Next Episode ⏭
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Buffering badge for native HLS */}
+            {isBuffering && isLiveHlsMode && !hlsError && (
+              <div className="absolute top-4 left-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-purple-500/30 text-purple-200 text-[11px] font-mono flex items-center gap-2">
+                <Activity className="w-3.5 h-3.5 animate-spin" />
+                <span>Buffering 24/7 Live Broadcast...</span>
+              </div>
+            )}
+
+            {/* WATERMARK LOGO */}
+            <div className="absolute top-4 right-4 z-20 flex items-center space-x-1.5 px-3 py-1 bg-black/80 backdrop-blur-md rounded-lg border border-white/10 select-none pointer-events-none text-[10px] font-mono">
+              <span className="w-1.5 h-1.5 bg-red-600 rounded-full animate-ping shrink-0" />
+              <span className="text-white font-extrabold tracking-widest text-[9px] uppercase">
+                {isKidsChannel ? "ARENA KIDS" : "ARENA TV"}
+              </span>
+            </div>
+
+            {isLiveHlsMode && (
+              <div className="absolute top-4 left-4 z-20 flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMuted((prev) => !prev)}
+                  className="p-2 rounded-xl bg-black/70 hover:bg-black text-white border border-white/15 cursor-pointer"
+                  title={isMuted ? "Unmute" : "Mute"}
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  className="p-2 rounded-xl bg-black/70 hover:bg-black text-white border border-white/15 cursor-pointer"
+                  title="Fullscreen"
+                >
+                  <Maximize className="w-4 h-4 text-white" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* SCHEDULE MODE CONTROLS: Sandbox-Free Source Switcher, Episode Picker & Auto-Advance Strip */}
+          {!isLiveHlsMode && (
+            <div className="mt-4 space-y-3">
+              {/* Sandbox-Free vs Exact TMDB Full-Episode Source Selector */}
+              <div className="p-3.5 bg-neutral-900/90 border border-white/10 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="font-bold text-white">
+                      {scheduleSourceMode === "sandbox_free"
+                        ? "Sandbox-Free Episode Player Active"
+                        : "Direct Multi-Server Episode Mode"}
+                    </span>
+                    {insideSandboxedHost && scheduleSourceMode === "tmdb_embed" && (
+                      <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded">
+                        Preview iframe detected
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-400">
+                    {scheduleSourceMode === "sandbox_free"
+                      ? "Plays cleanly inside embedded previews with zero 'Disable sandbox' errors and automatic end-of-episode detection."
+                      : insideSandboxedHost
+                        ? "Third-party embed servers may require opening in a standalone browser tab to clear preview frame restrictions."
+                        : "Streaming exact TMDB full episodes across all 9 servers."}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleSourceMode("sandbox_free")}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      scheduleSourceMode === "sandbox_free"
+                        ? "bg-emerald-500 text-black font-black shadow"
+                        : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
+                    }`}
+                  >
+                    Sandbox-Free Stream ✓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleSourceMode("tmdb_embed")}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      scheduleSourceMode === "tmdb_embed"
+                        ? "bg-amber-500 text-black font-black shadow"
+                        : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
+                    }`}
+                  >
+                    9-Server TMDB Full Ep
+                  </button>
+                  {tmdbIframeUrl && (
+                    <a
+                      href={tmdbIframeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open S{selectedSeason}E{selectedEpisode} Tab</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Now On Air, Episode Controls & Auto-Play Next Bar */}
+              <div className="p-3.5 bg-neutral-900/70 border border-white/10 rounded-2xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Play className={`w-3.5 h-3.5 shrink-0 ${isKidsChannel ? "text-orange-400" : "text-purple-400"}`} />
+                    <span className="font-bold text-white truncate">
+                      Now Playing: {activeSlot.showTitle} — S{selectedSeason} Ep{selectedEpisode} ({activeEpisodeTitle})
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedEpisode > 1) {
+                          setSelectedEpisode((ep) => ep - 1);
+                          setEpisodeElapsedSeconds(0);
+                          setReloadNonce((n) => n + 1);
+                        }
+                      }}
+                      disabled={selectedEpisode <= 1}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-40 border border-white/10 text-[10px] font-mono font-bold text-zinc-200 cursor-pointer flex items-center gap-1"
+                    >
+                      <SkipBack className="w-3 h-3" />
+                      <span>Prev Ep</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => advancePlayback("next_episode")}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-mono font-bold text-emerald-300 cursor-pointer flex items-center gap-1"
+                    >
+                      <span>Next Ep</span>
+                      <SkipForward className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => advancePlayback("next_show")}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-mono font-bold text-zinc-200 cursor-pointer"
+                    >
+                      Next Show ⏭
+                    </button>
+                  </div>
+                </div>
+
+                {/* Auto-Play Next Status & Mode Toggle */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-black/40 border border-white/5 rounded-xl px-3 py-2 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setAutoAdvanceEnabled((v) => !v)}
+                      className={`px-2 py-0.5 rounded font-mono font-bold cursor-pointer ${
+                        autoAdvanceEnabled
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          : "bg-zinc-800 text-zinc-400 border border-white/10"
+                      }`}
+                    >
+                      {autoAdvanceEnabled ? "Auto-Next ON ✓" : "Auto-Next OFF"}
+                    </button>
+                    <span className="text-zinc-300 truncate">
+                      Up Next in <strong className="text-white font-mono">{formatTime(episodeRemainingSeconds)}</strong>:{" "}
+                      <span className="text-amber-300 font-semibold">{nextUpLabel}</span>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setAutoAdvanceMode("next_episode")}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        autoAdvanceMode === "next_episode"
+                          ? "bg-purple-600 text-white font-bold"
+                          : "bg-white/5 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      Binge Episodes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoAdvanceMode("next_show")}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        autoAdvanceMode === "next_show"
+                          ? "bg-purple-600 text-white font-bold"
+                          : "bg-white/5 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      Rotate Shows
+                    </button>
+                  </div>
+                </div>
+
+                {/* Show Lineup Strip */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+                  {liveData.playlist.map((slot, idx) => {
+                    const selected = selectedSlotIndex === idx;
+                    return (
+                      <button
+                        key={`${slot.showTitle}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlotIndex(idx);
+                          setSelectedSeason(slot.season || 1);
+                          setSelectedEpisode(1);
+                          setEpisodeElapsedSeconds(0);
+                          setEpisodeRemainingSeconds(slot.durationSeconds || 1380);
+                          setReloadNonce((n) => n + 1);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 border ${
+                          selected
+                            ? isKidsChannel
+                              ? "bg-orange-500 text-black border-orange-400 font-extrabold"
+                              : "bg-purple-600 text-white border-purple-400 font-extrabold"
+                            : "bg-black/40 text-zinc-300 border-white/10 hover:bg-white/10"
+                        }`}
+                      >
+                        {slot.showTitle}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Season & Episode Quick Selector Strip (All Full Episodes, not just Ep 1!) */}
+                <div className="space-y-1.5 pt-1 border-t border-white/5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-zinc-400">
+                    <span className="flex items-center gap-1 uppercase font-bold">
+                      <Layers className="w-3 h-3 text-amber-400" />
+                      Seasons &amp; Full Episodes ({maxEpisodesInCurrentSeason} in S{selectedSeason}):
+                    </span>
+                    {showSeasons.length > 1 && (
+                      <div className="flex items-center gap-1 overflow-x-auto">
+                        {showSeasons.slice(0, 8).map((s) => (
+                          <button
+                            key={s.seasonNumber}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSeason(s.seasonNumber);
+                              setSelectedEpisode(1);
+                              setEpisodeElapsedSeconds(0);
+                              setReloadNonce((n) => n + 1);
+                            }}
+                            className={`px-2 py-0.5 rounded cursor-pointer ${
+                              selectedSeason === s.seasonNumber
+                                ? "bg-amber-500 text-black font-black"
+                                : "bg-white/5 text-zinc-300 hover:bg-white/10"
+                            }`}
+                          >
+                            S{s.seasonNumber}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+                    {Array.from({ length: maxEpisodesInCurrentSeason }, (_, i) => i + 1).map((epNum) => {
+                      const active = selectedEpisode === epNum;
+                      const meta = seasonEpisodes.find((m) => m.episodeNumber === epNum);
+                      return (
+                        <button
+                          key={epNum}
+                          type="button"
+                          onClick={() => {
+                            setSelectedEpisode(epNum);
+                            setEpisodeElapsedSeconds(0);
+                            setEpisodeRemainingSeconds(meta?.durationSeconds || activeSlot.durationSeconds || 1380);
+                            setReloadNonce((n) => n + 1);
+                          }}
+                          title={meta?.title || `Episode ${epNum}`}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold shrink-0 cursor-pointer border transition-all ${
+                            active
+                              ? "bg-amber-500 text-black border-amber-400 font-black"
+                              : "bg-black/40 text-zinc-300 border-white/10 hover:bg-white/10"
+                          }`}
+                        >
+                          Ep {epNum}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* SERVER ROUTE SELECTOR BAR (Shown when Direct 9-Server TMDB Mode is selected) */}
+              {scheduleSourceMode === "tmdb_embed" && tmdbId && updateEmbedServer && (
+                <div className="p-3.5 bg-neutral-900/80 border border-white/10 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <Radio className={`w-3.5 h-3.5 ${isKidsChannel ? "text-orange-400" : "text-purple-400"} animate-pulse`} />
+                    <span className="text-zinc-300 font-bold uppercase text-[10.5px]">TMDB Server Node:</span>
+                    <span className="text-purple-300 font-mono uppercase font-bold text-[10px] bg-purple-950/50 px-2 py-0.5 rounded border border-purple-500/30">
+                      {getServerMeta(server).label} ({getServerMeta(server).name})
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {STREAMING_SERVERS.map((srv) => {
+                      const isActive = server === srv.id;
+                      return (
+                        <button
+                          key={srv.id}
+                          type="button"
+                          onClick={() => {
+                            updateEmbedServer(srv.id);
+                            setReloadNonce((n) => n + 1);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer ${
+                            isActive
+                              ? "bg-amber-500 text-black font-extrabold shadow-md ring-1 ring-amber-400"
+                              : "bg-neutral-800 text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          {srv.label} ({srv.name})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

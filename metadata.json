@@ -1,0 +1,6 @@
+{
+  "name": "Movie Arena",
+  "description": "Stream and download full movies, trending TV series & all episodes, live sports & football matches, VIP music streaming, and animations on Movie Arena.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

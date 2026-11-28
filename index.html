@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" style="background-color:#07080d;color:#f4f4f5;">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="origin-when-cross-origin" />
+    <title>Movie Arena - Movies, Live Sports & Cinema</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png?v=5" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/movie_arena_192.png?v=5" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
+    <link rel="manifest" href="/manifest.json?v=5" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Movie Arena" />
+    <meta name="application-name" content="Movie Arena" />
+    <meta name="theme-color" content="#f59e0b" />
+    <meta name="description" content="Stream HD blockbuster movies, trending TV series, live sports stadium matches, VIP cinema audio, and wildlife documentaries on Movie Arena." />
+    
+    <!-- Non-blocking Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+
+    <!-- OpenGraph & Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Movie Arena - Movies, Live Sports & Cinema" />
+    <meta property="og:description" content="Stream HD blockbuster movies, trending TV series, live sports stadium matches, VIP cinema audio, and wildlife documentaries on Movie Arena." />
+    <meta property="og:image" content="/movie_arena_512.png?v=5" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Movie Arena" />
+    <meta name="twitter:image" content="/movie_arena_512.png?v=5" />
+    
+    <!-- High-Speed Video Stream CDN Preconnect & DNS Warmup Hints -->
+    <link rel="preconnect" href="https://vidlink.pro" crossorigin />
+    <link rel="dns-prefetch" href="https://vidlink.pro" />
+    <link rel="preconnect" href="https://vidsrc.sh" crossorigin />
+    <link rel="dns-prefetch" href="https://vidsrc.sh" />
+    <link rel="preconnect" href="https://player.autoembed.me" crossorigin />
+    <link rel="dns-prefetch" href="https://player.autoembed.me" />
+    <link rel="preconnect" href="https://vidfast.vc" crossorigin />
+    <link rel="dns-prefetch" href="https://vidfast.vc" />
+    <link rel="preconnect" href="https://www.2embed.skin" crossorigin />
+    <link rel="dns-prefetch" href="https://www.2embed.skin" />
+    <link rel="preconnect" href="https://www.nontongo.win" crossorigin />
+    <link rel="dns-prefetch" href="https://www.nontongo.win" />
+    <link rel="preconnect" href="https://vidrock.net" crossorigin />
+    <link rel="dns-prefetch" href="https://vidrock.net" />
+    <link rel="preconnect" href="https://vidsrc.to" crossorigin />
+    <link rel="dns-prefetch" href="https://vidsrc.to" />
+    <link rel="preconnect" href="https://moviesapi.to" crossorigin />
+    <link rel="dns-prefetch" href="https://moviesapi.to" />
+    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <script>
+      window.deferredPWAInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        window.deferredPWAInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent('pwa-prompt-ready'));
+      });
+      window.addEventListener('appinstalled', function() {
+        window.deferredPWAInstallPrompt = null;
+        window.dispatchEvent(new CustomEvent('pwa-installed'));
+      });
+    </script>
+  </head>
+  <body style="margin:0;background-color:#07080d;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;">
+    <div id="root">
+      <div id="initial-boot-fallback" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#07080d;color:#f4f4f5;padding:24px;text-align:center;">
+        <img src="/movie_arena_192.png?v=5" alt="Movie Arena" style="width:68px;height:68px;border-radius:16px;border:1px solid rgba(245,158,11,0.4);margin-bottom:16px;object-fit:contain;" />
+        <div style="font-weight:800;letter-spacing:0.12em;text-transform:uppercase;font-size:16px;color:#fff;">MOVIE <span style="color:#f59e0b;">ARENA</span></div>
+        <div id="boot-status-text" style="font-size:12px;color:#a1a1aa;margin-top:8px;">Loading Cinema & Live Stadium Engine...</div>
+        <div id="boot-recovery-actions" style="display:none;margin-top:18px;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button onclick="location.reload()" style="background:#f59e0b;color:#000;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:12px;">Reload App</button>
+          <button onclick="(async function(){try{if('caches' in window){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k);}));}if('serviceWorker' in navigator){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister();}));}localStorage.removeItem('arena_sw_version');}catch(e){}location.reload();})()" style="background:#18181b;color:#e4e4e7;border:1px solid rgba(255,255,255,0.15);padding:10px 18px;border-radius:10px;font-weight:600;cursor:pointer;font-size:12px;">Reset Cache & Reopen</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(function() {
+        var el = document.getElementById('initial-boot-fallback');
+        if (el) {
+          var txt = document.getElementById('boot-status-text');
+          var act = document.getElementById('boot-recovery-actions');
+          if (txt) txt.textContent = 'Taking longer than expected to boot. Tap below to refresh or reset stale cache:';
+          if (act) act.style.display = 'flex';
+        }
+      }, 8000);
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
