@@ -10949,7 +10949,10 @@ app.get("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
 
 // Configure Vite middleware and static serving
 const startServer = async () => {
-  if (process.env.NODE_ENV !== "production") {
+  const runningCompiledBundle = (process.argv[1] || "").replace(/\\/g, "/").endsWith("dist/server.cjs");
+  const isProdMode = process.env.NODE_ENV === "production" || (runningCompiledBundle && process.env.NODE_ENV !== "development");
+
+  if (!isProdMode) {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: "spa",
