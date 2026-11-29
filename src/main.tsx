@@ -24,6 +24,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js?v=5', { scope: '/', updateViaCache: 'none' })
       .then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: { cacheVersion: 'sw-update' } }));
+            }
+          });
+        });
+
         reg.update().catch(() => {});
 
         document.addEventListener('visibilitychange', () => {

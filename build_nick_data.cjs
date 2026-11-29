@@ -1,5 +1,9 @@
 const fs = require("fs");
-const key = "04c35731a5ee918f014970082a0088b1";
+const key = (process.env.TMDB_API_KEY || "").trim();
+if (!key) {
+  console.error("TMDB_API_KEY environment variable is required.");
+  process.exit(1);
+}
 
 const nickShowsToFetch = [
   { id: "pinwheel", query: "Pinwheel", era: "1977-1989 Foundation", genre: "Game Shows & Preschool" },

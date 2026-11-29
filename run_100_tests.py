@@ -517,8 +517,9 @@ def t84():
     # Verify RBAC protection: unauthorized access returns 403 Forbidden
     status_unauth, h, b = get_raw("/api/admin/download-code")
     assert status_unauth == 403
-    # Authorized access with x-admin-key delivers binary backup archive (status 200)
-    status_auth, h_auth, b_auth = get_raw("/api/admin/download-code", {"x-admin-key": "josephine_admin_secure_2026"})
+    # Authorized access with ADMIN_SECRET_KEY delivers binary backup archive (status 200)
+    admin_secret = os.environ.get("ADMIN_SECRET_KEY", "")
+    status_auth, h_auth, b_auth = get_raw("/api/admin/download-code", {"x-admin-key": admin_secret} if admin_secret else {})
     assert status_auth in (200, 302) and len(b_auth) > 0
 run_test(84, "Admin Security", "Admin endpoint enforces 403 RBAC guard and serves binary archive on auth", t84)
 

@@ -94,7 +94,11 @@ service cloud.firestore {
         isAdmin() ||
         (
           incoming().hostUid == existing().hostUid &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['hostUid', 'id', 'createdAt'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['hostUid', 'id', 'createdAt']) &&
+          (!('title' in incoming()) || (incoming().title is string && incoming().title.size() <= 200)) &&
+          (!('lastEmote' in incoming()) || (incoming().lastEmote is string && incoming().lastEmote.size() <= 32)) &&
+          (!('videoServer' in incoming()) || (incoming().videoServer is string && incoming().videoServer.size() <= 40)) &&
+          (!('playbackState' in incoming()) || incoming().playbackState in ['playing', 'paused', 'idle'])
         )
       );
       allow delete: if isSignedIn() && isValidId(roomId) && (existing().hostUid == request.auth.uid || isAdmin());
@@ -102,8 +106,10 @@ service cloud.firestore {
       match /users/{memberId} {
         allow read: if isSignedIn();
         allow create, update: if isSignedIn() && memberId is string && memberId.size() > 0 && memberId.size() <= 128 &&
-          incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 100;
-        allow delete: if isSignedIn();
+          incoming().keys().hasOnly(['name', 'joinedAt', 'uid']) &&
+          incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 100 &&
+          (!('uid' in incoming()) || incoming().uid == request.auth.uid);
+        allow delete: if isSignedIn() && (isAdmin() || !('uid' in existing()) || existing().uid == request.auth.uid);
       }
 
       match /chats/{chatId} {
@@ -159,7 +165,10 @@ service cloud.firestore {
     match /visitors/{visitorId} {
       allow get: if isSignedIn() && isValidId(visitorId) && (isOwner(visitorId) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isSignedIn() && isValidId(visitorId) && isOwner(visitorId);
+      allow create, update: if isSignedIn() && isValidId(visitorId) && isOwner(visitorId) &&
+        (!('activeTab' in incoming()) || (incoming().activeTab is string && incoming().activeTab.size() <= 64)) &&
+        (!('activeMedia' in incoming()) || (incoming().activeMedia is string && incoming().activeMedia.size() <= 200)) &&
+        (!('device' in incoming()) || (incoming().device is string && incoming().device.size() <= 120));
       allow delete: if isSignedIn() && isValidId(visitorId) && (isOwner(visitorId) || isAdmin());
 
       match /history/{historyId} {

@@ -27,7 +27,8 @@ import {
   Ticket,
   ChevronRight,
   ExternalLink,
-  Smartphone
+  Smartphone,
+  Cake
 } from "lucide-react";
 import { auth, db, googleProvider } from "../lib/firebase";
 import { 
@@ -59,6 +60,7 @@ interface AuthGateProps {
   onAuthenticated: (user: any, profile: any) => void;
   onInstallApp?: (e?: React.MouseEvent) => void;
   isPwaStandalone?: boolean;
+  onOpenBirthdayTribute?: () => void;
 }
 
 const AVATARS = [
@@ -70,7 +72,7 @@ const AVATARS = [
   { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-orange-600 to-amber-500" },
 ];
 
-export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone }: AuthGateProps) {
+export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone, onOpenBirthdayTribute }: AuthGateProps) {
   // Modes: 'signup' (Create Account), 'login' (Sign In), 'forgot' (Reset Password), 'signup_celebration' (3D Ticket), 'verify_pending' (Verify Email Screen)
   const [authMode, setAuthMode] = useState<"signup" | "login" | "forgot" | "signup_celebration" | "verify_pending">("signup");
   
@@ -307,9 +309,13 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
 
       // 3.5 Optional Branded HTML Email Relay (backend only sends SMTP if credentials + oobCode exist)
       try {
+        const idToken = await user.getIdToken();
         await fetch("/api/auth/send-verification-email", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+          },
           body: JSON.stringify({
             email: cleanEmail,
             displayName: cleanUsername,
@@ -613,23 +619,39 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
         {/* Elegant Obsidian Cinema Card Frame */}
         <div className="relative rounded-3xl bg-[#0b0e18] border border-white/10 backdrop-blur-2xl p-6 sm:p-8 shadow-2xl overflow-hidden">
           
-          {/* Quick Top Action Strip: Unmistakable Install App Button */}
-          {onInstallApp && (
+          {/* Quick Top Action Strip: Unmistakable Install App Button + Birthday Tribute Icon */}
+          {(onInstallApp || onOpenBirthdayTribute) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-white/10">
-              <button
-                id="authgate-install-app-btn"
-                type="button"
-                onClick={onInstallApp}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-lg ${
-                  isPwaStandalone
-                    ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-300"
-                    : "bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black border border-emerald-300/60 shadow-emerald-500/25"
-                }`}
-              >
-                <Smartphone className="w-4 h-4 shrink-0" />
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{isPwaStandalone ? "App Installed ✓" : "Install App"}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {onInstallApp && (
+                  <button
+                    id="authgate-install-app-btn"
+                    type="button"
+                    onClick={onInstallApp}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-lg ${
+                      isPwaStandalone
+                        ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-300"
+                        : "bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black border border-emerald-300/60 shadow-emerald-500/25"
+                    }`}
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isPwaStandalone ? "App Installed ✓" : "Install App"}</span>
+                  </button>
+                )}
+                {onOpenBirthdayTribute && (
+                  <button
+                    id="authgate-birthday-tribute-btn"
+                    type="button"
+                    onClick={onOpenBirthdayTribute}
+                    className="p-2 rounded-xl bg-gradient-to-br from-rose-500/20 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
+                    title="Happy Birthday Alphonsa Nthenya (Nov 25)"
+                    aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
+                  >
+                    <Cake className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
               <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
                 🔒 Sign in required to stream
               </span>

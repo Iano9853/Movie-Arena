@@ -72,7 +72,8 @@ import {
   User,
   Globe,
   Settings,
-  Briefcase
+  Briefcase,
+  Cake
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHistoryItem, LiveMatch } from "./types";
@@ -109,6 +110,7 @@ import FootballCenter, { INITIAL_SPORTS_MATCHES } from "./components/FootballCen
 import WildlifeDocumentariesHub from "./components/WildlifeDocumentariesHub";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import AppAcquisitionModal from "./components/AppAcquisitionModal";
+import { BirthdayTributeModal } from "./components/BirthdayTributeModal";
 import { safeCopyText, safeRemoveStorage, resolveGoogleRedirectResult, isIosDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, sanitizeExternalUrl } from "./lib/safeWeb";
 const creatorPortrait = "/creator_portrait_1779886205227.png";
 
@@ -1298,6 +1300,13 @@ export default function App() {
     };
 
     const handleSwUpdateReady = () => {
+      try {
+        if (typeof sessionStorage !== "undefined" && sessionStorage.getItem("arena_dismissed_build_hash") === "sw-update") {
+          return;
+        }
+      } catch {
+        // Ignore sessionStorage restriction
+      }
       setIsAppUpdateAvailable(true);
       setUpdateToastDismissed(false);
     };
@@ -2258,8 +2267,10 @@ export default function App() {
   const [isRestartingApp, setIsRestartingApp] = useState(false);
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false);
   const [updateStatusNotice, setUpdateStatusNotice] = useState<string | null>(null);
+  const [isBirthdayModalOpen, setIsBirthdayModalOpen] = useState(false);
+  const initialBuildHashRef = useRef<string | null>(null);
 
-  // Auto-check version endpoint on load & app resume to detect published updates across devices
+  // Auto-check version endpoint on load & app resume to detect only genuine new server deployments
   useEffect(() => {
     const checkVersion = async () => {
       try {
@@ -2267,16 +2278,26 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           setAppVersionInfo(data);
-          const currentInstalled = safeGetStorage("arena_app_installed_version");
-          const currentHash = safeGetStorage("arena_app_build_hash");
           const nextHash = data.buildHash || data.version;
 
-          if (!currentInstalled || !currentHash) {
+          // On initial page load, online navigation already fetched the live bundle; establish baseline silently
+          if (initialBuildHashRef.current === null) {
+            initialBuildHashRef.current = nextHash;
             safeSetStorage("arena_app_installed_version", data.version);
             safeSetStorage("arena_app_build_hash", nextHash);
-          } else if (currentHash !== nextHash || currentInstalled !== data.version) {
+            return;
+          }
+
+          // Only prompt when a genuine new build deploys while this tab was already running
+          if (nextHash && nextHash !== initialBuildHashRef.current) {
+            let dismissedHash: string | null = null;
+            try {
+              dismissedHash = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("arena_dismissed_build_hash") : null;
+            } catch {}
             setIsAppUpdateAvailable(true);
-            setUpdateToastDismissed(false);
+            if (dismissedHash !== nextHash) {
+              setUpdateToastDismissed(false);
+            }
           }
         }
       } catch {
@@ -2308,15 +2329,17 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setAppVersionInfo(data);
-        const currentInstalled = safeGetStorage("arena_app_installed_version");
-        const currentHash = safeGetStorage("arena_app_build_hash");
         const nextHash = data.buildHash || data.version;
-        if (currentHash !== nextHash || currentInstalled !== data.version) {
+        const baselineHash = initialBuildHashRef.current || safeGetStorage("arena_app_build_hash") || nextHash;
+        if (nextHash !== baselineHash) {
           setIsAppUpdateAvailable(true);
           setUpdateToastDismissed(false);
           setUpdateStatusNotice(null);
         } else {
-          setUpdateStatusNotice(`Running latest Movie Arena build (${data.version}). Clearing cache & refreshing...`);
+          safeSetStorage("arena_app_installed_version", data.version);
+          safeSetStorage("arena_app_build_hash", nextHash);
+          setIsAppUpdateAvailable(false);
+          setUpdateStatusNotice(`You are running the latest Movie Arena build (${data.version}) ✓`);
           setTimeout(() => setUpdateStatusNotice(null), 4000);
         }
       }
@@ -6647,9 +6670,13 @@ export default function App() {
   const handleGenerateAIRecommendations = async () => {
     setIsRecsLoading(true);
     try {
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
       const res = await fetch("/api/ai/recommendations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+        },
         body: JSON.stringify({
           mood: recommendationMood,
           favoriteGenre: recommendationGenre,
@@ -8211,7 +8238,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <span>Restart & Update Now 🚀</span>
             </button>
             <button
-              onClick={() => setUpdateToastDismissed(true)}
+              onClick={() => {
+                setUpdateToastDismissed(true);
+                try {
+                  if (typeof sessionStorage !== "undefined") {
+                    sessionStorage.setItem("arena_dismissed_build_hash", appVersionInfo?.buildHash || "sw-update");
+                  }
+                } catch {}
+              }}
               className="p-1.5 bg-white/10 hover:bg-white/20 text-gray-300 rounded-lg text-xs font-bold transition-all cursor-pointer"
               title="Dismiss for now"
             >
@@ -8246,6 +8280,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </div>
       )}
 
+      {/* 🎂 Alphonsa Nthenya 3D Interactive Birthday Celebration Modal */}
+      <BirthdayTributeModal
+        isOpen={isBirthdayModalOpen}
+        onClose={() => setIsBirthdayModalOpen(false)}
+      />
+
       {!firebaseUser && !isAuthChecking ? (
         <AuthGate 
           onAuthenticated={(user, profile) => {
@@ -8255,6 +8295,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           }}
           onInstallApp={handleInstallApp}
           isPwaStandalone={isPwaStandalone}
+          onOpenBirthdayTribute={() => setIsBirthdayModalOpen(true)}
         />
       ) : (
         <>
@@ -9985,6 +10026,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <Smartphone className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
                   <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
                   <span>{isPwaStandalone ? "App Installed ✓" : "Install App"}</span>
+                </button>
+
+                {/* Small Birthday Celebration Icon Button next to Install App */}
+                <button
+                  id="header-birthday-tribute-btn"
+                  type="button"
+                  onClick={() => setIsBirthdayModalOpen(true)}
+                  className="bg-gradient-to-br from-rose-500/20 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 p-1.5 rounded-xl flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shrink-0 shadow-md"
+                  title="Happy Birthday Alphonsa Nthenya (Nov 25)"
+                  aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
+                >
+                  <Cake className="w-4 h-4" />
                 </button>
 
                 {/* Quick UI Language Header Toggle */}
@@ -15958,6 +16011,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            if (!firebaseUser) return;
                             setCeoPasscodeError(null);
                             setCeoPasscodeInput("");
                             setShowCeoPasscodePrompt((prev) => !prev);

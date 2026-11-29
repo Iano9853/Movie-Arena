@@ -14,10 +14,10 @@
   "dependencies": {
     "@distube/ytdl-core": "^4.16.12",
     "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.1.14",
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2",
+    "express": "5.3.0",
     "firebase": "^12.13.0",
     "hls.js": "^1.6.16",
     "lucide-react": "^0.546.0",
@@ -26,18 +26,32 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.186.1",
-    "vite": "^6.2.3"
+    "vite": "6.4.6"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
+    "@types/express": "5.0.6",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.1",
     "@types/three": "^0.186.0",
-    "autoprefixer": "^10.4.21",
+    "autoprefixer": "^10.7.1",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.15",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3"
+    "vite": "6.4.6"
+  },
+  "overrides": {
+    "undici": "^7.30.2",
+    "websocket-driver": "^0.8.2",
+    "protobufjs": "^7.6.6",
+    "postcss": "^8.5.34",
+    "nanoid": "^3.3.20",
+    "source-map-js": "^1.2.4",
+    "browserslist": "^4.29.6",
+    "baseline-browser-mapping": "^2.11.40",
+    "tsx": {
+      "esbuild": "^0.28.2"
+    },
+    "@grpc/grpc-js": "^1.14.7"
   }
 }

@@ -56,14 +56,14 @@ function verifyProxySignature(targetUrl: string, filename: string, ext: string, 
   return safeEqual(sig, expected);
 }
 
-function issueExecutiveToken(subject: string, ttlMs: number = 3600000): string {
+function issueExecutiveToken(subject: string, uid: string, ttlMs: number = 3600000): string {
   const exp = Date.now() + ttlMs;
-  const body = Buffer.from(JSON.stringify({ sub: subject, exp }), "utf8").toString("base64url");
+  const body = Buffer.from(JSON.stringify({ sub: subject, uid, exp }), "utf8").toString("base64url");
   const sig = crypto.createHmac("sha256", EXEC_TOKEN_SECRET).update(body).digest("base64url");
   return `${body}.${sig}`;
 }
 
-function verifyExecutiveToken(token: string): boolean {
+function verifyExecutiveToken(token: string, expectedUid?: string): boolean {
   if (!token || !token.includes(".")) return false;
   const [body, sig] = token.split(".");
   if (!body || !sig) return false;
@@ -71,10 +71,41 @@ function verifyExecutiveToken(token: string): boolean {
   if (!safeEqual(sig, expected)) return false;
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    return typeof parsed?.exp === "number" && parsed.exp > Date.now();
+    if (typeof parsed?.exp !== "number" || parsed.exp <= Date.now()) return false;
+    if (expectedUid && parsed?.uid !== expectedUid) return false;
+    return true;
   } catch {
     return false;
   }
+}
+
+const secretAttemptLimiter = new Map<string, { fails: number; blockedUntil: number; windowStart: number }>();
+function isSecretRateLimited(bucketKey: string): boolean {
+  const now = Date.now();
+  const rec = secretAttemptLimiter.get(bucketKey);
+  if (!rec) return false;
+  if (now < rec.blockedUntil) return true;
+  if (now - rec.windowStart > 15 * 60 * 1000) {
+    secretAttemptLimiter.delete(bucketKey);
+    return false;
+  }
+  return false;
+}
+function recordSecretFailure(bucketKey: string): void {
+  const now = Date.now();
+  let rec = secretAttemptLimiter.get(bucketKey);
+  if (!rec || now - rec.windowStart > 15 * 60 * 1000) {
+    rec = { fails: 1, blockedUntil: 0, windowStart: now };
+  } else {
+    rec.fails += 1;
+  }
+  if (rec.fails >= 5) {
+    rec.blockedUntil = now + 15 * 60 * 1000;
+  }
+  secretAttemptLimiter.set(bucketKey, rec);
+}
+function clearSecretFailures(bucketKey: string): void {
+  secretAttemptLimiter.delete(bucketKey);
 }
 
 interface VerifiedFirebaseUser {
@@ -136,22 +167,23 @@ async function getAuthenticatedUser(req: express.Request): Promise<VerifiedFireb
 }
 
 async function isAuthorizedExecutive(req: express.Request): Promise<boolean> {
-  const execToken = typeof req.headers["x-executive-token"] === "string" ? req.headers["x-executive-token"].trim() : "";
-  if (execToken && verifyExecutiveToken(execToken)) return true;
-
-  const envCeoPass = (process.env.CEO_PASSCODE || "").trim();
-  const reqPass = (typeof req.headers["x-ceo-passcode"] === "string" ? req.headers["x-ceo-passcode"].trim() : "") ||
-    (typeof req.body?.ceoPasscode === "string" ? req.body.ceoPasscode.trim() : "");
-  if (envCeoPass && reqPass && safeEqual(reqPass, envCeoPass)) return true;
-
-  const envAdminKey = (process.env.ADMIN_SECRET_KEY || "").trim();
-  const reqAdminKey = (typeof req.headers["x-admin-key"] === "string" ? req.headers["x-admin-key"].trim() : "") || extractBearerToken(req);
-  if (envAdminKey && reqAdminKey && safeEqual(reqAdminKey, envAdminKey)) return true;
-
   const fbUser = await getAuthenticatedUser(req);
   if (fbUser && fbUser.emailVerified && ADMIN_EMAILS.has(fbUser.email)) {
     return true;
   }
+
+  const execToken = typeof req.headers["x-executive-token"] === "string" ? req.headers["x-executive-token"].trim() : "";
+  if (execToken && fbUser && verifyExecutiveToken(execToken, fbUser.uid)) return true;
+
+  const envAdminKey = (process.env.ADMIN_SECRET_KEY || "").trim();
+  const reqAdminKey = (typeof req.headers["x-admin-key"] === "string" ? req.headers["x-admin-key"].trim() : "") || extractBearerToken(req);
+  if (envAdminKey.length >= 12 && reqAdminKey && safeEqual(reqAdminKey, envAdminKey)) return true;
+
+  const envCeoPass = (process.env.CEO_PASSCODE || "").trim();
+  const reqPass = (typeof req.headers["x-ceo-passcode"] === "string" ? req.headers["x-ceo-passcode"].trim() : "") ||
+    (typeof req.body?.ceoPasscode === "string" ? req.body.ceoPasscode.trim() : "");
+  if (envCeoPass.length >= 12 && fbUser && reqPass && safeEqual(reqPass, envCeoPass)) return true;
+
   return false;
 }
 
@@ -233,6 +265,12 @@ app.use((req, res, next) => {
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Download-Options", "noopen");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("Permissions-Policy", "geolocation=(), payment=(), usb=()");
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
 
   // 3. Prevent URI Overflow attacks
   if (req.url.length > 2048) {
@@ -250,10 +288,10 @@ app.use((req, res, next) => {
     return res.status(403).json({ error: "Access Denied: Automated vulnerability scanners and scrapers are forbidden." });
   }
 
-  // 5. Multi-Tier Adaptive DDoS Rate Limiting per IP
+  // 5. Multi-Tier Adaptive DDoS Rate Limiting per IP (uses Express trust-proxy req.ip so X-Forwarded-For cannot be spoofed)
   if (req.path.startsWith("/api/")) {
     const socketAddr = req.socket.remoteAddress || "";
-    const clientIp = (req.headers["x-forwarded-for"] as string || req.ip || socketAddr || "127.0.0.1").split(",")[0].trim();
+    const clientIp = req.ip || socketAddr || "127.0.0.1";
     const isLoopback = socketAddr === "127.0.0.1" || socketAddr === "::1" || socketAddr === "::ffff:127.0.0.1";
     const isMediaOrHealth =
       req.path === "/api/health" ||
@@ -371,7 +409,13 @@ app.use((req, res, next) => {
     req.body = sanitizeValue(req.body);
   }
   if (req.query && typeof req.query === "object") {
-    req.query = sanitizeValue(req.query);
+    const cleanQuery = sanitizeValue(req.query);
+    Object.defineProperty(req, "query", {
+      value: cleanQuery,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
   }
 
   next();
@@ -571,7 +615,7 @@ const ROOM_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
 
 // GET /api/sync/poll/:room
 app.get("/api/sync/poll/:room", requireFirebaseAuth, (req, res) => {
-  const { room } = req.params;
+  const room = String(req.params.room || "");
   if (!ROOM_ID_REGEX.test(room)) {
     return res.status(400).json({ error: "Invalid room identifier" });
   }
@@ -600,7 +644,24 @@ app.post("/api/sync/action", requireFirebaseAuth, (req, res) => {
     lastUpdated: Date.now()
   };
 
-  if (media !== undefined) existing.activeMedia = media;
+  if (!existing && syncRooms.size >= 1000) {
+    const oldestKey = syncRooms.keys().next().value;
+    if (oldestKey) syncRooms.delete(oldestKey);
+  }
+
+  if (media && typeof media === "object") {
+    const safeMediaUrl = typeof media.url === "string" && isSafePublicUrl(media.url) ? media.url.slice(0, 1000) : undefined;
+    existing.activeMedia = {
+      id: String(media.id ?? "").slice(0, 64),
+      type: String(media.type ?? "movie").slice(0, 32),
+      title: String(media.title ?? "").slice(0, 200),
+      ...(typeof media.youtubeId === "string" && /^[a-zA-Z0-9_-]{4,32}$/.test(media.youtubeId) ? { youtubeId: media.youtubeId } : {}),
+      ...(safeMediaUrl ? { url: safeMediaUrl } : {}),
+      ...(typeof media.server === "string" ? { server: media.server.slice(0, 40) } : {})
+    };
+  } else if (media === null) {
+    existing.activeMedia = null;
+  }
   if (playbackState === "playing" || playbackState === "paused") existing.playbackState = playbackState;
   if (typeof currentTime === "number" && Number.isFinite(currentTime) && currentTime >= 0) {
     existing.currentTime = currentTime;
@@ -1075,23 +1136,20 @@ const LOCAL_COMMENTARY_MOVIES = [
   }
 ];
 
-// Helper to check if API key exists - only using 100% verified active keys
+// Read TMDB keys exclusively from server-side environment variables (never hardcode keys in source)
 const TMDB_BACKUP_KEYS = [
   process.env.TMDB_API_KEY,
-  "04c35731a5ee918f014970082a0088b1",
-  "a07e22bc18f5cb106bfe4cc1f83ad8ed",
-  "3fd2be6f0c70a2a598f084ddfb75487c",
-  "4e44d9029b1270a757cddc766a1bcb63"
+  process.env.TMDB_BACKUP_KEY,
+  process.env.TMDB_BACKUP_API_KEY
 ].filter((k): k is string => !!k && k.trim().length > 0);
 
 let currentTmdbKeyIndex = 0;
-let TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[0] || "04c35731a5ee918f014970082a0088b1";
+let TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[0] || "";
 
 const rotateTmdbKey = () => {
   if (TMDB_BACKUP_KEYS.length <= 1) return;
   currentTmdbKeyIndex = (currentTmdbKeyIndex + 1) % TMDB_BACKUP_KEYS.length;
   TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[currentTmdbKeyIndex];
-  console.log(`[TMDB Key Rotation] Switched to backup key index ${currentTmdbKeyIndex}: ${TMDB_API_KEY_RESOLVED.substring(0, 4)}***`);
 };
 
 // High-speed in-memory cache for TMDB responses (5-minute TTL)
@@ -1116,6 +1174,22 @@ setInterval(() => {
 const originalFetch = globalThis.fetch;
 
 async function fetchTMDB(urlPattern: string): Promise<Response> {
+  if (!TMDB_API_KEY_RESOLVED) {
+    return new Response(JSON.stringify({
+      results: [],
+      seasons: [],
+      episodes: [],
+      credits: { cast: [], crew: [] },
+      videos: { results: [] },
+      similar: { results: [] },
+      recommendations: { results: [] },
+      configured: false
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+
   // Normalize cache key by stripping the api_key value so cached results share across key rotations
   const normalizedKey = urlPattern.replace(/api_key=[^&]+/g, "api_key=CACHE");
   const cached = tmdbApiCache.get(normalizedKey);
@@ -1130,20 +1204,19 @@ async function fetchTMDB(urlPattern: string): Promise<Response> {
   }
 
   let attempts = 0;
-  const maxAttempts = Math.max(3, TMDB_BACKUP_KEYS.length);
+  const maxAttempts = Math.max(1, TMDB_BACKUP_KEYS.length);
   while (attempts < maxAttempts) {
-    const targetUrl = urlPattern.replace(/api_key=[^&]+/g, `api_key=${TMDB_API_KEY_RESOLVED}`);
+    const targetUrl = urlPattern.replace(/api_key=[^&]+/g, `api_key=${encodeURIComponent(TMDB_API_KEY_RESOLVED)}`);
     try {
       const response = await originalFetch(targetUrl);
       if (response.status === 401 || response.status === 403 || response.status === 429) {
-        console.warn(`[TMDB Key Failed] Key index ${currentTmdbKeyIndex} failed with status ${response.status}. Rotating key...`);
+        console.warn(`[TMDB Key Failed] Status ${response.status}. Rotating configured key...`);
         rotateTmdbKey();
         attempts++;
         continue;
       }
-      
+
       if (response.ok) {
-        // Clone and store in cache
         const bodyText = await response.text();
         const headersList: [string, string][] = [];
         response.headers.forEach((val, key) => headersList.push([key, val]));
@@ -1161,22 +1234,23 @@ async function fetchTMDB(urlPattern: string): Promise<Response> {
 
       return response;
     } catch (err) {
-      console.error(`[TMDB Fetch Error] Key index ${currentTmdbKeyIndex} failed. Rotating...`, err);
+      console.error(`[TMDB Fetch Error] Key attempt failed.`, err);
       rotateTmdbKey();
       attempts++;
     }
   }
 
-  // If all live attempts failed, but we have an older stale cached version, serve it rather than failing!
   if (cached) {
-    console.warn(`[TMDB Fallback] Serving stale cached response for ${normalizedKey}`);
     return new Response(cached.body, {
       status: cached.status,
       headers: new Headers(cached.headers)
     });
   }
 
-  return originalFetch(urlPattern.replace(/api_key=[^&]+/g, `api_key=${TMDB_API_KEY_RESOLVED}`));
+  return new Response(JSON.stringify({ results: [], seasons: [], episodes: [], configured: false }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" }
+  });
 }
 
 // Override global fetch specifically for TMDB endpoints to ensure transparent automatic retry, rotation, and caching
@@ -1187,7 +1261,7 @@ globalThis.fetch = function (input: any, init?: any): any {
   return originalFetch(input, init);
 } as any;
 
-const isTMDBConfigured = () => true; // Always true due to robust default fallback
+const isTMDBConfigured = () => TMDB_BACKUP_KEYS.length > 0;
 
 const quotaExceededKeys = new Set<string>();
 
@@ -1346,7 +1420,8 @@ app.get("/api/animations/popular", async (req, res) => {
     
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1545,7 +1620,8 @@ app.get("/api/animations/search", async (req, res) => {
 
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1577,7 +1653,8 @@ app.get("/api/cartoons/popular", async (req, res) => {
     
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1613,7 +1690,8 @@ app.get("/api/cartoons/search", async (req, res) => {
 
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1649,7 +1727,8 @@ app.get("/api/anime/popular", async (req, res) => {
     
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1692,7 +1771,8 @@ app.get("/api/anime/search", async (req, res) => {
 
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1876,7 +1956,8 @@ app.get("/api/kdrama/popular", async (req, res) => {
 
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1920,7 +2001,8 @@ app.get("/api/kdrama/search", async (req, res) => {
 
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1937,7 +2019,8 @@ app.get("/api/reality/popular", async (req, res) => {
     
     return res.json({ configured: true, results: tvResults });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1956,7 +2039,8 @@ app.get("/api/reality/search", async (req, res) => {
 
     return res.json({ configured: true, results: tvResults });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -1981,7 +2065,8 @@ app.get("/api/short_films/popular", async (req, res) => {
     
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -2000,7 +2085,8 @@ app.get("/api/short_films/search", async (req, res) => {
 
     return res.json({ configured: true, results: movieResults });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -2147,7 +2233,8 @@ app.get("/api/highschool/popular", async (req, res) => {
 
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -2189,7 +2276,8 @@ app.get("/api/highschool/search", async (req, res) => {
 
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -3557,7 +3645,8 @@ app.get("/api/movies/popular", async (req, res) => {
       return res.json({ configured: true, results: filtered });
     }
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -3825,7 +3914,8 @@ app.get("/api/movies/upcoming", async (req, res) => {
 
     return res.json({ configured: true, results: filtered });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -3954,7 +4044,8 @@ app.get("/api/movies/search", async (req, res) => {
     tmdbMovieSearchCache.set(cacheKey, merged);
     return res.json({ configured: true, results: merged, cached: false });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4011,7 +4102,8 @@ app.get("/api/actor/search", async (req, res) => {
       credits: topCredits
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4570,7 +4662,8 @@ app.get("/api/tv/popular", async (req, res) => {
       return res.json({ configured: true, results: filtered });
     }
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4676,7 +4769,8 @@ app.get("/api/movies/details/:id", async (req, res) => {
     
     return res.json({ configured: true, media_type: "movie", ...data });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4781,7 +4875,8 @@ app.get("/api/tv/details/:id", async (req, res) => {
     
     return res.json({ configured: true, media_type: "tv", ...data });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4855,7 +4950,8 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
       notIndexed: generatedEpisodes.length === 0
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -4932,7 +5028,8 @@ app.get("/api/tv/:id/upcoming-episodes", async (req, res) => {
       episodes: episodesList
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -5058,7 +5155,8 @@ app.get("/api/tv/search", async (req, res) => {
     tmdbTvSearchCache.set(cacheKey, merged);
     return res.json({ configured: true, results: merged, cached: false });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -5083,7 +5181,8 @@ app.get("/api/multi/search", async (req, res) => {
 
     return res.json({ configured: true, results });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -5112,15 +5211,15 @@ app.get("/api/music/search", async (req, res) => {
       
       if (data && !data.error) {
         resultData = data;
-        console.log(`[YouTube API music] Successfully parsed results using key start: ${k.substring(0,6)}...`);
+        console.log("[YouTube API music] Successfully parsed results.");
         break;
       } else {
         const errMsg = (data?.error?.message || "").toLowerCase();
         if (errMsg.includes("quota") || errMsg.includes("exceeded") || errMsg.includes("limit") || data?.error?.errors?.[0]?.reason === "quotaExceeded") {
-          console.warn(`[YouTube API Check] Key start ${k.substring(0,6)}... hit quota limit. Blacklisting key in-memory.`);
+          console.warn("[YouTube API Check] Configured API key hit quota limit. Blacklisting key in-memory.");
           quotaExceededKeys.add(k);
         }
-        console.warn(`[YouTube API music] Key start ${k.substring(0,6)}... failed:`, data?.error?.message || "Rate-limit");
+        console.warn("[YouTube API music] Request failed:", data?.error?.message || "Rate-limit");
       }
     } catch (err: any) {
       console.warn(`[YouTube API music] Key start failed with error:`, err.message);
@@ -5196,7 +5295,8 @@ app.get("/api/music/search", async (req, res) => {
       method: "mock_fallback"
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    console.error("[API Error]:", error?.message || error);
+    return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
 
@@ -5449,7 +5549,8 @@ app.get("/api/local-movies", async (req, res) => {
 
     return res.json({ results, page, total: results.length });
   } catch (error: any) {
-    return res.json({ results: LOCAL_COMMENTARY_MOVIES, page: 1, error: error.message });
+    console.error("[Movie Fallback Error]:", error?.message || error);
+    return res.json({ results: LOCAL_COMMENTARY_MOVIES, page: 1 });
   }
 });
 
@@ -5787,18 +5888,18 @@ app.get("/api/youtube-movies/search", async (req, res) => {
       
       if (data && !data.error) {
         resultData = data;
-        console.log(`[YouTube API movies] Successfully searched movies using key start: ${k.substring(0,6)}...`);
+        console.log("[YouTube API movies] Successfully searched movies.");
         break;
       } else {
         const errMsg = (data?.error?.message || "").toLowerCase();
         if (errMsg.includes("quota") || errMsg.includes("exceeded") || errMsg.includes("limit") || data?.error?.errors?.[0]?.reason === "quotaExceeded") {
-          console.warn(`[YouTube API Check - Movies] Key start ${k.substring(0,6)}... hit quota limit. Blacklisting key in-memory.`);
+          console.warn("[YouTube API Check - Movies] Configured API key hit quota limit. Blacklisting key in-memory.");
           quotaExceededKeys.add(k);
         }
-        console.warn(`[YouTube API movies] Key start ${k.substring(0, 6)}... errored:`, data?.error?.message || "Quota issue");
+        console.warn("[YouTube API movies] Request errored:", data?.error?.message || "Quota issue");
       }
     } catch (err: any) {
-      console.warn(`[YouTube API movies] Key start ${k.substring(0, 6)}... threw error:`, err.message);
+      console.warn("[YouTube API movies] Request threw error:", err.message);
     }
   }
 
@@ -5945,8 +6046,8 @@ app.get("/api/arena-tv/episode-stream", async (req, res) => {
   }
 });
 
-// 3. AI recommendation via Gemini SDK
-app.post("/api/ai/recommendations", async (req, res) => {
+// 3. AI recommendation via Gemini SDK (Authenticated)
+app.post("/api/ai/recommendations", requireFirebaseAuth, async (req, res) => {
   const { mood, favoriteGenre, durationPreffered, customPrompt, count, watchHistory } = req.body;
   
   const promptCount = count ? Math.min(10, Math.max(3, parseInt(count))) : 6;
@@ -6473,21 +6574,20 @@ app.get("/api/music/download", async (req, res) => {
 function computeDeterministicBuildHash(): string {
   try {
     const hash = crypto.createHash("sha1");
+    const distHtml = path.join(process.cwd(), "dist", "index.html");
+    const rootHtml = path.join(process.cwd(), "index.html");
     const candidates = [
-      path.join(process.cwd(), "dist", "index.html"),
-      path.join(process.cwd(), "index.html"),
+      fs.existsSync(distHtml) ? distHtml : rootHtml,
       path.join(process.cwd(), "public", "sw.js"),
       path.join(process.cwd(), "public", "manifest.json"),
-      path.join(process.cwd(), "src", "App.tsx"),
-      path.join(process.cwd(), "server.ts")
+      path.join(process.cwd(), "package.json")
     ];
     for (const filePath of candidates) {
       if (fs.existsSync(filePath)) {
-        const stat = fs.statSync(filePath);
-        hash.update(`${path.basename(filePath)}:${stat.size}:${Math.floor(stat.mtimeMs)}|`);
-        if (filePath.endsWith("index.html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.json")) {
-          hash.update(fs.readFileSync(filePath, "utf8"));
-        }
+        hash.update(path.basename(filePath));
+        hash.update(":");
+        hash.update(fs.readFileSync(filePath));
+        hash.update("|");
       }
     }
     return hash.digest("hex").slice(0, 10);
@@ -7643,18 +7743,28 @@ app.get("/api/pesapal/check-status", requireFirebaseAuth, async (req, res) => {
   const mpesa = (req.query.mpesa as string || "").trim().toUpperCase();
   const vipMaster = (process.env.VIP_MASTER_CODE || "").trim();
 
-  if (vipMaster && code && safeEqual(code, vipMaster)) {
-    return res.json({
-      success: true,
-      isApproved: true,
-      isMasterBypass: true,
-      status: "approved",
-      message: "VIP Master Passcode Verified!"
-    });
+  if (code) {
+    const vipBucket = `vip:${req.ip || "unknown"}:${authUser.uid}`;
+    if (isSecretRateLimited(vipBucket)) {
+      return res.status(429).json({ error: "Too many verification attempts. Try again later." });
+    }
+    if (vipMaster.length >= 12 && safeEqual(code, vipMaster)) {
+      clearSecretFailures(vipBucket);
+      return res.json({
+        success: true,
+        isApproved: true,
+        isMasterBypass: true,
+        status: "approved",
+        message: "VIP Master Passcode Verified!"
+      });
+    }
+    if (vipMaster.length >= 12) {
+      recordSecretFailure(vipBucket);
+    }
   }
 
   const record = pesapalActivationsDb.find(a => {
-    const ownedOrAdmin = isAdmin || !a.userUid || a.userUid === authUser.uid;
+    const ownedOrAdmin = isAdmin || a.userUid === authUser.uid;
     if (!ownedOrAdmin) return false;
     return Boolean(
       (code && a.activationCode === code) ||
@@ -7683,39 +7793,49 @@ app.get("/api/pesapal/check-status", requireFirebaseAuth, async (req, res) => {
 });
 
 // Verify executive / CEO privileges via verified Firebase Admin token or server-configured CEO_PASSCODE
-app.post("/api/auth/verify-ceo-passcode", async (req, res) => {
-  const fbUser = await getAuthenticatedUser(req);
-  if (fbUser && fbUser.emailVerified && ADMIN_EMAILS.has(fbUser.email)) {
+app.post("/api/auth/verify-ceo-passcode", requireFirebaseAuth, async (req, res) => {
+  const fbUser = (req as any).authUser as VerifiedFirebaseUser;
+  if (fbUser.emailVerified && ADMIN_EMAILS.has(fbUser.email)) {
     return res.json({
       authorized: true,
-      executiveToken: issueExecutiveToken(fbUser.email)
+      executiveToken: issueExecutiveToken(fbUser.email, fbUser.uid)
+    });
+  }
+
+  const bucketKey = `ceo:${req.ip || "unknown"}:${fbUser.uid}`;
+  if (isSecretRateLimited(bucketKey)) {
+    return res.status(429).json({
+      authorized: false,
+      error: "Too many failed verification attempts. Please wait 15 minutes."
     });
   }
 
   const envPass = (process.env.CEO_PASSCODE || "").trim();
   const submitted = typeof req.body?.passcode === "string" ? req.body.passcode.trim() : "";
-  if (envPass && submitted && safeEqual(submitted, envPass)) {
+  if (envPass.length >= 12 && submitted && safeEqual(submitted, envPass)) {
+    clearSecretFailures(bucketKey);
     return res.json({
       authorized: true,
-      executiveToken: issueExecutiveToken("ceo-passcode")
+      executiveToken: issueExecutiveToken("ceo-passcode", fbUser.uid)
     });
   }
 
+  recordSecretFailure(bucketKey);
   return res.status(403).json({
     authorized: false,
-    error: envPass
+    error: envPass.length >= 12
       ? "Invalid CEO passcode."
-      : "Sign in with your verified Administrator account or configure CEO_PASSCODE in server Secrets."
+      : "Sign in with your verified Administrator account or configure a strong CEO_PASSCODE (12+ chars) in server Secrets."
   });
 });
 
-app.get("/api/auth/ceo-status", async (req, res) => {
+app.get("/api/auth/ceo-status", requireFirebaseAuth, async (req, res) => {
   const authorized = await isAuthorizedExecutive(req);
   return res.json({ authorized });
 });
 
-// Quick AI chat about films or searching music context
-app.post("/api/ai/chat", async (req, res) => {
+// Quick AI chat about films or searching music context (Authenticated)
+app.post("/api/ai/chat", requireFirebaseAuth, async (req, res) => {
   const { messages } = req.body;
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: "Invalid payload" });
@@ -8074,8 +8194,8 @@ Example response:
   }
 });
 
-// Real-time Two-Way Direct Voice Conversation with Super AI / Arena AI
-app.post("/api/ai/voice-chat", async (req, res) => {
+// Real-time Two-Way Direct Voice Conversation with Super AI / Arena AI (Authenticated)
+app.post("/api/ai/voice-chat", requireFirebaseAuth, async (req, res) => {
   const { message = "", messages = [] } = req.body;
   if (!message || typeof message !== "string") {
     return res.status(400).json({ error: "No voice prompt provided" });
@@ -8225,10 +8345,10 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
 });
 
 // Admin System Code Archiving and Backup Endpoint (Protected strictly with verified Administrator Authorization Guard)
-app.get("/api/admin/download-code", requireAdminAuth, async (req, res) => {
+app.get("/api/admin/download-code", requireFirebaseAuth, requireAdminAuth, async (req, res) => {
   const archivePath = path.join("/tmp", "movie_arena_code.zip");
 
-  // Exclude node_modules, dist, .git, secrets (.env*), and private keys using argument arrays (no shell invocation)
+  // Exclude node_modules, dist, .git, user payment data, secrets (.env*), and private keys using argument arrays (no shell invocation)
   execFile(
     "zip",
     [
@@ -8238,9 +8358,12 @@ app.get("/api/admin/download-code", requireAdminAuth, async (req, res) => {
       "-x", "node_modules/*",
       "-x", "dist/*",
       "-x", ".git/*",
+      "-x", "data/*",
       "-x", ".env*",
       "-x", "*.key",
       "-x", "*.pem",
+      "-x", "*.db",
+      "-x", "*.sqlite*",
       "-x", "*.zip",
       "-x", "*.tar.gz",
       "-x", "*.log"
@@ -8261,9 +8384,12 @@ app.get("/api/admin/download-code", requireAdminAuth, async (req, res) => {
           "--exclude=node_modules",
           "--exclude=dist",
           "--exclude=.git",
+          "--exclude=data",
           "--exclude=.env*",
           "--exclude=*.key",
           "--exclude=*.pem",
+          "--exclude=*.db",
+          "--exclude=*.sqlite*",
           "--exclude=*.zip",
           "--exclude=*.tar.gz",
           "-czf",
@@ -8596,12 +8722,16 @@ function buildBrandedHtmlEmail(options: {
 </html>`;
 }
 
-// 1. Live Preview Route (Renders the exact branded HTML email in browser)
-app.get("/api/auth/branded-email-preview", (req, res) => {
-  const recipientName = escapeHtml((req.query.name as string) || "VIP Streamer");
-  const recipientEmail = escapeHtml((req.query.email as string) || "subscriber@moviearena.app");
+// 1. Live Preview Route (Authenticated; renders branded HTML email for signed-in user)
+app.get("/api/auth/branded-email-preview", requireFirebaseAuth, async (req, res) => {
+  const authUser = (req as any).authUser as VerifiedFirebaseUser;
+  const isAdmin = await isAuthorizedExecutive(req);
+  const rawEmail = typeof req.query.email === "string" ? req.query.email.trim().toLowerCase() : authUser.email;
+  const targetEmail = (isAdmin || rawEmail === authUser.email) ? rawEmail : authUser.email;
+  const recipientName = escapeHtml(String(req.query.name || authUser.displayName || "VIP Streamer"));
+  const recipientEmail = escapeHtml(targetEmail || "subscriber@moviearena.app");
   const origin = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
-  const verificationUrl = `${origin}/?mode=verifyEmail&email=${encodeURIComponent(String(req.query.email || ""))}`;
+  const verificationUrl = `${origin}/?mode=verifyEmail&email=${encodeURIComponent(targetEmail)}`;
 
   const html = buildBrandedHtmlEmail({
     recipientName,
@@ -8614,17 +8744,23 @@ app.get("/api/auth/branded-email-preview", (req, res) => {
   res.send(html);
 });
 
-// 2. Dispatch Branded Verification Email Endpoint
-app.post("/api/auth/send-verification-email", async (req, res) => {
+// 2. Dispatch Branded Verification Email Endpoint (Authenticated & scoped to caller email)
+app.post("/api/auth/send-verification-email", requireFirebaseAuth, async (req, res) => {
+  const authUser = (req as any).authUser as VerifiedFirebaseUser;
+  const isAdmin = await isAuthorizedExecutive(req);
   const { email, displayName, verificationUrl, oobCode } = req.body;
   if (!email || typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     return res.status(400).json({ error: "Valid email address is required" });
   }
+  const cleanEmail = email.trim().toLowerCase();
+  if (!isAdmin && authUser.email && cleanEmail !== authUser.email) {
+    return res.status(403).json({ error: "Forbidden: Verification emails can only target your own signed-in email." });
+  }
 
   const origin = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
-  const safeRecipientName = escapeHtml(String(displayName || email.split("@")[0] || "VIP Member"));
-  const safeRecipientEmail = escapeHtml(email);
-  const candidateUrl = verificationUrl || (oobCode ? `${origin}/?mode=verifyEmail&oobCode=${encodeURIComponent(String(oobCode))}&email=${encodeURIComponent(email)}` : `${origin}/`);
+  const safeRecipientName = escapeHtml(String(displayName || cleanEmail.split("@")[0] || "VIP Member"));
+  const safeRecipientEmail = escapeHtml(cleanEmail);
+  const candidateUrl = verificationUrl || (oobCode ? `${origin}/?mode=verifyEmail&oobCode=${encodeURIComponent(String(oobCode))}&email=${encodeURIComponent(cleanEmail)}` : `${origin}/`);
   const finalVerificationUrl = sanitizeVerificationLink(candidateUrl, origin);
 
   const htmlContent = buildBrandedHtmlEmail({
@@ -9648,8 +9784,8 @@ app.get("/api/iptv/channels", async (req, res) => {
   }
 });
 
-// GET /api/iptv/verify-stream - Real CORS-free stream latency & reachability probe
-app.get("/api/iptv/verify-stream", async (req, res) => {
+// GET /api/iptv/verify-stream - Real CORS-free stream latency & reachability probe (Authenticated)
+app.get("/api/iptv/verify-stream", requireFirebaseAuth, async (req, res) => {
   const urlStr = (req.query.url || "").toString().trim();
   const safeUrl = urlStr ? await assertSafeExternalUrl(urlStr) : null;
   if (!safeUrl) {
@@ -9936,8 +10072,8 @@ async function aggregateChannelStreams(channelName: string, category: string): P
   return Array.from(new Set(results));
 }
 
-// GET /api/iptv/resolve-channel - Dynamic stream resolution from curated channels + iptv-org + optional quick reachability check
-app.get("/api/iptv/resolve-channel", async (req, res) => {
+// GET /api/iptv/resolve-channel - Dynamic stream resolution (Authenticated)
+app.get("/api/iptv/resolve-channel", requireFirebaseAuth, async (req, res) => {
   const channelName = (req.query.name || "").toString().trim();
   const category = (req.query.category || "entertainment").toString().trim();
   const verify = req.query.verify === "true";
@@ -11222,6 +11358,9 @@ app.post("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
     if (!roomId || !ROOM_ID_REGEX.test(roomId)) return res.status(400).json({ error: "Invalid roomId" });
     const payload = (req.body && typeof req.body === "object") ? req.body : {};
     const existing = socialRoomsStore.get(roomId);
+    if (existing && existing.hostUid && existing.hostUid !== authUser.uid) {
+      return res.status(403).json({ error: "Only the room host can update room state." });
+    }
 
     // Prevent unbounded memory growth
     if (!existing && socialRoomsStore.size >= 1000) {
@@ -11337,7 +11476,7 @@ const startServer = async () => {
         }
       }
     }));
-    app.get('*', (req, res) => {
+    app.get('/{*splat}', (req, res) => {
       if (
         req.path.startsWith("/assets/") ||
         /\.(js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(req.path)

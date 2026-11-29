@@ -39,12 +39,6 @@ self.addEventListener('activate', (event) => {
         )
       )
       .then(() => self.clients.claim())
-      .then(async () => {
-        const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        for (const client of allClients) {
-          client.postMessage({ type: 'SW_UPDATED', cacheVersion: CACHE_NAME });
-        }
-      })
   );
 });
 
