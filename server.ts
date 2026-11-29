@@ -1,10 +1,12 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
+import net from "net";
+import dns from "dns";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
-import { exec, spawn } from "child_process";
+import { execFile, spawn } from "child_process";
 import fs from "fs";
 
 dotenv.config();
@@ -405,29 +407,146 @@ app.use((req, res, next) => {
   next();
 });
 
-// SSRF & Safe URL Validator Helper for Proxies
+// Unified SSRF & DNS-Rebinding Safe External URL Validator
+function isPrivateOrReservedIp(ipRaw: string): boolean {
+  let ip = String(ipRaw || "").trim().toLowerCase();
+  const zoneIdx = ip.indexOf("%");
+  if (zoneIdx !== -1) ip = ip.slice(0, zoneIdx);
+  if (!ip) return true;
+
+  // Unwrap IPv4-mapped IPv6 addresses (dotted or hex forms such as ::ffff:127.0.0.1 or ::ffff:7f00:1)
+  if (ip.startsWith("::ffff:")) {
+    const rest = ip.slice(7);
+    if (net.isIPv4(rest)) {
+      ip = rest;
+    } else if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(rest)) {
+      const [hiStr, loStr] = rest.split(":");
+      const hi = parseInt(hiStr, 16);
+      const lo = parseInt(loStr, 16);
+      ip = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+    } else {
+      return true;
+    }
+  }
+
+  if (net.isIPv4(ip)) {
+    const parts = ip.split(".").map((n) => parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b, c] = parts;
+    if (a === 0) return true;                                  // 0.0.0.0/8
+    if (a === 10) return true;                                 // 10.0.0.0/8
+    if (a === 100 && b >= 64 && b <= 127) return true;         // 100.64.0.0/10 (CGNAT)
+    if (a === 127) return true;                                // 127.0.0.0/8
+    if (a === 169 && b === 254) return true;                   // 169.254.0.0/16 (link-local & cloud metadata)
+    if (a === 172 && b >= 16 && b <= 31) return true;          // 172.16.0.0/12
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;                   // 192.168.0.0/16
+    if (a === 198 && (b === 18 || b === 19)) return true;      // 198.18.0.0/15
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true;                                 // multicast & reserved 224.0.0.0/3
+    return false;
+  }
+
+  if (net.isIPv6(ip)) {
+    if (ip === "::" || ip === "::1") return true;
+    if (ip.startsWith("fc") || ip.startsWith("fd")) return true; // ULA fc00::/7
+    if (/^fe[89ab][0-9a-f]?:/i.test(ip)) return true;          // Link-local fe80::/10
+    if (/^fec0:/i.test(ip)) return true;                       // Deprecated site-local
+    if (ip.startsWith("ff")) return true;                      // Multicast ff00::/8
+    if (ip.startsWith("100::")) return true;                   // Discard-only
+    return false;
+  }
+
+  return true;
+}
+
 function isSafePublicUrl(urlStr: string): boolean {
   try {
-    const parsed = new URL(urlStr);
+    if (!urlStr || typeof urlStr !== "string" || urlStr.length > 4096) return false;
+    const parsed = new URL(urlStr.trim());
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    // Block loopback and private IP ranges
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (!host) return false;
     if (
       host === "localhost" ||
-      host === "127.0.0.1" ||
-      host === "0.0.0.0" ||
-      host === "::1" ||
-      host.startsWith("10.") ||
-      host.startsWith("192.168.") ||
-      host.startsWith("169.254.") ||
-      (host.startsWith("172.") && parseInt(host.split(".")[1], 10) >= 16 && parseInt(host.split(".")[1], 10) <= 31)
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".localdomain") ||
+      host === "metadata" ||
+      host === "metadata.google.internal"
     ) {
+      return false;
+    }
+    if (net.isIP(host)) {
+      return !isPrivateOrReservedIp(host);
+    }
+    // Reject bare numeric/octal/hex single-label IP tricks (e.g. http://2130706433 or http://0x7f000001)
+    if (!host.includes(".") || /^(0x[0-9a-f]+|\d+)$/i.test(host)) {
       return false;
     }
     return true;
   } catch {
     return false;
   }
+}
+
+const isValidPublicUrl = isSafePublicUrl;
+
+async function assertSafeExternalUrl(urlStr: string): Promise<URL | null> {
+  if (!isSafePublicUrl(urlStr)) return null;
+  const parsed = new URL(urlStr.trim());
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (net.isIP(host)) {
+    return isPrivateOrReservedIp(host) ? null : parsed;
+  }
+  try {
+    const lookupPromise = dns.promises.lookup(host, { all: true, verbatim: true });
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("DNS timeout")), 2500)
+    );
+    const records = await Promise.race([lookupPromise, timeoutPromise]);
+    if (!Array.isArray(records) || records.length === 0) return null;
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        return null;
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function safeFetchExternal(
+  urlStr: string,
+  init: RequestInit = {},
+  maxRedirects: number = 4
+): Promise<{ response: Response; finalUrl: string }> {
+  let currentUrl = urlStr;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const safeUrl = await assertSafeExternalUrl(currentUrl);
+    if (!safeUrl) {
+      throw new Error("Restricted or disallowed external target URL");
+    }
+    const response = await fetch(safeUrl.href, {
+      ...init,
+      redirect: "manual"
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      try { await response.body?.cancel(); } catch {}
+      if (!location) {
+        return { response, finalUrl: safeUrl.href };
+      }
+      currentUrl = new URL(location, safeUrl).href;
+      continue;
+    }
+    return { response, finalUrl: safeUrl.href };
+  }
+  throw new Error("Too many external redirects");
 }
 
 // Real-time synchronization store for TV CASTING and Watch Parties
@@ -6225,22 +6344,24 @@ app.get("/api/music/stream", async (req, res) => {
   try {
     const resolved = await resolveFastAudioSource(id);
     if (resolved?.url) {
-      const headers: Record<string, string> = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "*/*"
-      };
-      if (req.headers.range) {
-        headers["Range"] = req.headers.range as string;
-      }
-      const streamRes = await fetch(resolved.url, {
-        headers,
-        redirect: "follow",
-        signal: AbortSignal.timeout(12000)
-      });
-      if ((streamRes.ok || streamRes.status === 206) && streamRes.body) {
-        const downloadName = isDownload ? (requestedTitle || resolved.title || `Track_${id}`) : undefined;
-        await pipeWebStreamToExpress(streamRes, req, res, resolved.contentType || "audio/mp4", downloadName);
-        return;
+      const safeSource = await assertSafeExternalUrl(resolved.url);
+      if (safeSource) {
+        const headers: Record<string, string> = {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "*/*"
+        };
+        if (req.headers.range) {
+          headers["Range"] = req.headers.range as string;
+        }
+        const { response: streamRes } = await safeFetchExternal(safeSource.href, {
+          headers,
+          signal: AbortSignal.timeout(12000)
+        });
+        if ((streamRes.ok || streamRes.status === 206) && streamRes.body) {
+          const downloadName = isDownload ? (requestedTitle || resolved.title || `Track_${id}`) : undefined;
+          await pipeWebStreamToExpress(streamRes, req, res, resolved.contentType || "audio/mp4", downloadName);
+          return;
+        }
       }
       // Invalidate stale cached stream URL if upstream rejected it
       musicAudioUrlCache.delete(id);
@@ -6399,32 +6520,6 @@ app.get("/api/system/version", (req, res) => {
   });
 });
 
-// 🛡️ Security validator against Server-Side Request Forgery (SSRF) and malicious hostnames
-function isValidPublicUrl(urlStr: string): boolean {
-  try {
-    const parsed = new URL(urlStr);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    // Block loopback, internal link-local, cloud metadata, and private IP blocks
-    if (
-      host === "localhost" ||
-      host === "127.0.0.1" ||
-      host === "0.0.0.0" ||
-      host === "::1" ||
-      host === "169.254.169.254" ||
-      host.endsWith(".internal") ||
-      host.endsWith(".local") ||
-      host.endsWith(".localhost")
-    ) {
-      return false;
-    }
-    if (/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/.test(host)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // 🎵 Resilient Audio Stream Proxy supporting Range Requests (206 Partial Content), CORS, and Fast Audio Buffering
 app.get("/api/audio/stream", async (req, res) => {
   const { url } = req.query;
@@ -6434,7 +6529,8 @@ app.get("/api/audio/stream", async (req, res) => {
 
   try {
     const audioUrl = decodeURIComponent(url.toString());
-    if (!isValidPublicUrl(audioUrl)) {
+    const safeAudioUrl = await assertSafeExternalUrl(audioUrl);
+    if (!safeAudioUrl) {
       return res.status(403).json({ error: "Invalid or restricted target URL" });
     }
     const rangeHeader = req.headers.range;
@@ -6447,9 +6543,9 @@ app.get("/api/audio/stream", async (req, res) => {
       fetchHeaders["Range"] = rangeHeader;
     }
 
-    const audioRes = await fetch(audioUrl, {
+    const { response: audioRes } = await safeFetchExternal(safeAudioUrl.href, {
       headers: fetchHeaders,
-      redirect: "follow"
+      signal: AbortSignal.timeout(12000)
     });
 
     if (!audioRes.ok && audioRes.status !== 206) {
@@ -6535,22 +6631,23 @@ app.get("/api/music/proxy", async (req, res) => {
   }
 
   try {
-    if (!isSafePublicUrl(fetchUrl)) {
+    const safeFetchUrl = await assertSafeExternalUrl(fetchUrl);
+    if (!safeFetchUrl) {
       return res.status(403).send("Access Denied: Disallowed download destination.");
     }
     console.log(`[Proxy] Direct fetch download request for file URL`);
 
-    const response = await fetch(fetchUrl, {
-      redirect: "follow",
+    const { response, finalUrl } = await safeFetchExternal(safeFetchUrl.href, {
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
         "Accept": "*/*"
-      }
+      },
+      signal: AbortSignal.timeout(15000)
     });
 
     if (!response.ok) {
       const safeNameHtml = escapeHtml(cleanFilename);
-      const safeUrlHtml = escapeHtml(fetchUrl);
+      const safeUrlHtml = escapeHtml(finalUrl);
       const safeExtHtml = escapeHtml(fileExt.toUpperCase());
       console.warn(`[Proxy] Source fetch returned status ${response.status}. Serving direct html fallback.`);
       return res.type("text/html").send(`
@@ -6635,7 +6732,7 @@ app.get("/api/music/proxy", async (req, res) => {
     }
   } catch (error: any) {
     console.error("[Proxy] Serving HTML fallback due to fetch error:", error.message);
-    const rawUrl = req.query.url?.toString() || "/";
+    const safeFallbackHref = isSafePublicUrl(fetchUrl) ? escapeHtml(fetchUrl) : "/";
     return res.type("text/html").send(`
       <!DOCTYPE html>
       <html>
@@ -6652,7 +6749,7 @@ app.get("/api/music/proxy", async (req, res) => {
         <div class="card">
           <h2>🎬 Arena AI Direct Stream Downloader</h2>
           <p>Click below to save or open the file stream directly:</p>
-          <a href="${rawUrl}" class="btn" target="_blank" rel="noopener noreferrer">📥 Save / Open Video File ↗</a>
+          <a href="${safeFallbackHref}" class="btn" target="_blank" rel="noopener noreferrer">📥 Save / Open Video File ↗</a>
         </div>
       </body>
       </html>
@@ -6663,12 +6760,17 @@ app.get("/api/music/proxy", async (req, res) => {
 // Dedicated Direct Movie Download Launcher Page Endpoint
 app.get("/api/video/direct-download-page", async (req, res) => {
   const { title, tmdb_id, imdb_id, media_type, s, ep } = req.query;
-  const cleanTitle = (title as string || "Movie").trim();
-  const mediaType = (media_type as string || "movie").toLowerCase();
-  const imdbId = (imdb_id as string || "").trim();
-  const tmdbId = (tmdb_id as string || "").trim();
-  const seasonNum = s ? String(s) : "1";
-  const episodeNum = ep ? String(ep) : "1";
+  const cleanTitle = (typeof title === "string" ? title : "Movie").trim().slice(0, 140) || "Movie";
+  const safeTitleHtml = escapeHtml(cleanTitle);
+  const mediaType = (typeof media_type === "string" ? media_type : "movie").toLowerCase() === "tv" ? "tv" : "movie";
+  const rawImdbId = typeof imdb_id === "string" ? imdb_id.trim() : "";
+  const rawTmdbId = typeof tmdb_id === "string" ? tmdb_id.trim() : "";
+  const imdbId = /^[a-zA-Z0-9_-]{1,24}$/.test(rawImdbId) ? rawImdbId : "";
+  const tmdbId = /^[a-zA-Z0-9_-]{1,24}$/.test(rawTmdbId) ? rawTmdbId : "";
+  const seasonInt = Math.max(1, Math.min(999, parseInt(String(s || "1"), 10) || 1));
+  const episodeInt = Math.max(1, Math.min(9999, parseInt(String(ep || "1"), 10) || 1));
+  const seasonNum = String(seasonInt);
+  const episodeNum = String(episodeInt);
   const effectiveId = imdbId || tmdbId || "tt0111161";
 
   // Scrape YTS API for direct magnet links to embed on portal page
@@ -6676,25 +6778,27 @@ app.get("/api/video/direct-download-page", async (req, res) => {
   if (mediaType === "movie") {
     const movie = await fetchYtsMovie(imdbId || cleanTitle);
     if (movie && movie.torrents && movie.torrents.length > 0) {
-      ytsMagnets = movie.torrents.map((t: any) => ({
-        quality: t.quality,
-        size: t.size,
-        magnet: `magnet:?xt=urn:btih:${t.hash}&dn=${encodeURIComponent(movie.title)}&tr=udp://tracker.opentrackr.org:1337/announce&tr=udp://open.demonii.com:1337/announce&tr=udp://tracker.openbittorrent.com:80&tr=udp://tracker.coppersurfer.tk:6969`
-      }));
+      ytsMagnets = movie.torrents
+        .filter((t: any) => /^[a-fA-F0-9]{32,64}$/.test(String(t?.hash || "")))
+        .map((t: any) => ({
+          quality: escapeHtml(String(t.quality || "HD")),
+          size: escapeHtml(String(t.size || "")),
+          magnet: `magnet:?xt=urn:btih:${t.hash}&dn=${encodeURIComponent(String(movie.title || cleanTitle))}&tr=udp://tracker.opentrackr.org:1337/announce&tr=udp://open.demonii.com:1337/announce&tr=udp://tracker.openbittorrent.com:80&tr=udp://tracker.coppersurfer.tk:6969`
+        }));
     }
   }
 
   const vidsrcStream = mediaType === "tv" 
-    ? `https://vidsrc.sh/embed/tv/${effectiveId}/${seasonNum}/${episodeNum}/`
-    : `https://vidsrc.sh/embed/movie/${effectiveId}/`;
+    ? `https://vidsrc.sh/embed/tv/${encodeURIComponent(effectiveId)}/${seasonNum}/${episodeNum}/`
+    : `https://vidsrc.sh/embed/movie/${encodeURIComponent(effectiveId)}/`;
 
   const vidlinkStream = mediaType === "tv"
-    ? `https://vidlink.pro/tv/${effectiveId}/${seasonNum}/${episodeNum}`
-    : `https://vidlink.pro/movie/${effectiveId}`;
+    ? `https://vidlink.pro/tv/${encodeURIComponent(effectiveId)}/${seasonNum}/${episodeNum}`
+    : `https://vidlink.pro/movie/${encodeURIComponent(effectiveId)}`;
 
   const autoembedStream = mediaType === "tv"
-    ? `https://player.autoembed.me/embed/tv/${effectiveId}/${seasonNum}/${episodeNum}`
-    : `https://player.autoembed.me/embed/movie/${effectiveId}`;
+    ? `https://player.autoembed.me/embed/tv/${encodeURIComponent(effectiveId)}/${seasonNum}/${episodeNum}`
+    : `https://player.autoembed.me/embed/movie/${encodeURIComponent(effectiveId)}`;
 
   const goojaraUrl = `https://www.google.com/search?q=site:goojara.to+${encodeURIComponent('"' + cleanTitle + '"')}`;
   const netnaijaUrl = `https://www.thenetnaija.net/search?t=${encodeURIComponent(cleanTitle)}`;
@@ -6708,7 +6812,7 @@ app.get("/api/video/direct-download-page", async (req, res) => {
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Movie Arena - Direct Downloader Portal for ${cleanTitle}</title>
+      <title>Movie Arena - Direct Downloader Portal for ${safeTitleHtml}</title>
       <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: #07090e; color: #f3f4f6; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 1.5rem; }
@@ -6731,21 +6835,21 @@ app.get("/api/video/direct-download-page", async (req, res) => {
         .btn-netnaija:hover { background: rgba(234,179,8,0.25); color: #fde047; }
         .btn-player { background: rgba(168,85,247,0.15); color: #c084fc; border: 1px solid rgba(168,85,247,0.3); font-weight: 800; font-size: 0.85rem; padding: 12px 18px; border-radius: 10px; text-decoration: none; text-align: center; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; }
         .btn-player:hover { background: rgba(168,85,247,0.25); color: #e9d5ff; }
-        .footer-note { margin-top: 1.5rem; pt: 1rem; border-top: 1px solid rgba(255,255,255,0.1); font-size: 0.75rem; color: #6b7280; text-align: center; line-height: 1.4; }
+        .footer-note { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.1); font-size: 0.75rem; color: #6b7280; text-align: center; line-height: 1.4; }
       </style>
     </head>
     <body>
       <div class="box">
         <span class="badge">🍿 MovieBox & 1DM Direct Downloader</span>
         <span class="badge-eng">🇬🇧 100% English Audio Verified</span>
-        <h1>${cleanTitle} ${mediaType === 'tv' ? `(S${seasonNum} E${episodeNum})` : ''}</h1>
+        <h1>${safeTitleHtml} ${mediaType === 'tv' ? `(S${seasonNum} E${episodeNum})` : ''}</h1>
         <p class="sub">Select your direct download option below. Magnet links automatically open in 1DM, ADM, MovieBox, uTorrent, or BitComet for instant unthrottled file download directly to your storage.</p>
 
         ${ytsMagnets.length > 0 ? `
           <div class="section-title">🧲 MovieBox / 1DM / ADM Direct Magnet Downloads</div>
           <div class="actions">
             ${ytsMagnets.map(m => `
-              <a href="${m.magnet}" class="btn-magnet">
+              <a href="${escapeHtml(m.magnet)}" class="btn-magnet">
                 🧲 Direct ${m.quality} MP4 Magnet (${m.size}) — Open in 1DM / MovieBox
               </a>
             `).join('')}
@@ -6754,36 +6858,36 @@ app.get("/api/video/direct-download-page", async (req, res) => {
 
         <div class="section-title">Direct Stream Nodes & High-Speed Mirror Portals</div>
         <div class="actions">
-          <a href="${vidsrcStream}" class="btn-primary" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(vidsrcStream)}" class="btn-primary" target="_blank" rel="noopener noreferrer">
             ⚡ Direct Stream Server #1 (1080p Full HD) 📥
           </a>
-          <a href="${vidlinkStream}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(vidlinkStream)}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
             🚀 VidLink PRO Direct Downloader Node #2
           </a>
-          <a href="${autoembedStream}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(autoembedStream)}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
             🌟 Fast Stream Mirror Node #3 (AutoEmbed HD)
           </a>
         </div>
 
         <div class="section-title">External Mobile Video Players (VLC & MX Player)</div>
         <div class="actions">
-          <a href="${vlcUrl}" class="btn-player">
+          <a href="${escapeHtml(vlcUrl)}" class="btn-player">
             🟧 Open Direct Stream in VLC Player App 📱
           </a>
-          <a href="${mxPlayerUrl}" class="btn-player">
+          <a href="${escapeHtml(mxPlayerUrl)}" class="btn-player">
             🟦 Open Direct Stream in MX Player App 📱
           </a>
         </div>
 
         <div class="section-title">Verified Search Links</div>
         <div class="actions">
-          <a href="${goojaraUrl}" class="btn-goojara" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(goojaraUrl)}" class="btn-goojara" target="_blank" rel="noopener noreferrer">
             🍿 Search & Grab File on Goojara (100% English) ↗
           </a>
-          <a href="${netnaijaUrl}" class="btn-netnaija" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(netnaijaUrl)}" class="btn-netnaija" target="_blank" rel="noopener noreferrer">
             🇳🇬 Search & Grab File on NetNaija (English HD) ↗
           </a>
-          <a href="${ytsSearchUrl}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
+          <a href="${escapeHtml(ytsSearchUrl)}" class="btn-secondary" target="_blank" rel="noopener noreferrer">
             🎬 Search YTS YIFY 1080p Full English Torrents ↗
           </a>
         </div>
@@ -6874,8 +6978,8 @@ app.get("/api/video/file-stream", async (req, res) => {
         } catch {}
       }
 
-      if (chosenVideoUrl) {
-        const streamRes = await fetch(chosenVideoUrl, {
+      if (chosenVideoUrl && await assertSafeExternalUrl(chosenVideoUrl)) {
+        const { response: streamRes } = await safeFetchExternal(chosenVideoUrl, {
           headers: rangeHeaders,
           signal: AbortSignal.timeout(15000)
         });
@@ -6907,8 +7011,9 @@ app.get("/api/video/file-stream", async (req, res) => {
   if (url && typeof url === "string") {
     try {
       const targetUrl = decodeURIComponent(url);
-      if (isValidPublicUrl(targetUrl)) {
-        const response = await fetch(targetUrl, {
+      const safeTargetUrl = await assertSafeExternalUrl(targetUrl);
+      if (safeTargetUrl) {
+        const { response } = await safeFetchExternal(safeTargetUrl.href, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             "Accept-Language": "en-US,en;q=0.9",
@@ -7414,14 +7519,15 @@ app.post("/api/pesapal/submit-order", requireFirebaseAuth, async (req, res) => {
     });
   } catch (error: any) {
     console.error("[PesaPal Order Error]:", error);
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ error: "Unable to create payment order right now." });
   }
 });
 
 // 3. Submit M-Pesa Transaction Code
-app.post("/api/pesapal/submit-mpesa-code", requireFirebaseAuth, (req, res) => {
+app.post("/api/pesapal/submit-mpesa-code", requireFirebaseAuth, async (req, res) => {
   try {
     const authUser = (req as any).authUser as VerifiedFirebaseUser;
+    const isAdmin = await isAuthorizedExecutive(req);
     const { mpesaCode = "", activationCode = "", deviceId = "device_1", phone = "" } = req.body;
 
     const cleanMpesa = String(mpesaCode).trim().toUpperCase();
@@ -7447,8 +7553,12 @@ app.post("/api/pesapal/submit-mpesa-code", requireFirebaseAuth, (req, res) => {
       };
       pesapalActivationsDb.unshift(record);
     } else {
+      if (record.userUid && record.userUid !== authUser.uid && !isAdmin) {
+        return res.status(403).json({ error: "This M-Pesa or activation code belongs to another account." });
+      }
       record.mpesaCode = cleanMpesa;
       record.phone = phone || record.phone;
+      if (!record.userUid) record.userUid = authUser.uid;
     }
     savePesapalActivations(pesapalActivationsDb);
 
@@ -7462,7 +7572,7 @@ app.post("/api/pesapal/submit-mpesa-code", requireFirebaseAuth, (req, res) => {
     });
   } catch (error: any) {
     console.error("[Submit M-Pesa Code Error]:", error);
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ error: "Unable to submit M-Pesa code right now." });
   }
 });
 
@@ -7525,7 +7635,9 @@ app.post("/api/pesapal/approve-activation", requireAdminAuth, (req, res) => {
 });
 
 // 6. Check activation status for authenticated client
-app.get("/api/pesapal/check-status", requireFirebaseAuth, (req, res) => {
+app.get("/api/pesapal/check-status", requireFirebaseAuth, async (req, res) => {
+  const authUser = (req as any).authUser as VerifiedFirebaseUser;
+  const isAdmin = await isAuthorizedExecutive(req);
   const code = (req.query.code as string || "").trim();
   const deviceId = (req.query.deviceId as string || "").trim();
   const mpesa = (req.query.mpesa as string || "").trim().toUpperCase();
@@ -7541,11 +7653,15 @@ app.get("/api/pesapal/check-status", requireFirebaseAuth, (req, res) => {
     });
   }
 
-  const record = pesapalActivationsDb.find(a =>
-    (code && a.activationCode === code) ||
-    (mpesa && a.mpesaCode === mpesa) ||
-    (deviceId && a.deviceId === deviceId && a.status === "approved")
-  );
+  const record = pesapalActivationsDb.find(a => {
+    const ownedOrAdmin = isAdmin || !a.userUid || a.userUid === authUser.uid;
+    if (!ownedOrAdmin) return false;
+    return Boolean(
+      (code && a.activationCode === code) ||
+      (mpesa && a.mpesaCode === mpesa) ||
+      (deviceId && a.deviceId === deviceId && a.status === "approved")
+    );
+  });
 
   if (record && record.status === "approved") {
     return res.json({
@@ -8112,29 +8228,66 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
 app.get("/api/admin/download-code", requireAdminAuth, async (req, res) => {
   const archivePath = path.join("/tmp", "movie_arena_code.zip");
 
-  // Exclude node_modules, dist, .git, secrets (.env*), and private keys
-  exec(`zip -r ${archivePath} . -x "node_modules/*" -x "dist/*" -x ".git/*" -x ".env*" -x "*.key" -x "*.pem" -x "*.zip" -x "*.tar.gz" -x "*.log"`, (zipErr) => {
-    if (!zipErr && fs.existsSync(archivePath)) {
-      return res.download(archivePath, "movie_arena_code.zip", () => {
-        try { fs.unlinkSync(archivePath); } catch (e) {}
-      });
-    }
-
-    const tarPath = path.join("/tmp", "movie_arena_code.tar.gz");
-    exec(`tar --warning=no-file-changed --exclude="node_modules" --exclude="dist" --exclude=".git" --exclude=".env*" --exclude="*.key" --exclude="*.pem" --exclude="*.zip" --exclude="*.tar.gz" -czf ${tarPath} -C ${process.cwd()} .`, (tarErr) => {
-      if (fs.existsSync(tarPath)) {
-        return res.download(tarPath, "movie_arena_code.tar.gz", () => {
-          try { fs.unlinkSync(tarPath); } catch (e) {}
+  // Exclude node_modules, dist, .git, secrets (.env*), and private keys using argument arrays (no shell invocation)
+  execFile(
+    "zip",
+    [
+      "-r",
+      archivePath,
+      ".",
+      "-x", "node_modules/*",
+      "-x", "dist/*",
+      "-x", ".git/*",
+      "-x", ".env*",
+      "-x", "*.key",
+      "-x", "*.pem",
+      "-x", "*.zip",
+      "-x", "*.tar.gz",
+      "-x", "*.log"
+    ],
+    { cwd: process.cwd() },
+    (zipErr) => {
+      if (!zipErr && fs.existsSync(archivePath)) {
+        return res.download(archivePath, "movie_arena_code.zip", () => {
+          try { fs.unlinkSync(archivePath); } catch (e) {}
         });
       }
-      console.error("Tar archiving error:", tarErr?.message);
-      return res.status(500).json({ error: "Failed compiling backup archive: " + (tarErr?.message || "Unknown error") });
-    });
-  });
+
+      const tarPath = path.join("/tmp", "movie_arena_code.tar.gz");
+      execFile(
+        "tar",
+        [
+          "--warning=no-file-changed",
+          "--exclude=node_modules",
+          "--exclude=dist",
+          "--exclude=.git",
+          "--exclude=.env*",
+          "--exclude=*.key",
+          "--exclude=*.pem",
+          "--exclude=*.zip",
+          "--exclude=*.tar.gz",
+          "-czf",
+          tarPath,
+          "-C",
+          process.cwd(),
+          "."
+        ],
+        (tarErr) => {
+          if (fs.existsSync(tarPath)) {
+            return res.download(tarPath, "movie_arena_code.tar.gz", () => {
+              try { fs.unlinkSync(tarPath); } catch (e) {}
+            });
+          }
+          console.error("Tar archiving error:", tarErr?.message);
+          return res.status(500).json({ error: "Failed compiling backup archive." });
+        }
+      );
+    }
+  );
 });
 
-// Gemini-powered Support Ticket Drafting Assistant
-app.post("/api/ai/draft-response", async (req, res) => {
+// Gemini-powered Support Ticket Drafting Assistant (requires authenticated Firebase user)
+app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
   const { message, userEmail } = req.body;
   if (!message) {
     return res.status(400).json({ error: "No complaint details provided" });
@@ -8211,18 +8364,46 @@ app.post("/api/ai/draft-response", async (req, res) => {
 // 📧 BRANDED EMAIL VERIFICATION & WELCOME ENGINE (MOVIE ARENA)
 // ==========================================
 
+function sanitizeVerificationLink(rawUrl: unknown, fallbackOrigin: string): string {
+  const defaultOrigin = process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+  const trustedOrigins = new Set<string>();
+  for (const candidate of [fallbackOrigin, defaultOrigin, "https://project-a9b1b3f1-a8af-4833-a9f.firebaseapp.com"]) {
+    try {
+      trustedOrigins.add(new URL(candidate).origin);
+    } catch {}
+  }
+
+  if (typeof rawUrl === "string" && rawUrl.trim()) {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      if (
+        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+        !parsed.username &&
+        !parsed.password &&
+        (trustedOrigins.has(parsed.origin) ||
+          parsed.hostname.endsWith(".firebaseapp.com") ||
+          parsed.hostname.endsWith(".web.app"))
+      ) {
+        return parsed.href;
+      }
+    } catch {}
+  }
+  return `${fallbackOrigin}/`;
+}
+
 function buildBrandedHtmlEmail(options: {
   recipientName: string;
   recipientEmail: string;
   verificationUrl: string;
   appUrl?: string;
 }) {
-  const {
-    recipientName = "VIP Streamer",
-    recipientEmail,
-    verificationUrl,
-    appUrl = process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"
-  } = options;
+  const recipientName = escapeHtml(String(options.recipientName || "VIP Streamer"));
+  const recipientEmail = escapeHtml(String(options.recipientEmail || ""));
+  const rawVerificationUrl = sanitizeVerificationLink(
+    options.verificationUrl,
+    options.appUrl || process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"
+  );
+  const verificationUrl = escapeHtml(rawVerificationUrl);
   const currentYear = new Date().getFullYear();
 
   return `<!DOCTYPE html>
@@ -8436,14 +8617,15 @@ app.get("/api/auth/branded-email-preview", (req, res) => {
 // 2. Dispatch Branded Verification Email Endpoint
 app.post("/api/auth/send-verification-email", async (req, res) => {
   const { email, displayName, verificationUrl, oobCode } = req.body;
-  if (!email || typeof email !== "string") {
-    return res.status(400).json({ error: "Email address is required" });
+  if (!email || typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return res.status(400).json({ error: "Valid email address is required" });
   }
 
   const origin = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
   const safeRecipientName = escapeHtml(String(displayName || email.split("@")[0] || "VIP Member"));
   const safeRecipientEmail = escapeHtml(email);
-  const finalVerificationUrl = verificationUrl || (oobCode ? `${origin}/?mode=verifyEmail&oobCode=${encodeURIComponent(String(oobCode))}&email=${encodeURIComponent(email)}` : `${origin}/`);
+  const candidateUrl = verificationUrl || (oobCode ? `${origin}/?mode=verifyEmail&oobCode=${encodeURIComponent(String(oobCode))}&email=${encodeURIComponent(email)}` : `${origin}/`);
+  const finalVerificationUrl = sanitizeVerificationLink(candidateUrl, origin);
 
   const htmlContent = buildBrandedHtmlEmail({
     recipientName: safeRecipientName,
@@ -9469,7 +9651,8 @@ app.get("/api/iptv/channels", async (req, res) => {
 // GET /api/iptv/verify-stream - Real CORS-free stream latency & reachability probe
 app.get("/api/iptv/verify-stream", async (req, res) => {
   const urlStr = (req.query.url || "").toString().trim();
-  if (!urlStr || !isValidPublicUrl(urlStr)) {
+  const safeUrl = urlStr ? await assertSafeExternalUrl(urlStr) : null;
+  if (!safeUrl) {
     return res.status(400).json({
       success: false,
       online: false,
@@ -9480,9 +9663,8 @@ app.get("/api/iptv/verify-stream", async (req, res) => {
 
   const startedAt = Date.now();
   try {
-    const response = await fetch(urlStr, {
+    const { response } = await safeFetchExternal(safeUrl.href, {
       method: "GET",
-      redirect: "follow",
       signal: AbortSignal.timeout(4500),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36",
@@ -9786,8 +9968,9 @@ app.get("/api/iptv/resolve-channel", async (req, res) => {
     if (verify && merged.length > 0) {
       const checks = await Promise.allSettled(
         merged.slice(0, 6).map(async (u) => {
-          if (!isValidPublicUrl(u)) return { url: u, online: false };
-          const r = await fetch(u, {
+          const safeU = await assertSafeExternalUrl(u);
+          if (!safeU) return { url: u, online: false };
+          const { response: r } = await safeFetchExternal(safeU.href, {
             method: "GET",
             signal: AbortSignal.timeout(2500),
             headers: { "User-Agent": "Mozilla/5.0", "Range": "bytes=0-256" }
@@ -9940,9 +10123,14 @@ async function fetchRealWorldSportsFixtures(): Promise<RealSportsFixture[]> {
 
 const SPORTS_NETWORK_STREAMS = {
   cbs_hq: "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
+  cbs_golazo: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+  eurosport1_uk: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
+  eurosport2_uk: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8",
   bein_xtra: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
   bein_espanol: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
   dazn_combat: "https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8",
+  fox_sports_hd: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
+  bellator_mma: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8",
   fifa_plus: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
   dd_sports: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
   nbc_sports: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
@@ -9955,8 +10143,13 @@ const SPORTS_NETWORK_STREAMS = {
 
 const VERIFIED_SPORTS_SERVERS_POOL = {
   paramount_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+  golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+  eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+  eurosport2_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
   vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
   dazn_aq: SPORTS_NETWORK_STREAMS.dazn_combat,
+  foxsports_aq: SPORTS_NETWORK_STREAMS.fox_sports_hd,
+  bellator_aq: SPORTS_NETWORK_STREAMS.bellator_mma,
   sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
   sonyliv_hin: SPORTS_NETWORK_STREAMS.dd_sports,
   sonyliv_tam: SPORTS_NETWORK_STREAMS.bein_xtra,
@@ -9974,10 +10167,11 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.dd_sports,
+      golazo_aq: SPORTS_NETWORK_STREAMS.fox_sports_hd,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.cbs_hq,
       sonyliv_hin: SPORTS_NETWORK_STREAMS.dd_sports,
       server1: SPORTS_NETWORK_STREAMS.dd_sports,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
+      server2: SPORTS_NETWORK_STREAMS.fox_sports_hd,
       server3: SPORTS_NETWORK_STREAMS.bein_xtra,
       server4: SPORTS_NETWORK_STREAMS.eurovision
     };
@@ -9987,10 +10181,11 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.dazn_combat,
       dazn_aq: SPORTS_NETWORK_STREAMS.dazn_combat,
+      bellator_aq: SPORTS_NETWORK_STREAMS.bellator_mma,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.cbs_hq,
       server1: SPORTS_NETWORK_STREAMS.dazn_combat,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server3: SPORTS_NETWORK_STREAMS.bein_xtra,
+      server2: SPORTS_NETWORK_STREAMS.bellator_mma,
+      server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
       server4: SPORTS_NETWORK_STREAMS.eurovision
     };
   }
@@ -9998,12 +10193,12 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.redbull_tv,
-      dazn_aq: SPORTS_NETWORK_STREAMS.eurovision,
+      dazn_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.cbs_hq,
       server1: SPORTS_NETWORK_STREAMS.redbull_tv,
-      server2: SPORTS_NETWORK_STREAMS.eurovision,
-      server3: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server4: SPORTS_NETWORK_STREAMS.nbc_sports
+      server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      server3: SPORTS_NETWORK_STREAMS.eurosport2_uk,
+      server4: SPORTS_NETWORK_STREAMS.fox_sports_hd
     };
   }
   if (cat === "basketball" || league.includes("nba")) {
@@ -10011,22 +10206,22 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
       dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
-      sonyliv_eng: SPORTS_NETWORK_STREAMS.eurovision,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       server1: SPORTS_NETWORK_STREAMS.nbc_sports,
       server2: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server3: SPORTS_NETWORK_STREAMS.bein_xtra,
-      server4: SPORTS_NETWORK_STREAMS.redbull_tv
+      server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
+      server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
     };
   }
   if (cat === "tennis" || league.includes("atp")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.eurovision,
-      dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+      paramount_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      dazn_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.nbc_sports,
-      server1: SPORTS_NETWORK_STREAMS.eurovision,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server3: SPORTS_NETWORK_STREAMS.nbc_sports,
+      server1: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      server2: SPORTS_NETWORK_STREAMS.eurosport2_uk,
+      server3: SPORTS_NETWORK_STREAMS.cbs_hq,
       server4: SPORTS_NETWORK_STREAMS.bein_xtra
     };
   }
@@ -10038,8 +10233,8 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       sonyliv_eng: SPORTS_NETWORK_STREAMS.ftf_sports,
       server1: SPORTS_NETWORK_STREAMS.cbs_hq,
       server2: SPORTS_NETWORK_STREAMS.nbc_sports,
-      server3: SPORTS_NETWORK_STREAMS.ftf_sports,
-      server4: SPORTS_NETWORK_STREAMS.eurovision
+      server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
+      server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
     };
   }
 
@@ -10048,12 +10243,13 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
       vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
       dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
       server1: SPORTS_NETWORK_STREAMS.bein_xtra,
-      server2: SPORTS_NETWORK_STREAMS.bein_espanol,
-      server3: SPORTS_NETWORK_STREAMS.cbs_hq,
+      server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       server4: SPORTS_NETWORK_STREAMS.fifa_plus
     };
   }
@@ -10061,24 +10257,27 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
       dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.ftf_sports,
       server1: SPORTS_NETWORK_STREAMS.nbc_sports,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server3: SPORTS_NETWORK_STREAMS.ftf_sports,
+      server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       server4: SPORTS_NETWORK_STREAMS.fifa_plus
     };
   }
   if (league.includes("serie a") || league.includes("bundesliga") || league.includes("europa")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.eurovision,
+      paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server1: SPORTS_NETWORK_STREAMS.eurovision,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server3: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server4: SPORTS_NETWORK_STREAMS.ftf_sports
+      server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      server3: SPORTS_NETWORK_STREAMS.eurosport2_uk,
+      server4: SPORTS_NETWORK_STREAMS.fifa_plus
     };
   }
   if (league.includes("caf") || league.includes("afcon") || league.includes("africa")) {
@@ -10087,20 +10286,22 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       paramount_aq: SPORTS_NETWORK_STREAMS.africa24_sport,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
       server1: SPORTS_NETWORK_STREAMS.africa24_sport,
-      server2: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server3: SPORTS_NETWORK_STREAMS.cbs_hq,
+      server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server3: SPORTS_NETWORK_STREAMS.fifa_plus,
       server4: SPORTS_NETWORK_STREAMS.bein_xtra
     };
   }
 
   return {
     ...VERIFIED_SPORTS_SERVERS_POOL,
-    paramount_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+    paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+    golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+    eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
     vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
     dazn_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
     sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-    server1: SPORTS_NETWORK_STREAMS.cbs_hq,
-    server2: SPORTS_NETWORK_STREAMS.bein_espanol,
+    server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
+    server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
     server3: SPORTS_NETWORK_STREAMS.bein_xtra,
     server4: SPORTS_NETWORK_STREAMS.fifa_plus
   };
@@ -10251,8 +10452,76 @@ app.get("/api/sports/scrape-live", async (req, res) => {
   }
 });
 
-// GET /api/sports/match-streams - Fetch real match highlights, previews, or live commentary embeds for a specific real fixture
+// GET /api/sports/match-streams - Fetch real live match servers (SportSRC multi-server) + YouTube commentary/highlights
 const matchStreamCache = new Map<string, { ts: number; streams: any[] }>();
+let sportsrcMatchListCache: { ts: number; data: any[] } | null = null;
+
+function normalizeTeamNameTokens(name: string): string[] {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/\b(fc|cf|sc|ac|as|afc|utd|united|city|real|club|de|la|el)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length >= 3);
+}
+
+async function fetchLiveMatchServerEmbeds(home: string, away: string): Promise<any[]> {
+  try {
+    const now = Date.now();
+    if (!sportsrcMatchListCache || now - sportsrcMatchListCache.ts > 90 * 1000) {
+      const listRes = await fetch("https://api.sportsrc.org/?data=matches&category=football", {
+        signal: AbortSignal.timeout(4000),
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+      });
+      if (listRes.ok) {
+        const listJson: any = await listRes.json();
+        const items = Array.isArray(listJson?.data) ? listJson.data : [];
+        sportsrcMatchListCache = { ts: now, data: items };
+      }
+    }
+    const candidates = sportsrcMatchListCache?.data || [];
+    if (!candidates.length) return [];
+
+    const homeTokens = normalizeTeamNameTokens(home);
+    const awayTokens = normalizeTeamNameTokens(away);
+    if (!homeTokens.length && !awayTokens.length) return [];
+
+    const matchedFixture = candidates.find((m: any) => {
+      const title = `${m?.title || ""} ${m?.teams?.home?.name || ""} ${m?.teams?.away?.name || ""}`.toLowerCase();
+      const homeHit = homeTokens.some((t) => title.includes(t));
+      const awayHit = awayTokens.some((t) => title.includes(t));
+      return (homeHit && awayHit) || (homeTokens.length > 0 && awayTokens.length === 0 && homeHit);
+    });
+    if (!matchedFixture?.id) return [];
+
+    const detailRes = await fetch(
+      `https://api.sportsrc.org/?data=detail&category=football&id=${encodeURIComponent(String(matchedFixture.id))}`,
+      {
+        signal: AbortSignal.timeout(4000),
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+      }
+    );
+    if (!detailRes.ok) return [];
+    const detailJson: any = await detailRes.json();
+    const sources = Array.isArray(detailJson?.data?.sources) ? detailJson.data.sources : [];
+
+    return sources
+      .filter((s: any) => typeof s?.embedUrl === "string" && isSafePublicUrl(s.embedUrl))
+      .slice(0, 6)
+      .map((s: any, idx: number) => ({
+        id: `live_srv_${matchedFixture.id}_${s.streamNo || idx}`,
+        title: `Live Match Server #${s.streamNo || idx + 1}${s.hd ? " (HD)" : ""}${s.language ? ` • ${s.language}` : ""}`,
+        channel: s.source ? `Live Server (${String(s.source).toUpperCase()})` : "Live Match Server",
+        isLive: true,
+        duration: "LIVE",
+        thumbnail: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=300",
+        embedUrl: s.embedUrl
+      }));
+  } catch {
+    return [];
+  }
+}
+
 app.get("/api/sports/match-streams", async (req, res) => {
   const home = (req.query.home || "").toString().trim();
   const away = (req.query.away || "").toString().trim();
@@ -10263,7 +10532,7 @@ app.get("/api/sports/match-streams", async (req, res) => {
 
   const cacheKey = `${home}|${away}|${status}`.toLowerCase();
   const cached = matchStreamCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+  if (cached && Date.now() - cached.ts < 2 * 60 * 1000) {
     return res.json({ success: true, streams: cached.streams, cached: true });
   }
 
@@ -10272,15 +10541,19 @@ app.get("/api/sports/match-streams", async (req, res) => {
     const query = `${home} vs ${away} ${suffix}`.trim();
     const spParam = status === "LIVE" ? "&sp=EgJAAQ%253D%253D" : "";
     const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}${spParam}`;
-    const ytRes = await fetch(searchUrl, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-      },
-      signal: AbortSignal.timeout(6000)
-    });
 
-    const streams: any[] = [];
-    if (ytRes.ok) {
+    const [liveServerEmbeds, ytRes] = await Promise.all([
+      fetchLiveMatchServerEmbeds(home, away),
+      fetch(searchUrl, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        },
+        signal: AbortSignal.timeout(6000)
+      }).catch(() => null)
+    ]);
+
+    const ytStreams: any[] = [];
+    if (ytRes && ytRes.ok) {
       const html = await ytRes.text();
       const data = parseYtInitialDataJson(html);
       const contents = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
@@ -10298,7 +10571,7 @@ app.get("/api/sports/match-streams", async (req, res) => {
           );
           const title = vr.title?.runs?.[0]?.text || vr.title?.simpleText || `${home} vs ${away}`;
           const channel = vr.ownerText?.runs?.[0]?.text || "Sports Channel";
-          streams.push({
+          ytStreams.push({
             id: vr.videoId,
             title,
             channel,
@@ -10307,12 +10580,14 @@ app.get("/api/sports/match-streams", async (req, res) => {
             thumbnail: `https://img.youtube.com/vi/${vr.videoId}/hqdefault.jpg`,
             embedUrl: `https://www.youtube-nocookie.com/embed/${vr.videoId}?autoplay=1&rel=0`
           });
-          if (streams.length >= 6) break;
+          if (ytStreams.length >= 6) break;
         }
-        if (streams.length >= 6) break;
+        if (ytStreams.length >= 6) break;
       }
     }
 
+    const streams = [...liveServerEmbeds, ...ytStreams].slice(0, 10);
+    if (matchStreamCache.size > 500) matchStreamCache.clear();
     matchStreamCache.set(cacheKey, { ts: Date.now(), streams });
     res.json({ success: true, streams });
   } catch (err) {
@@ -10696,21 +10971,21 @@ app.get("/api/proxy-m3u8", async (req, res) => {
   if (!urlString) return res.status(400).send("No URL provided or token expired");
   
   try {
-    if (!isValidPublicUrl(urlString)) {
+    const safeTarget = await assertSafeExternalUrl(urlString);
+    if (!safeTarget) {
       return res.status(403).send("Restricted or invalid target URL");
     }
-    const parsedUrl = new URL(urlString);
     
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
 
-    const response = await fetch(urlString, {
+    const { response, finalUrl } = await safeFetchExternal(safeTarget.href, {
       method: "GET",
       signal: controller.signal,
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Referer": parsedUrl.origin + "/",
-        "Origin": parsedUrl.origin
+        "Referer": safeTarget.origin + "/",
+        "Origin": safeTarget.origin
       }
     });
     
@@ -10719,26 +10994,40 @@ app.get("/api/proxy-m3u8", async (req, res) => {
     if (!response.ok) {
       return res.status(response.status).send(`Target returned error status ${response.status}`);
     }
+
+    const clHeader = parseInt(response.headers.get("content-length") || "0", 10);
+    if (clHeader > 2 * 1024 * 1024) {
+      try { await response.body?.cancel(); } catch {}
+      return res.status(413).send("Playlist exceeds maximum allowed size");
+    }
     
     const text = await response.text();
+    if (text.length > 2 * 1024 * 1024) {
+      return res.status(413).send("Playlist exceeds maximum allowed size");
+    }
     const trimmedSample = text.trimStart().slice(0, 200).toLowerCase();
     if (!text.includes("#EXTM3U") && (trimmedSample.startsWith("<!doctype") || trimmedSample.startsWith("<html"))) {
       return res.status(502).send("Upstream returned HTML instead of an M3U8 stream");
     }
     const lines = text.split("\n");
-    const finalBaseUrl = response.url || urlString;
-    const baseParsed = new URL(finalBaseUrl);
+    const baseParsed = new URL(finalUrl);
     
     const resolveUrl = (relativeOrAbsolute: string) => {
       try {
         const trimmedRel = relativeOrAbsolute.trim();
         const resolvedParsed = new URL(trimmedRel, baseParsed);
+        if (resolvedParsed.protocol !== "http:" && resolvedParsed.protocol !== "https:") {
+          return "";
+        }
+        if (!isSafePublicUrl(resolvedParsed.href)) {
+          return "";
+        }
         if (baseParsed.search && !resolvedParsed.search && resolvedParsed.origin === baseParsed.origin && baseParsed.search.length <= 1500) {
           resolvedParsed.search = baseParsed.search;
         }
         return resolvedParsed.href;
       } catch {
-        return relativeOrAbsolute;
+        return "";
       }
     };
     
@@ -10752,6 +11041,7 @@ app.get("/api/proxy-m3u8", async (req, res) => {
         if (uriMatch) {
           const originalUri = uriMatch[1];
           const absoluteUri = resolveUrl(originalUri);
+          if (!absoluteUri) return line;
           const isKey = line.includes("#EXT-X-KEY");
           const proxiedUri = isKey
             ? makeProxyRef("/api/proxy-segment", absoluteUri)
@@ -10762,6 +11052,7 @@ app.get("/api/proxy-m3u8", async (req, res) => {
       }
       
       const absoluteUrl = resolveUrl(trimmed);
+      if (!absoluteUrl) return "";
       if (absoluteUrl.includes(".m3u8") || absoluteUrl.includes(".m3u") || absoluteUrl.includes("m3u8")) {
         return makeProxyRef("/api/proxy-m3u8", absoluteUrl);
       }
@@ -10772,8 +11063,8 @@ app.get("/api/proxy-m3u8", async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.send(rewrittenLines.join("\n"));
   } catch (err: any) {
-    console.error("M3U8 proxy error:", err);
-    res.status(500).send("Error proxying M3U8: " + err.message);
+    console.error("M3U8 proxy error:", err?.message || err);
+    res.status(502).send("Stream playlist proxy unavailable");
   }
 });
 
@@ -10782,24 +11073,24 @@ app.get("/api/proxy-segment", async (req, res) => {
   if (!urlString) return res.status(400).send("No URL provided or token expired");
   
   try {
-    if (!isValidPublicUrl(urlString)) {
+    const safeTarget = await assertSafeExternalUrl(urlString);
+    if (!safeTarget) {
       return res.status(403).send("Restricted or invalid target URL");
     }
-    const parsedUrl = new URL(urlString);
     
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
 
     const upstreamHeaders: Record<string, string> = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      "Referer": parsedUrl.origin + "/",
-      "Origin": parsedUrl.origin
+      "Referer": safeTarget.origin + "/",
+      "Origin": safeTarget.origin
     };
     if (typeof req.headers.range === "string" && req.headers.range.trim()) {
       upstreamHeaders["Range"] = req.headers.range;
     }
 
-    const response = await fetch(urlString, {
+    const { response } = await safeFetchExternal(safeTarget.href, {
       method: "GET",
       signal: controller.signal,
       headers: upstreamHeaders
@@ -10809,6 +11100,12 @@ app.get("/api/proxy-segment", async (req, res) => {
     
     if (!response.ok && response.status !== 206) {
       return res.status(response.status).send(`Segment error ${response.status}`);
+    }
+
+    const clHeader = parseInt(response.headers.get("content-length") || "0", 10);
+    if (clHeader > 25 * 1024 * 1024) {
+      try { await response.body?.cancel(); } catch {}
+      return res.status(413).send("Segment exceeds maximum allowed size");
     }
     
     let contentType = response.headers.get("content-type") || "video/MP2T";
@@ -10821,6 +11118,9 @@ app.get("/api/proxy-segment", async (req, res) => {
     }
     
     const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > 25 * 1024 * 1024) {
+      return res.status(413).send("Segment exceeds maximum allowed size");
+    }
     const nodeBuffer = Buffer.from(buffer);
 
     const shouldTranscode = req.query.transcode === "1";
@@ -10869,7 +11169,8 @@ app.get("/api/proxy-segment", async (req, res) => {
       res.status(response.status === 206 ? 206 : 200).send(nodeBuffer);
     }
   } catch (err: any) {
-    res.status(500).send("Error proxying segment: " + err.message);
+    console.error("Segment proxy error:", err?.message || err);
+    res.status(502).send("Stream segment proxy unavailable");
   }
 });
 
@@ -10916,20 +11217,66 @@ const socialRoomsStore = new Map<string, any>();
 
 app.post("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
   try {
+    const authUser = (req as any).authUser as VerifiedFirebaseUser;
     const roomId = String(req.params.id || "").trim();
     if (!roomId || !ROOM_ID_REGEX.test(roomId)) return res.status(400).json({ error: "Invalid roomId" });
-    const payload = req.body || {};
-    const existing = socialRoomsStore.get(roomId) || {};
-    const updated = {
-      ...existing,
-      ...payload,
+    const payload = (req.body && typeof req.body === "object") ? req.body : {};
+    const existing = socialRoomsStore.get(roomId);
+
+    // Prevent unbounded memory growth
+    if (!existing && socialRoomsStore.size >= 1000) {
+      const oldestKey = socialRoomsStore.keys().next().value;
+      if (oldestKey) socialRoomsStore.delete(oldestKey);
+    }
+
+    const updated: Record<string, any> = {
+      ...(existing || {}),
       id: roomId,
+      hostUid: existing?.hostUid || authUser.uid,
+      createdAt: existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+
+    if (typeof payload.title === "string") updated.title = payload.title.trim().slice(0, 200);
+    if (typeof payload.mediaId === "string" || typeof payload.mediaId === "number") updated.mediaId = String(payload.mediaId).slice(0, 64);
+    if (typeof payload.mediaTitle === "string") updated.mediaTitle = payload.mediaTitle.trim().slice(0, 200);
+    if (typeof payload.mediaType === "string" && ["movie", "tv", "music", "local", "sports"].includes(payload.mediaType)) {
+      updated.mediaType = payload.mediaType;
+    }
+    if (typeof payload.posterPath === "string") {
+      updated.posterPath = payload.posterPath.startsWith("/") || isSafePublicUrl(payload.posterPath)
+        ? payload.posterPath.slice(0, 500)
+        : "";
+    }
+    if (typeof payload.youtubeId === "string" && /^[a-zA-Z0-9_-]{4,32}$/.test(payload.youtubeId)) {
+      updated.youtubeId = payload.youtubeId;
+    }
+    if (typeof payload.streamUrl === "string" && isSafePublicUrl(payload.streamUrl)) {
+      updated.streamUrl = payload.streamUrl;
+    }
+    if (typeof payload.currentServer === "string") updated.currentServer = payload.currentServer.slice(0, 40);
+    if (payload.playbackState === "playing" || payload.playbackState === "paused") {
+      updated.playbackState = payload.playbackState;
+    }
+    if (typeof payload.currentTime === "number" && Number.isFinite(payload.currentTime) && payload.currentTime >= 0) {
+      updated.currentTime = payload.currentTime;
+    }
+    if (typeof payload.season === "number" && Number.isFinite(payload.season) && payload.season >= 1 && payload.season <= 200) {
+      updated.season = Math.floor(payload.season);
+    }
+    if (typeof payload.episode === "number" && Number.isFinite(payload.episode) && payload.episode >= 1 && payload.episode <= 2000) {
+      updated.episode = Math.floor(payload.episode);
+    }
+    if (typeof payload.lastEmote === "string") updated.lastEmote = payload.lastEmote.slice(0, 16);
+    if (typeof payload.lastEmoteTime === "number" && Number.isFinite(payload.lastEmoteTime)) {
+      updated.lastEmoteTime = payload.lastEmoteTime;
+    }
+
     socialRoomsStore.set(roomId, updated);
     return res.json({ success: true, room: updated });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    console.error("[Social Room POST Error]:", err?.message || err);
+    return res.status(500).json({ error: "Unable to update watch room state." });
   }
 });
 
@@ -10943,7 +11290,8 @@ app.get("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
     }
     return res.json({ success: true, found: true, room });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    console.error("[Social Room GET Error]:", err?.message || err);
+    return res.status(500).json({ error: "Unable to fetch watch room state." });
   }
 });
 

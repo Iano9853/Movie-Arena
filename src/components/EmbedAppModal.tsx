@@ -12,7 +12,7 @@ import {
   CheckCircle2
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { safeCopyText } from "../lib/safeWeb";
+import { safeCopyText, sanitizeExternalUrl } from "../lib/safeWeb";
 
 interface EmbedAppModalProps {
   isOpen: boolean;
@@ -21,7 +21,7 @@ interface EmbedAppModalProps {
 }
 
 export default function EmbedAppModal({ isOpen, onClose, appUrl }: EmbedAppModalProps) {
-  const baseUrl = appUrl || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+  const baseUrl = sanitizeExternalUrl(appUrl) || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
   const [embedType, setEmbedType] = useState<"full" | "tv" | "theater">("full");
   const [width, setWidth] = useState("100%");
   const [height, setHeight] = useState("720px");

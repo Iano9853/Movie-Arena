@@ -214,3 +214,39 @@ export function formatAuthErrorMessage(err: any): string {
       return err?.message || "Authentication failed. Please check your details and try again.";
   }
 }
+
+export interface SanitizeUrlOptions {
+  allowMagnet?: boolean;
+  allowRelative?: boolean;
+}
+
+export function sanitizeExternalUrl(
+  rawUrl: string | null | undefined,
+  options: SanitizeUrlOptions = {}
+): string {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return "";
+
+  if (options.allowRelative && trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+
+  if (options.allowMagnet && /^magnet:\?/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    if (parsed.username || parsed.password) {
+      return "";
+    }
+    return parsed.href;
+  } catch {
+    return "";
+  }
+}
+

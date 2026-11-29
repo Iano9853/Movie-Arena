@@ -22,7 +22,7 @@ import {
   Film
 } from "lucide-react";
 import { CinemaTrack, INITIAL_CINEMA_TRACKS, LyricLine } from "../data/cinemaMusicTracks";
-import { safeGetStorage, safeSetStorage } from "../lib/safeWeb";
+import { safeGetStorage, safeSetStorage, sanitizeExternalUrl } from "../lib/safeWeb";
 
 interface DynamicIslandMusicPlayerProps {
   isMovieStreaming?: boolean;
@@ -61,6 +61,16 @@ export default function DynamicIslandMusicPlayer({
       e.preventDefault();
       e.stopPropagation();
     }
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      try {
+        audio.currentTime = 0;
+      } catch {}
+    }
+    setIsPlaying(false);
+    setAutoplayBlocked(false);
+    setIsExpanded(false);
     setIsDiscDismissed(true);
     safeSetStorage("arena_disc_dismissed", "true");
     // Dispatch event to inform server dock or any listener
@@ -83,18 +93,22 @@ export default function DynamicIslandMusicPlayer({
       if (saved) {
         const parsed: CinemaTrack[] = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // If saved playlist doesn't have the new anthem as track-official-anthem, prepend/merge it
-          const hasAnthem = parsed.some(t => t.id === "track-official-anthem");
-          if (!hasAnthem) {
-            return [INITIAL_CINEMA_TRACKS[0], ...parsed];
+          const safeTracks = parsed
+            .filter((t) => t && typeof t === "object")
+            .map((t) => {
+              if (t.id === "track-official-anthem") {
+                return { ...t, lyrics: INITIAL_CINEMA_TRACKS[0].lyrics, url: INITIAL_CINEMA_TRACKS[0].url };
+              }
+              const safeUrl = sanitizeExternalUrl(t.url, { allowRelative: true });
+              const safeCover = sanitizeExternalUrl(t.coverArt, { allowRelative: true }) || INITIAL_CINEMA_TRACKS[0].coverArt;
+              return safeUrl ? { ...t, url: safeUrl, coverArt: safeCover } : null;
+            })
+            .filter((t): t is CinemaTrack => Boolean(t));
+
+          if (safeTracks.length > 0) {
+            const hasAnthem = safeTracks.some(t => t.id === "track-official-anthem");
+            return hasAnthem ? safeTracks : [INITIAL_CINEMA_TRACKS[0], ...safeTracks];
           }
-          // Update the anthem lyrics if they were stored previously without lyrics
-          return parsed.map(t => {
-            if (t.id === "track-official-anthem") {
-              return { ...t, lyrics: INITIAL_CINEMA_TRACKS[0].lyrics, url: INITIAL_CINEMA_TRACKS[0].url };
-            }
-            return t;
-          });
         }
       }
     } catch (e) {}
@@ -351,14 +365,16 @@ export default function DynamicIslandMusicPlayer({
   // Add custom song handler
   const handleAddNewSong = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newUrl.trim()) return;
+    const safeUrl = sanitizeExternalUrl(newUrl);
+    if (!newTitle.trim() || !safeUrl) return;
+    const safeCover = sanitizeExternalUrl(newCover) || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80";
 
     const newSong: CinemaTrack = {
       id: `custom-track-${Date.now()}`,
       title: newTitle.trim(),
       artist: newArtist.trim() || "Movie Arena VIP Artist",
-      url: newUrl.trim(),
-      coverArt: newCover.trim() || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80",
+      url: safeUrl,
+      coverArt: safeCover,
       genre: "Custom VIP Stream",
       tag: newTag.trim() || "VIP Playlist"
     };
@@ -390,8 +406,8 @@ export default function DynamicIslandMusicPlayer({
 
   return (
     <>
-      {/* 🏝️ MODE A: GUEST / SIGNED OUT -> TOP DYNAMIC ISLAND */}
-      {!isLoggedIn && (
+      {/* 🏝️ MODE A: SIGNED OUT -> TOP DYNAMIC ISLAND */}
+      {!isLoggedIn && !isDiscDismissed && (
         <div 
           id="arena-dynamic-island"
           className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-[9999] pointer-events-auto select-none"
@@ -790,9 +806,18 @@ export default function DynamicIslandMusicPlayer({
 
                   <button
                     type="button"
+                    onClick={handleDismissDisc}
+                    className="px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 hover:text-white text-[10px] font-bold transition-all cursor-pointer"
+                    title="Stop Music & Close Player"
+                  >
+                    Stop &amp; Hide
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setIsExpanded(false)}
                     className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white transition-all cursor-pointer"
-                    title="Close Soundstage"
+                    title="Minimize Soundstage"
                   >
                     <X className="w-4 h-4" />
                   </button>

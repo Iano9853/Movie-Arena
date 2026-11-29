@@ -57,7 +57,6 @@ import BrandedEmailPreviewModal from "./BrandedEmailPreviewModal";
 
 interface AuthGateProps {
   onAuthenticated: (user: any, profile: any) => void;
-  onContinueAsGuest?: () => void;
   onInstallApp?: (e?: React.MouseEvent) => void;
   isPwaStandalone?: boolean;
 }
@@ -71,7 +70,7 @@ const AVATARS = [
   { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-orange-600 to-amber-500" },
 ];
 
-export default function AuthGate({ onAuthenticated, onContinueAsGuest, onInstallApp, isPwaStandalone }: AuthGateProps) {
+export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone }: AuthGateProps) {
   // Modes: 'signup' (Create Account), 'login' (Sign In), 'forgot' (Reset Password), 'signup_celebration' (3D Ticket), 'verify_pending' (Verify Email Screen)
   const [authMode, setAuthMode] = useState<"signup" | "login" | "forgot" | "signup_celebration" | "verify_pending">("signup");
   
@@ -614,9 +613,9 @@ export default function AuthGate({ onAuthenticated, onContinueAsGuest, onInstall
         {/* Elegant Obsidian Cinema Card Frame */}
         <div className="relative rounded-3xl bg-[#0b0e18] border border-white/10 backdrop-blur-2xl p-6 sm:p-8 shadow-2xl overflow-hidden">
           
-          {/* Quick Top Action Strip: Unmistakable Install App Button + Guest Stream Access */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-white/10">
-            {onInstallApp && (
+          {/* Quick Top Action Strip: Unmistakable Install App Button */}
+          {onInstallApp && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-white/10">
               <button
                 id="authgate-install-app-btn"
                 type="button"
@@ -631,19 +630,11 @@ export default function AuthGate({ onAuthenticated, onContinueAsGuest, onInstall
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{isPwaStandalone ? "App Installed ✓" : "Install App"}</span>
               </button>
-            )}
-            {onContinueAsGuest && (
-              <button
-                id="authgate-guest-browse-btn"
-                type="button"
-                onClick={onContinueAsGuest}
-                className="ml-auto px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 hover:text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
-              >
-                <span>Browse &amp; Watch Without Account</span>
-                <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-              </button>
-            )}
-          </div>
+              <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+                🔒 Sign in required to stream
+              </span>
+            </div>
+          )}
 
           {/* Top Brand Banner & Movie Arena Badge */}
           <div className="text-center mb-6 relative">
@@ -762,18 +753,6 @@ export default function AuthGate({ onAuthenticated, onContinueAsGuest, onInstall
                     {copiedAppLink ? "Copied ✓" : "Copy Link"}
                   </button>
                 </div>
-              )}
-
-              {onContinueAsGuest && (
-                <button
-                  id="authgate-guest-browse-secondary-btn"
-                  type="button"
-                  onClick={onContinueAsGuest}
-                  className="w-full py-2.5 px-4 bg-gradient-to-r from-cyan-500/15 to-amber-500/15 hover:from-cyan-500/25 hover:to-amber-500/25 border border-cyan-400/35 rounded-2xl flex items-center justify-center gap-2 text-xs font-extrabold text-cyan-200 hover:text-white transition-all cursor-pointer"
-                >
-                  <span>Continue as Guest (Watch Movies &amp; Sports Now)</span>
-                  <ArrowRight className="w-4 h-4 text-cyan-300" />
-                </button>
               )}
 
               <div className="relative flex items-center justify-center my-3">

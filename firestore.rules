@@ -45,11 +45,12 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      // Allow initial creation strictly for own uid; block self-escalation to admin
+      // Allow initial creation strictly for own uid; block self-escalation to admin or inflated points
       allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) && (
         isAdmin() ||
         (
           (!('role' in incoming()) || incoming().role in ['customer', 'employee']) &&
+          (!('points' in incoming()) || (incoming().points is int && incoming().points >= 0 && incoming().points <= 5000)) &&
           (
             !('role' in incoming()) ||
             incoming().role != 'employee' ||
@@ -107,9 +108,18 @@ service cloud.firestore {
 
       match /chats/{chatId} {
         allow read: if isSignedIn();
-        allow create, update: if isSignedIn() && isValidId(chatId) &&
+        allow create: if isSignedIn() && isValidId(chatId) &&
           incoming().message is string && incoming().message.size() <= 1000 &&
-          incoming().sender is string && incoming().sender.size() <= 100;
+          incoming().sender is string && incoming().sender.size() <= 100 &&
+          (!('senderUid' in incoming()) || incoming().senderUid == request.auth.uid || incoming().senderUid == "");
+        allow update: if isSignedIn() && isValidId(chatId) && (
+          isAdmin() ||
+          existing().senderUid == request.auth.uid ||
+          (
+            !incoming().diff(existing()).affectedKeys().hasAny(['sender', 'senderUid', 'message', 'audioUrl', 'type', 'timestamp']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'seenBy'])
+          )
+        );
         allow delete: if isSignedIn() && (existing().senderUid == request.auth.uid || isAdmin());
       }
     }
@@ -131,7 +141,9 @@ service cloud.firestore {
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['likes']) &&
-          incoming().likes is number && incoming().likes >= 0
+          incoming().likes is int &&
+          incoming().likes >= 0 &&
+          (incoming().likes == existing().likes + 1 || incoming().likes == existing().likes - 1)
         )
       );
       allow delete: if isSignedIn() && isValidId(reviewId) && (existing().userId == request.auth.uid || isAdmin());
@@ -160,6 +172,8 @@ service cloud.firestore {
       allow read: if isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
       allow create: if isSignedIn() && isValidId(paymentId) &&
         incoming().userUid == request.auth.uid &&
+        incoming().amountPaid is number &&
+        incoming().amountPaid > 0 &&
         incoming().status == 'pending';
       allow update, delete: if isAdmin();
     }

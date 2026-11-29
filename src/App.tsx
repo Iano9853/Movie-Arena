@@ -109,7 +109,7 @@ import FootballCenter, { INITIAL_SPORTS_MATCHES } from "./components/FootballCen
 import WildlifeDocumentariesHub from "./components/WildlifeDocumentariesHub";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import AppAcquisitionModal from "./components/AppAcquisitionModal";
-import { safeCopyText, safeRemoveStorage, resolveGoogleRedirectResult, isIosDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin } from "./lib/safeWeb";
+import { safeCopyText, safeRemoveStorage, resolveGoogleRedirectResult, isIosDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, sanitizeExternalUrl } from "./lib/safeWeb";
 const creatorPortrait = "/creator_portrait_1779886205227.png";
 
 // Module-level static state variables to ensure identity persistence across hot unmounts and hot-reloads
@@ -486,10 +486,10 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<any>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
   const [appProfile, setAppProfile] = useState<any>(null);
-  const [isGuestMode, setIsGuestMode] = useState<boolean>(() => safeGetStorage("arena_guest_mode") === "true");
-  
+
   // Real-time Firebase Authentication listener
   useEffect(() => {
+    safeRemoveStorage("arena_guest_mode");
     resolveGoogleRedirectResult(auth).catch(() => {});
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
@@ -562,7 +562,6 @@ export default function App() {
       await signOut(auth);
       setFirebaseUser(null);
       setAppProfile(null);
-      setIsGuestMode(false);
       safeRemoveStorage("arena_guest_mode");
     } catch (err) {
       console.error("Sign out error:", err);
@@ -7747,15 +7746,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <span>🔄 Reload Stream</span>
                     </button>
 
-                    <a 
-                      href={activePlayerUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-emerald-500/20 inline-flex items-center"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-white shrink-0" />
-                      <span>🚀 Open in New Tab (Bypass Block) ↗</span>
-                    </a>
+                    {sanitizeExternalUrl(activePlayerUrl) && (
+                      <a 
+                        href={sanitizeExternalUrl(activePlayerUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-emerald-500/20 inline-flex items-center"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-white shrink-0" />
+                        <span>🚀 Open in New Tab (Bypass Block) ↗</span>
+                      </a>
+                    )}
 
                     <button 
                       onClick={() => {
@@ -8245,17 +8246,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </div>
       )}
 
-      {!firebaseUser && !isGuestMode && !isAuthChecking ? (
+      {!firebaseUser && !isAuthChecking ? (
         <AuthGate 
           onAuthenticated={(user, profile) => {
             setFirebaseUser(user);
             setAppProfile(profile);
-            setIsGuestMode(false);
             safeRemoveStorage("arena_guest_mode");
-          }}
-          onContinueAsGuest={() => {
-            setIsGuestMode(true);
-            safeSetStorage("arena_guest_mode", "true");
           }}
           onInstallApp={handleInstallApp}
           isPwaStandalone={isPwaStandalone}
@@ -8400,10 +8396,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     playerType === "local" && selectedLocalMovie 
                       ? (localMoviePlayerServer === "search" 
                           ? `https://www.youtube.com/results?search_query=${encodeURIComponent(selectedLocalMovie.title + " " + selectedLocalMovie.dj)}` 
-                          : `https://www.youtube.com/watch?v=${selectedLocalMovie.youtubeId}`)
+                          : `https://www.youtube.com/watch?v=${encodeURIComponent(selectedLocalMovie.youtubeId || "")}`)
                       : playerType === "music" && currentSong 
-                        ? `https://www.youtube.com/watch?v=${currentSong.id}` 
-                        : activePlayerUrl
+                        ? `https://www.youtube.com/watch?v=${encodeURIComponent(currentSong.id || "")}` 
+                        : sanitizeExternalUrl(activePlayerUrl) || "#"
                   } 
                   target="_blank" 
                   rel="noopener noreferrer" 
@@ -10020,8 +10016,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   )}
                 </button>
 
-                {/* Direct Sign In (when in Guest Mode) or Sign Out Button */}
-                {firebaseUser ? (
+                {/* Direct Sign Out Button */}
+                {firebaseUser && (
                   <button
                     id="header-direct-sign-out-btn"
                     onClick={handleSignOutApp}
@@ -10030,20 +10026,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   >
                     <LogOut className="w-3.5 h-3.5 text-red-400" />
                     <span className="hidden sm:inline">{t("header_sign_out")}</span>
-                  </button>
-                ) : (
-                  <button
-                    id="header-guest-sign-in-btn"
-                    type="button"
-                    onClick={() => {
-                      setIsGuestMode(false);
-                      safeRemoveStorage("arena_guest_mode");
-                    }}
-                    className="bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-white border border-amber-500/40 text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center space-x-1 cursor-pointer transition-all active:scale-95 shrink-0"
-                    title="Sign in or create free account to sync watch rooms & reviews"
-                  >
-                    <User className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Sign In</span>
                   </button>
                 )}
               </div>
@@ -17186,19 +17168,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
             </div>
 
-            {/* SECTION 1: QUICK START, GUEST ACCESS & SHARED LINKS */}
+            {/* SECTION 1: QUICK START, ACCOUNT SIGN-IN & SHARED LINKS */}
             <div id="guide-start" className="bg-neutral-950 border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
                 <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-black text-sm">01</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Quick Start, Shared Links &amp; Main App Sections</h4>
-                  <p className="text-xs text-zinc-400">Instant guest streaming, opening shared links cleanly, and browsing sections</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Quick Start, Account Sign-In &amp; Shared Links</h4>
+                  <p className="text-xs text-zinc-400">Fast account verification, opening shared links cleanly, and browsing sections</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-zinc-300">
                 <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">🎬 Movies, Series, Anime &amp; Guest Mode</h5>
-                  <p className="leading-relaxed">Tap <strong className="text-amber-300">Browse &amp; Watch Without Account</strong> on the welcome screen to stream immediately, or sign in for cloud watch rooms &amp; reviews. Tap any poster → <strong className="text-white">Watch Now</strong>.</p>
+                  <h5 className="font-bold text-white">🎬 Account Sign-In, Movies, Series &amp; Anime</h5>
+                  <p className="leading-relaxed">Sign in with <strong className="text-amber-300">Google</strong> or verify your <strong className="text-white">Email &amp; Password</strong> to unlock movies, watch rooms &amp; reviews. Tap any poster → <strong className="text-white">Watch Now</strong>.</p>
                 </div>
                 <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
                   <h5 className="font-bold text-white">🔗 Opening a Shared Link From Friends</h5>
@@ -20254,14 +20236,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     {opt.type === "torrent_file" && (
                       <div className="grid grid-cols-3 gap-1.5">
                         <a
-                          href={opt.url}
+                          href={sanitizeExternalUrl(opt.url, { allowRelative: true }) || "#"}
                           download
                           className="py-2 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
                         >
                           📥 .Torrent
                         </a>
                         <a
-                          href={opt.magnet || opt.url}
+                          href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
                           className="py-2 px-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
                         >
                           🧲 1DM / Magnet
@@ -20283,9 +20265,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </div>
                     )}
 
-                    {opt.type === "external_link" && (
+                    {opt.type === "external_link" && sanitizeExternalUrl(opt.url, { allowRelative: true }) && (
                       <a
-                        href={opt.url}
+                        href={sanitizeExternalUrl(opt.url, { allowRelative: true })}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="block w-full py-2 bg-cyan-600/80 hover:bg-cyan-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"

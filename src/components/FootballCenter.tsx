@@ -10,7 +10,7 @@ import {
 import Modern3DDropdown, { DropdownOption } from "./Modern3DDropdown";
 import WildlifeDocumentariesHub from "./WildlifeDocumentariesHub";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
-import { safeCopyText, getAppOrigin } from "../lib/safeWeb";
+import { safeCopyText, getAppOrigin, sanitizeExternalUrl } from "../lib/safeWeb";
 
 export interface FootballMatch {
   id: string;
@@ -41,8 +41,13 @@ export interface FootballMatch {
 
 export interface FootballMatchServers {
   paramount_aq?: string;
+  golazo_aq?: string;
   vix_espaniol_aq?: string;
   dazn_aq?: string;
+  eurosport1_aq?: string;
+  eurosport2_aq?: string;
+  foxsports_aq?: string;
+  bellator_aq?: string;
   sonyliv_eng?: string;
   sonyliv_hin?: string;
   sonyliv_tam?: string;
@@ -67,8 +72,13 @@ export interface SportsServerOption {
 
 export const SPORTS_SERVER_OPTIONS: SportsServerOption[] = [
   { key: "paramount_aq", label: "Primary Desk", badge: "MATCH HUB", quality: "1080p 60FPS", desc: "Sport & League Matched Official Sports Network Feed", language: "English" },
+  { key: "golazo_aq", label: "CBS Golazo", badge: "LIVE SOCCER", quality: "1080p 60FPS", desc: "CBS Sports Golazo 24/7 Live Football & UCL Studio", language: "English" },
+  { key: "eurosport1_aq", label: "Eurosport 1 UK", badge: "UEFA & TENNIS", quality: "1080p HD", desc: "Eurosport 1 UK High-Bitrate European Broadcast", language: "English (UK)" },
+  { key: "eurosport2_aq", label: "Eurosport 2 UK", badge: "EXTRA LIVE", quality: "1080p HD", desc: "Eurosport 2 UK Multi-Fixture Alternate Feed", language: "English (UK)" },
   { key: "vix_espaniol_aq", label: "beIN Español", badge: "ESPAÑOL", quality: "1080p HD", desc: "beIN Sports XTRA en Español 24/7 Broadcast", language: "Español" },
   { key: "dazn_aq", label: "DAZN / Combat", badge: "PRO HD", quality: "1080p 60FPS", desc: "DAZN Combat & Pro Sports Channel", language: "English" },
+  { key: "foxsports_aq", label: "Fox Sports HD", badge: "1080P DESK", quality: "1080p HD", desc: "Fox Sports Live Scores, Matchdesk & Highlights", language: "English" },
+  { key: "bellator_aq", label: "Bellator MMA", badge: "FIGHT LIVE", quality: "1080p HD", desc: "Bellator MMA & Cage Combat 24/7 Channel", language: "English" },
   { key: "sonyliv_eng", label: "FIFA+ Global", badge: "SOCCER", quality: "1080p HD", desc: "FIFA+ Official Football & Replay Network", language: "English (INT)" },
   { key: "sonyliv_hin", label: "DD Sports HD", badge: "CRICKET+", quality: "1080p HD", desc: "DD Sports Live Cricket & Multi-Sport Feed", language: "English/Hindi" },
   { key: "sonyliv_tam", label: "beIN XTRA", badge: "LA LIGA", quality: "1080p HD", desc: "beIN Sports XTRA Global Feed", language: "English" },
@@ -79,16 +89,21 @@ export const SPORTS_SERVER_OPTIONS: SportsServerOption[] = [
 
 export const DEFAULT_SPORTS_SERVERS: FootballMatchServers = {
   paramount_aq: "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
+  golazo_aq: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+  eurosport1_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
+  eurosport2_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8",
   vix_espaniol_aq: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
   dazn_aq: "https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8",
+  foxsports_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
+  bellator_aq: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8",
   sonyliv_eng: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
   sonyliv_hin: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
   sonyliv_tam: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
   sonyliv_tel: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
   sonyliv_kan: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
   low: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8",
-  server1: "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
-  server2: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
+  server1: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+  server2: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
   server3: "https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8",
   server4: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8"
 };
@@ -239,6 +254,76 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
       ...DEFAULT_SPORTS_SERVERS,
       paramount_aq: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8"
     }
+  },
+  {
+    id: "broadcaster_cbs_golazo",
+    name: "CBS Sports Golazo Network",
+    badge: "SOCCER 24/7 LIVE",
+    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    group: "UEFA, Serie A & World Football",
+    streamUrl: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+    resolution: "1080p 60FPS",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+      golazo_aq: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_eurosport1_uk",
+    name: "Eurosport 1 UK Live HD",
+    badge: "EUROPEAN ARENA",
+    logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
+    group: "Eurosport UK Network",
+    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
+      eurosport1_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_eurosport2_uk",
+    name: "Eurosport 2 UK Live HD",
+    badge: "MULTI-SPORT HD",
+    logo: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&q=80&w=150",
+    group: "Eurosport UK Network",
+    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8",
+      eurosport2_aq: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_fox_sports",
+    name: "Fox Sports Live News HD",
+    badge: "1080P SCORES",
+    logo: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&q=80&w=150",
+    group: "Fox Sports Desk",
+    streamUrl: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
+      foxsports_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_bellator_mma",
+    name: "Bellator MMA Live HD",
+    badge: "COMBAT 24/7",
+    logo: "https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?auto=format&fit=crop&q=80&w=150",
+    group: "MMA, Combat & Boxing",
+    streamUrl: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8",
+      bellator_aq: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8"
+    }
   }
 ];
 
@@ -333,8 +418,13 @@ export default function FootballCenter({
             isPopular: Boolean(r.isPopular),
             servers: {
               paramount_aq: r.servers?.paramount_aq || r.streamUrl || DEFAULT_SPORTS_SERVERS.paramount_aq,
+              golazo_aq: r.servers?.golazo_aq || DEFAULT_SPORTS_SERVERS.golazo_aq,
+              eurosport1_aq: r.servers?.eurosport1_aq || DEFAULT_SPORTS_SERVERS.eurosport1_aq,
+              eurosport2_aq: r.servers?.eurosport2_aq || DEFAULT_SPORTS_SERVERS.eurosport2_aq,
               vix_espaniol_aq: r.servers?.vix_espaniol_aq || DEFAULT_SPORTS_SERVERS.vix_espaniol_aq,
               dazn_aq: r.servers?.dazn_aq || DEFAULT_SPORTS_SERVERS.dazn_aq,
+              foxsports_aq: r.servers?.foxsports_aq || DEFAULT_SPORTS_SERVERS.foxsports_aq,
+              bellator_aq: r.servers?.bellator_aq || DEFAULT_SPORTS_SERVERS.bellator_aq,
               sonyliv_eng: r.servers?.sonyliv_eng || DEFAULT_SPORTS_SERVERS.sonyliv_eng,
               sonyliv_hin: r.servers?.sonyliv_hin || DEFAULT_SPORTS_SERVERS.sonyliv_hin,
               sonyliv_tam: r.servers?.sonyliv_tam || DEFAULT_SPORTS_SERVERS.sonyliv_tam,
@@ -342,8 +432,8 @@ export default function FootballCenter({
               sonyliv_kan: r.servers?.sonyliv_kan || DEFAULT_SPORTS_SERVERS.sonyliv_kan,
               low: r.servers?.low || DEFAULT_SPORTS_SERVERS.low,
               server1: r.servers?.paramount_aq || r.servers?.server1 || DEFAULT_SPORTS_SERVERS.paramount_aq,
-              server2: r.servers?.vix_espaniol_aq || r.servers?.server2 || DEFAULT_SPORTS_SERVERS.vix_espaniol_aq,
-              server3: r.servers?.dazn_aq || r.servers?.server3 || DEFAULT_SPORTS_SERVERS.dazn_aq,
+              server2: r.servers?.golazo_aq || r.servers?.server2 || DEFAULT_SPORTS_SERVERS.golazo_aq,
+              server3: r.servers?.eurosport1_aq || r.servers?.server3 || DEFAULT_SPORTS_SERVERS.eurosport1_aq,
               server4: r.servers?.sonyliv_eng || r.servers?.server4 || DEFAULT_SPORTS_SERVERS.sonyliv_eng
             }
           }));
@@ -403,36 +493,43 @@ export default function FootballCenter({
 
   // Compute active stream URL from custom embed override, broadcaster, or active match
   const currentStreamUrl = useMemo(() => {
-    if (customEmbedOverride?.url) return customEmbedOverride.url;
-    const item = activeBroadcaster || activeMatch;
-    if (!item) return DEFAULT_SPORTS_SERVERS.paramount_aq!;
+    const rawCandidate = (() => {
+      if (customEmbedOverride?.url) return customEmbedOverride.url;
+      const item = activeBroadcaster || activeMatch;
+      if (!item) return DEFAULT_SPORTS_SERVERS.paramount_aq!;
 
-    const srvs = item.servers as Record<string, string | undefined>;
-    if (srvs) {
-      if (srvs[activeServer]) return srvs[activeServer]!;
-      if (activeServer === "paramount_aq" && srvs.server1) return srvs.server1;
-      if (activeServer === "vix_espaniol_aq" && srvs.server2) return srvs.server2;
-      if (activeServer === "dazn_aq" && srvs.server3) return srvs.server3;
-      if (activeServer === "sonyliv_eng" && srvs.server4) return srvs.server4;
-      if (srvs.paramount_aq) return srvs.paramount_aq;
-      if (srvs.server1) return srvs.server1;
-      const anyFirst = Object.values(srvs).find(Boolean);
-      if (anyFirst) return anyFirst;
-    }
-    return item.streamUrl || DEFAULT_SPORTS_SERVERS.paramount_aq!;
+      const srvs = item.servers as Record<string, string | undefined>;
+      if (srvs) {
+        if (srvs[activeServer]) return srvs[activeServer]!;
+        if (activeServer === "paramount_aq" && srvs.server1) return srvs.server1;
+        if (activeServer === "vix_espaniol_aq" && srvs.server2) return srvs.server2;
+        if (activeServer === "dazn_aq" && srvs.server3) return srvs.server3;
+        if (activeServer === "sonyliv_eng" && srvs.server4) return srvs.server4;
+        if (srvs.paramount_aq) return srvs.paramount_aq;
+        if (srvs.server1) return srvs.server1;
+        const anyFirst = Object.values(srvs).find(Boolean);
+        if (anyFirst) return anyFirst;
+      }
+      return item.streamUrl || DEFAULT_SPORTS_SERVERS.paramount_aq!;
+    })();
+    return sanitizeExternalUrl(rawCandidate) || DEFAULT_SPORTS_SERVERS.paramount_aq!;
   }, [customEmbedOverride, activeMatch, activeBroadcaster, activeServer]);
 
-  // Determine stream type
+  // Determine stream type (HLS playlist vs iframe embed)
   const isEmbed = useMemo(() => {
     if (!currentStreamUrl) return false;
-    return currentStreamUrl.includes("youtube.com") ||
+    if (/\.(m3u8|m3u)(\?|$)/i.test(currentStreamUrl)) return false;
+    return Boolean(customEmbedOverride?.url) ||
+           currentStreamUrl.includes("youtube.com") ||
            currentStreamUrl.includes("youtube-nocookie.com") ||
            currentStreamUrl.includes("youtu.be") ||
            currentStreamUrl.includes("dailymotion.com") ||
            currentStreamUrl.includes("vimeo.com") ||
            currentStreamUrl.includes("/embed/") ||
+           currentStreamUrl.includes("streamapi.cc") ||
+           currentStreamUrl.includes("sportsrc") ||
            currentStreamUrl.includes("scoreaxis.com");
-  }, [currentStreamUrl]);
+  }, [currentStreamUrl, customEmbedOverride]);
 
   const isM3u8 = !isEmbed;
 
@@ -746,15 +843,15 @@ export default function FootballCenter({
               </div>
             </div>
 
-            {/* Match-specific Live Commentary / Highlights Switcher when inspecting a fixture */}
+            {/* Match-specific Live Match Servers / Commentary / Highlights Switcher when inspecting a fixture */}
             {activeMatch && (
               <div className="bg-[#0d111c] border-b border-white/5 px-4 py-2 flex items-center gap-2 overflow-x-auto text-[11px]">
                 <span className="font-mono font-bold text-emerald-400 uppercase shrink-0">
-                  {activeMatch.homeTeam} vs {activeMatch.awayTeam}:
+                  Live Match Servers ({activeMatch.homeTeam} vs {activeMatch.awayTeam}):
                 </span>
                 {isLoadingMatchStreams ? (
                   <span className="text-amber-300 font-mono text-[10px] animate-pulse">
-                    Searching live match watchalongs &amp; highlights...
+                    Searching live match servers, watchalongs &amp; highlights...
                   </span>
                 ) : matchStreams.length > 0 ? (
                   <>
@@ -768,11 +865,13 @@ export default function FootballCenter({
                       </button>
                     )}
                     {matchStreams.map((ms) => {
-                      const selected = customEmbedOverride?.url === ms.embedUrl;
+                      const safeEmbed = sanitizeExternalUrl(ms.embedUrl);
+                      if (!safeEmbed) return null;
+                      const selected = customEmbedOverride?.url === safeEmbed;
                       return (
                         <button
                           key={ms.id}
-                          onClick={() => setCustomEmbedOverride({ title: ms.title, url: ms.embedUrl })}
+                          onClick={() => setCustomEmbedOverride({ title: ms.title, url: safeEmbed })}
                           className={`px-2.5 py-1 rounded-lg shrink-0 font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
                             selected
                               ? "bg-emerald-500 text-black font-bold"
@@ -781,14 +880,14 @@ export default function FootballCenter({
                           title={`${ms.title} — ${ms.channel}`}
                         >
                           {ms.isLive && <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />}
-                          <span className="max-w-[200px] truncate">{ms.title}</span>
+                          <span className="max-w-[210px] truncate">{ms.title}</span>
                         </button>
                       );
                     })}
                   </>
                 ) : (
                   <span className="text-zinc-500 font-mono text-[10px]">
-                    {activeMatch.tvChannel} • Switch sports broadcaster relays on the bar above
+                    {activeMatch.tvChannel} • Switch live sports broadcaster relays on the bar above
                   </span>
                 )}
               </div>
@@ -1298,9 +1397,13 @@ export default function FootballCenter({
           onSubmit={(e) => {
             e.preventDefault();
             const form = e.target as HTMLFormElement;
-            const urlInput = (form.elements.namedItem("streamUrl") as HTMLInputElement).value.trim();
+            const rawUrlInput = (form.elements.namedItem("streamUrl") as HTMLInputElement).value.trim();
+            const urlInput = sanitizeExternalUrl(rawUrlInput);
             const titleInput = (form.elements.namedItem("matchTitle") as HTMLInputElement).value.trim() || "Custom Satellite Live Stream";
-            if (!urlInput) return;
+            if (!urlInput) {
+              setStreamError("Please enter a valid http:// or https:// stream URL.");
+              return;
+            }
 
             const customMatch: FootballMatch = {
               id: `custom_${Date.now()}`,

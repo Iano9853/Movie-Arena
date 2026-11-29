@@ -50,7 +50,35 @@ if (rootElement) {
     );
   } catch (err) {
     console.error('Fatal mount error:', err);
-    rootElement.innerHTML =
-      '<div style="min-height:100vh;background:#07080d;color:#f4f4f5;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,sans-serif;"><div><h2 style="color:#f59e0b;margin:0 0 8px;">Movie Arena Recovery</h2><p style="color:#a1a1aa;font-size:13px;margin:0 0 16px;">Unable to start streaming interface. Clear local cache and reload.</p><button onclick="try{localStorage.clear();sessionStorage.clear();}catch(e){}location.reload();" style="background:#f59e0b;color:#000;border:none;padding:10px 20px;border-radius:10px;font-weight:700;cursor:pointer;">Reset Cache & Reload</button></div></div>';
+    rootElement.textContent = '';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'min-h-screen bg-[#07080d] text-zinc-100 flex items-center justify-center p-6 text-center font-sans';
+
+    const card = document.createElement('div');
+    const heading = document.createElement('h2');
+    heading.className = 'text-amber-500 font-bold text-lg mb-2';
+    heading.textContent = 'Movie Arena Recovery';
+
+    const msg = document.createElement('p');
+    msg.className = 'text-zinc-400 text-xs mb-4';
+    msg.textContent = 'Unable to start streaming interface. Clear local cache and reload.';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'bg-amber-500 text-black font-bold px-5 py-2.5 rounded-xl cursor-pointer';
+    btn.textContent = 'Reset Cache & Reload';
+    btn.addEventListener('click', () => {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+      } catch {
+        // Ignore storage restrictions
+      }
+      window.location.reload();
+    });
+
+    card.append(heading, msg, btn);
+    wrapper.appendChild(card);
+    rootElement.appendChild(wrapper);
   }
 }
