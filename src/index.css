@@ -142,3 +142,16 @@ html.light-theme .border-white\/20 {
 .animate-ambient-glow {
   animation: ambientBreathe 10s ease-in-out infinite;
 }
+
+/* Mobile-first rendering optimization for long movie/TV grids */
+.poster-card-opt {
+  content-visibility: auto;
+  contain-intrinsic-size: 175px 290px;
+}
+
+@media (max-width: 767px) {
+  .poster-card-opt {
+    contain-intrinsic-size: 150px 250px;
+  }
+}
+

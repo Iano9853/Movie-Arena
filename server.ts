@@ -8,6 +8,21 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { execFile, spawn } from "child_process";
 import fs from "fs";
+import {
+  getFallbackMoviesPopular,
+  getFallbackTvPopular,
+  getFallbackAnimations,
+  getFallbackAnime,
+  getFallbackKdrama,
+  getFallbackReality,
+  getFallbackShortFilms,
+  getFallbackHighSchool,
+  getFallbackSearch,
+  getFallbackDetails,
+  getFallbackSeasonEpisodes,
+  metahubPoster,
+  metahubBackdrop
+} from "./server/catalogFallback";
 
 dotenv.config();
 
@@ -1324,6 +1339,10 @@ function isAsianOrAnime(item: any): boolean {
 app.get("/api/animations/popular", async (req, res) => {
   const page = req.query.page || "1";
   try {
+    if (!isTMDBConfigured()) {
+      const results = await getFallbackAnimations(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results });
+    }
     const [movieRes, tvRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&without_original_language=ja,zh,ko&sort_by=popularity.desc&language=en-US&page=${page}`),
       fetch(`https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&without_original_language=ja,zh,ko&sort_by=popularity.desc&language=en-US&page=${page}`)
@@ -1418,10 +1437,15 @@ app.get("/api/animations/popular", async (req, res) => {
       }
     }
     
+    if (movieResults.length === 0 && tvResults.length === 0) {
+      const fb = await getFallbackAnimations(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnimations(Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1580,6 +1604,10 @@ app.get("/api/animations/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackAnimations(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [movieRes, tvRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`)
@@ -1618,10 +1646,15 @@ app.get("/api/animations/search", async (req, res) => {
       if (i < tvResults.length) combined.push(tvResults[i]);
     }
 
+    if (combined.length === 0) {
+      const fb = await getFallbackAnimations(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnimations(Number(page) || 1, query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1629,6 +1662,10 @@ app.get("/api/animations/search", async (req, res) => {
 app.get("/api/cartoons/popular", async (req, res) => {
   const page = req.query.page || "1";
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackAnimations(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [movieRes, tvRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&without_original_language=ja,zh,ko,cn&sort_by=popularity.desc&language=en-US&page=${page}`),
       fetch(`https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&without_original_language=ja,zh,ko,cn&sort_by=popularity.desc&language=en-US&page=${page}`)
@@ -1651,10 +1688,15 @@ app.get("/api/cartoons/popular", async (req, res) => {
       if (i < tvResults.length) combined.push(tvResults[i]);
     }
     
+    if (combined.length === 0) {
+      const fb = await getFallbackAnimations(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnimations(Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1665,6 +1707,10 @@ app.get("/api/cartoons/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackAnimations(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [movieRes, tvRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`)
@@ -1688,10 +1734,15 @@ app.get("/api/cartoons/search", async (req, res) => {
       if (i < tvResults.length) combined.push(tvResults[i]);
     }
 
+    if (combined.length === 0) {
+      const fb = await getFallbackAnimations(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnimations(Number(page) || 1, query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1699,6 +1750,10 @@ app.get("/api/cartoons/search", async (req, res) => {
 app.get("/api/anime/popular", async (req, res) => {
   const page = req.query.page || "1";
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackAnime(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [movieRes, tvRes, movieZhRes, tvZhRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&with_original_language=ja&sort_by=popularity.desc&page=${page}`),
       fetch(`https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&with_original_language=ja&sort_by=popularity.desc&page=${page}`),
@@ -1725,10 +1780,15 @@ app.get("/api/anime/popular", async (req, res) => {
       if (i < movieResults.length) combined.push(movieResults[i]);
     }
     
+    if (combined.length === 0) {
+      const fb = await getFallbackAnime(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnime(Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1739,6 +1799,10 @@ app.get("/api/anime/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackAnime(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [movieRes, tvRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`)
@@ -1769,10 +1833,15 @@ app.get("/api/anime/search", async (req, res) => {
       combined = [...allTv, ...allMovies].filter((item: any) => item && (item.poster_path || item.backdrop_path));
     }
 
+    if (combined.length === 0) {
+      const fb = await getFallbackAnime(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackAnime(Number(page) || 1, query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1782,6 +1851,10 @@ app.get("/api/kdrama/popular", async (req, res) => {
   const category = String(req.query.category || "all").toLowerCase();
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackKdrama(Number(page) || 1, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     let kGenreParam = "";
     let cGenreParam = "";
     if (category === "romance") {
@@ -1954,10 +2027,15 @@ app.get("/api/kdrama/popular", async (req, res) => {
       }
     }
 
+    if (combined.length === 0) {
+      const fb = await getFallbackKdrama(Number(page) || 1, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackKdrama(Number(page) || 1, category);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -1968,6 +2046,10 @@ app.get("/api/kdrama/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackKdrama(Number(page) || 1, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [tvRes, movieRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`)
@@ -1999,10 +2081,15 @@ app.get("/api/kdrama/search", async (req, res) => {
       if (i < movieResults.length) combined.push(movieResults[i]);
     }
 
+    if (combined.length === 0) {
+      const fb = await getFallbackKdrama(Number(page) || 1, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: combined });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackKdrama(Number(page) || 1, "all", query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2010,6 +2097,10 @@ app.get("/api/kdrama/search", async (req, res) => {
 app.get("/api/reality/popular", async (req, res) => {
   const page = req.query.page || "1";
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackReality(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const tvRes = await fetch(`https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=10764&sort_by=popularity.desc&page=${page}`);
     const tvData = await tvRes.json();
     
@@ -2017,10 +2108,15 @@ app.get("/api/reality/popular", async (req, res) => {
       .map((t: any) => ({ ...t, media_type: "tv", title: t.name }))
       .filter((t: any) => isTvReleased(t.first_air_date));
     
+    if (tvResults.length === 0) {
+      const fb = await getFallbackReality(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: tvResults });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackReality(Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2031,16 +2127,25 @@ app.get("/api/reality/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackReality(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const tvRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`);
     const tvData = await tvRes.json();
 
     const tvResults = (tvData.results || [])
       .map((t: any) => ({ ...t, media_type: "tv", title: t.name }));
 
+    if (tvResults.length === 0) {
+      const fb = await getFallbackReality(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: tvResults });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackReality(Number(page) || 1, query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2048,6 +2153,10 @@ app.get("/api/reality/search", async (req, res) => {
 app.get("/api/short_films/popular", async (req, res) => {
   const page = req.query.page || "1";
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackShortFilms(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [shortRes, animationShortRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_runtime.lte=45&with_runtime.gte=1&sort_by=popularity.desc&page=${page}`),
       fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_genres=16&with_runtime.lte=45&sort_by=popularity.desc&page=${page}`)
@@ -2063,10 +2172,15 @@ app.get("/api/short_films/popular", async (req, res) => {
       }
     });
     
+    if (combinedMap.size === 0) {
+      const fb = await getFallbackShortFilms(Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackShortFilms(Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2077,16 +2191,25 @@ app.get("/api/short_films/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackShortFilms(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const movieRes = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`);
     const movieData = await movieRes.json();
 
     const movieResults = (movieData.results || [])
       .map((m: any) => ({ ...m, media_type: "movie" }));
 
+    if (movieResults.length === 0) {
+      const fb = await getFallbackShortFilms(Number(page) || 1, query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: movieResults });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackShortFilms(Number(page) || 1, query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2147,6 +2270,10 @@ app.get("/api/highschool/popular", async (req, res) => {
   const category = String(req.query.category || "").toLowerCase();
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackHighSchool(page, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     let tvKeywordUrl = `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&sort_by=popularity.desc&page=${page}&with_keywords=6270|10683|11429|179431|9799|208447`;
     let movieKeywordUrl = `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&sort_by=popularity.desc&page=${page}&with_keywords=6270|10683|11429|179431|9799|208447`;
 
@@ -2231,10 +2358,15 @@ app.get("/api/highschool/popular", async (req, res) => {
       }
     }
 
+    if (combinedMap.size === 0) {
+      const fb = await getFallbackHighSchool(page, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackHighSchool(page, category);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -2245,6 +2377,10 @@ app.get("/api/highschool/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackHighSchool(Number(page) || 1, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const [tvRes, movieRes] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`)
@@ -2274,20 +2410,34 @@ app.get("/api/highschool/search", async (req, res) => {
       }
     }
 
+    if (combinedMap.size === 0) {
+      const fb = await getFallbackHighSchool(Number(page) || 1, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results: Array.from(combinedMap.values()) });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackHighSchool(Number(page) || 1, "all", query);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
 app.get("/api/movies/popular", async (req, res) => {
   const queryParam = req.query.page || "1";
   const genre = String(req.query.genre || "").toLowerCase();
-  const year = req.query.year || "";
-  const sort = req.query.sort || "";
+  const year = String(req.query.year || "");
+  const sort = String(req.query.sort || "");
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackMoviesPopular({
+        page: Number(queryParam) || 1,
+        genre,
+        year,
+        sort
+      });
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     if (genre || year || sort === "latest") {
       let results: any[] = [];
       
@@ -3642,11 +3792,16 @@ app.get("/api/movies/popular", async (req, res) => {
       }
       
       const filtered = combined.filter((m: any) => isMovieReleased(m.release_date));
+      if (filtered.length === 0) {
+        const fb = await getFallbackMoviesPopular({ page: Number(queryParam) || 1, genre, year, sort });
+        return res.json({ configured: true, fallback: true, results: fb });
+      }
       return res.json({ configured: true, results: filtered });
     }
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackMoviesPopular({ page: Number(queryParam) || 1, genre, year, sort });
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -3935,6 +4090,11 @@ app.get("/api/movies/search", async (req, res) => {
   }
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackSearch(query, "movie", Number(page) || 1);
+      tmdbMovieSearchCache.set(cacheKey, fb);
+      return res.json({ configured: true, fallback: true, results: fb, cached: false });
+    }
     const [movieResponse, movieAdultResponse, tvResponse] = await Promise.all([
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
       fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=true`),
@@ -3969,8 +4129,8 @@ app.get("/api/movies/search", async (req, res) => {
         name: "The Ecstasy of Faking It",
         release_date: "2024-03-08",
         overview: "A seductive and provocative romantic drama exploring modern relationships, fantasies, intimacy, and the dangerous consequences of faking desire until reality catches up.",
-        poster_path: "/3N9kC6E8v6q9A4Q3k7qFj4H2M8K.jpg",
-        backdrop_path: "/bY6Z7qQ7uY8F4Fj7U0p1J4g2K5B.jpg",
+        poster_path: metahubPoster("tt31464878"),
+        backdrop_path: metahubBackdrop("tt31464878"),
         popularity: 145.8,
         vote_average: 8.2,
         vote_count: 320,
@@ -4041,11 +4201,18 @@ app.get("/api/movies/search", async (req, res) => {
       }
     }
 
+    if (merged.length === 0) {
+      const fb = await getFallbackSearch(query, "movie", Number(page) || 1);
+      if (fb.length > 0) tmdbMovieSearchCache.set(cacheKey, fb);
+      return res.json({ configured: true, fallback: true, results: fb, cached: false });
+    }
+
     tmdbMovieSearchCache.set(cacheKey, merged);
     return res.json({ configured: true, results: merged, cached: false });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackSearch(query, "movie", Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb, cached: false });
   }
 });
 
@@ -4055,6 +4222,21 @@ app.get("/api/actor/search", async (req, res) => {
   if (!query) return res.json({ actor: null, credits: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fbCredits = await getFallbackSearch(String(query), "multi", 1);
+      if (fbCredits.length === 0) return res.json({ actor: null, credits: [] });
+      return res.json({
+        configured: true,
+        actor: {
+          id: 0,
+          name: String(query),
+          profile_path: fbCredits[0]?.poster_path || null,
+          known_for_department: "Featured Search",
+          popularity: 100
+        },
+        credits: fbCredits.slice(0, 12)
+      });
+    }
     // 1. Search for the person
     const personSearchRes = await fetch(`https://api.themoviedb.org/3/search/person?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query as string)}&language=en-US&page=1&include_adult=false`);
     const personData = await personSearchRes.json();
@@ -4103,7 +4285,7 @@ app.get("/api/actor/search", async (req, res) => {
     });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    return res.json({ actor: null, credits: [] });
   }
 });
 
@@ -4111,10 +4293,14 @@ app.get("/api/actor/search", async (req, res) => {
 app.get("/api/tv/popular", async (req, res) => {
   const page = req.query.page || "1";
   const genre = String(req.query.genre || "").toLowerCase();
-  const year = req.query.year || "";
-  const sort = req.query.sort || "";
+  const year = String(req.query.year || "");
+  const sort = String(req.query.sort || "");
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackTvPopular({ page: Number(page) || 1, genre, year, sort });
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     if (genre || year || sort === "latest") {
       let results: any[] = [];
 
@@ -4659,11 +4845,16 @@ app.get("/api/tv/popular", async (req, res) => {
       }
       
       const filtered = combined.filter((m: any) => isTvReleased(m.first_air_date));
+      if (filtered.length === 0) {
+        const fb = await getFallbackTvPopular({ page: Number(page) || 1, genre, year, sort });
+        return res.json({ configured: true, fallback: true, results: fb });
+      }
       return res.json({ configured: true, results: filtered });
     }
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackTvPopular({ page: Number(page) || 1, genre, year, sort });
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -4755,6 +4946,10 @@ app.get("/api/movies/details/:id", async (req, res) => {
   }
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackDetails(id, "movie");
+      if (fb) return res.json({ configured: true, fallback: true, ...fb });
+    }
     const response = await fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
     const data = await response.json();
     
@@ -4763,13 +4958,19 @@ app.get("/api/movies/details/:id", async (req, res) => {
       const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
       if (tvRes.ok) {
         const tvData = await tvRes.json();
-        return res.json({ configured: true, media_type: "tv", ...tvData });
+        if (tvData && (tvData.name || tvData.title)) {
+          return res.json({ configured: true, media_type: "tv", ...tvData });
+        }
       }
+      const fb = await getFallbackDetails(id, "movie");
+      if (fb) return res.json({ configured: true, fallback: true, ...fb });
     }
     
     return res.json({ configured: true, media_type: "movie", ...data });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
+    const fb = await getFallbackDetails(id, "movie");
+    if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
@@ -4778,16 +4979,24 @@ app.get("/api/movies/details/:id", async (req, res) => {
 app.get("/api/tv/details/:id", async (req, res) => {
   const { id } = req.params;
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackDetails(id, "tv");
+      if (fb) return res.json({ configured: true, fallback: true, ...fb });
+    }
     const response = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
     const data = await response.json();
 
     // If TV endpoint fails or returns 404, fallback to movie endpoint
-    if (!response.ok || data.status_code === 34) {
+    if (!response.ok || data.status_code === 34 || (!data.name && !data.title)) {
       const movieRes = await fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
       if (movieRes.ok) {
         const movieData = await movieRes.json();
-        return res.json({ configured: true, media_type: "movie", ...movieData });
+        if (movieData && (movieData.title || movieData.name)) {
+          return res.json({ configured: true, media_type: "movie", ...movieData });
+        }
       }
+      const fb = await getFallbackDetails(id, "tv");
+      if (fb) return res.json({ configured: true, fallback: true, ...fb });
     }
     
     // Inject newly dropped seasons if missing on TMDB
@@ -4876,6 +5085,8 @@ app.get("/api/tv/details/:id", async (req, res) => {
     return res.json({ configured: true, media_type: "tv", ...data });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
+    const fb = await getFallbackDetails(id, "tv");
+    if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
@@ -4907,6 +5118,11 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
       });
     }
 
+    if (!isTMDBConfigured()) {
+      const fbSeason = await getFallbackSeasonEpisodes(id, sNum);
+      return res.json(fbSeason);
+    }
+
     const response = await fetch(`https://api.themoviedb.org/3/tv/${id}/season/${sNum}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US`);
     if (response.ok) {
       const data = await response.json();
@@ -4917,41 +5133,12 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
       }
     }
 
-    // Graceful fallback: Only synthesize episodes if the season actually exists in TMDB's season list with a real episode_count.
-    // Never invent 24 dummy episodes for nonexistent or unindexed seasons.
-    let episodeCount = 0;
-    try {
-      const tvInfoRes = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US`);
-      if (tvInfoRes.ok) {
-        const tvInfo = await tvInfoRes.json();
-        const foundSeason = tvInfo.seasons?.find((s: any) => Number(s.season_number) === sNum);
-        if (foundSeason && Number(foundSeason.episode_count) > 0) {
-          episodeCount = Math.min(Number(foundSeason.episode_count), 300);
-        }
-      }
-    } catch {}
-
-    const generatedEpisodes = episodeCount > 0
-      ? Array.from({ length: episodeCount }, (_, i) => ({
-          episode_number: i + 1,
-          name: `Episode ${i + 1}`,
-          overview: `Episode ${i + 1} of Season ${sNum}. High-definition stream ready on Movie Arena VIP nodes.`,
-          runtime: 45,
-          still_path: null,
-          vote_average: 8.5
-        }))
-      : [];
-
-    return res.json({
-      id: parseInt(id) || id,
-      season_number: sNum,
-      name: sNum === 0 ? "Specials & OVAs" : `Season ${sNum}`,
-      episodes: generatedEpisodes,
-      notIndexed: generatedEpisodes.length === 0
-    });
+    const fbSeason = await getFallbackSeasonEpisodes(id, sNum);
+    return res.json(fbSeason);
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fbSeason = await getFallbackSeasonEpisodes(id, Number(seasonNumber) || 1);
+    return res.json(fbSeason);
   }
 });
 
@@ -4979,6 +5166,23 @@ app.get("/api/tv/:id/upcoming-episodes", async (req, res) => {
   }
 
   try {
+    if (!isTMDBConfigured()) {
+      const fbSeason = await getFallbackSeasonEpisodes(id, 1);
+      const fbDetails = await getFallbackDetails(id, "tv");
+      const eps = (fbSeason.episodes || []).map((ep: any) => ({
+        ep: `Season 1, Ep ${ep.episode_number}`,
+        title: ep.name || `Episode ${ep.episode_number}`,
+        date: ep.air_date || "Available Now",
+        rawDate: ep.air_date || "",
+        desc: ep.overview || "Stream ready in HD on Movie Arena.",
+        stillPath: ep.still_path || null
+      }));
+      return res.json({
+        configured: true,
+        tvName: fbDetails?.name || fbDetails?.title || "Featured Series",
+        episodes: eps
+      });
+    }
     const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US`);
     if (!tvRes.ok) {
       return res.status(404).json({ error: "TV show not found" });
@@ -5050,6 +5254,11 @@ app.get("/api/tv/search", async (req, res) => {
   }
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackSearch(query, "tv", Number(page) || 1);
+      if (fb.length > 0) tmdbTvSearchCache.set(cacheKey, fb);
+      return res.json({ configured: true, fallback: true, results: fb, cached: false });
+    }
     const response = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}`);
     const data = await response.json();
     let results = (data.results || [])
@@ -5152,11 +5361,18 @@ app.get("/api/tv/search", async (req, res) => {
       }
     }
 
+    if (merged.length === 0) {
+      const fb = await getFallbackSearch(query, "tv", Number(page) || 1);
+      if (fb.length > 0) tmdbTvSearchCache.set(cacheKey, fb);
+      return res.json({ configured: true, fallback: true, results: fb, cached: false });
+    }
+
     tmdbTvSearchCache.set(cacheKey, merged);
     return res.json({ configured: true, results: merged, cached: false });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackSearch(query, "tv", Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb, cached: false });
   }
 });
 
@@ -5168,6 +5384,10 @@ app.get("/api/multi/search", async (req, res) => {
   if (!query) return res.json({ results: [] });
 
   try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackSearch(query, "multi", Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     const response = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`);
     const data = await response.json();
     const results = (data.results || [])
@@ -5179,10 +5399,15 @@ app.get("/api/multi/search", async (req, res) => {
         release_date: item.release_date || item.first_air_date
       }));
 
+    if (results.length === 0) {
+      const fb = await getFallbackSearch(query, "multi", Number(page) || 1);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
     return res.json({ configured: true, results });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    return res.status(500).json({ error: "Unable to process request right now." });
+    const fb = await getFallbackSearch(query, "multi", Number(page) || 1);
+    return res.json({ configured: true, fallback: true, results: fb });
   }
 });
 
@@ -7153,7 +7378,7 @@ app.get("/api/video/file-stream", async (req, res) => {
   });
 });
 
-// Direct In-App .Torrent File Downloader Endpoint (Downloads real .torrent file straight to browser with 0 redirects!)
+// Direct In-App .Torrent File Downloader Endpoint (Downloads verified .torrent file straight to browser)
 app.get("/api/torrent/file", async (req, res) => {
   const { hash, name } = req.query;
   if (!hash || typeof hash !== "string" || !/^[a-fA-F0-9]{32,64}$/.test(hash)) {
@@ -7161,19 +7386,30 @@ app.get("/api/torrent/file", async (req, res) => {
   }
   const cleanName = (name as string || "movie").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "movie_download";
   const torrentFileName = `${cleanName}.torrent`;
+  const upperHash = hash.toUpperCase();
 
-  // 1. Try to fetch official YTS torrent file from working mirrors
-  for (const base of YTS_API_MIRRORS) {
+  const candidateUrls = [
+    ...YTS_API_MIRRORS.map((base) => `${base}/torrent/download/${hash}`),
+    `https://itorrents.org/torrent/${upperHash}.torrent`,
+    `https://btcache.me/torrent/${upperHash}`,
+    `https://torrage.info/torrent.php?h=${upperHash}`
+  ];
+
+  // Try real cached .torrent mirrors sequentially/fast and verify valid bencoded dictionary ('d')
+  for (const targetUrl of candidateUrls) {
     try {
-      const tRes = await fetch(`${base}/torrent/download/${hash}`, {
+      const tRes = await fetch(targetUrl, {
         headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "application/x-bittorrent, application/octet-stream, */*"
         },
         signal: AbortSignal.timeout(3500)
       });
       if (tRes.ok) {
         const buffer = await tRes.arrayBuffer();
-        if (buffer.byteLength > 100) {
+        const bytes = new Uint8Array(buffer);
+        // Valid bencoded torrent files always begin with ASCII 'd' (0x64) and contain 'info' metadata
+        if (bytes.byteLength > 150 && bytes[0] === 0x64) {
           res.setHeader("Access-Control-Allow-Origin", "*");
           res.setHeader("Content-Type", "application/x-bittorrent");
           res.setHeader("Content-Disposition", `attachment; filename="${torrentFileName}"`);
@@ -7183,38 +7419,100 @@ app.get("/api/torrent/file", async (req, res) => {
     } catch {}
   }
 
-  // 2. Fallback: generate standard bencoded torrent file or magnet redirect
-  try {
-    const announceUrl = "udp://tracker.opentrackr.org:1337/announce";
-    const bencoded = `d8:announce${announceUrl.length}:${announceUrl}13:announce-listll${announceUrl.length}:${announceUrl}el37:udp://tracker.openbittorrent.com:80ee4:infod6:lengthi1048576e4:name${cleanName.length}:${cleanName}12:piece lengthi262144e6:pieces20:${Buffer.from(hash.slice(0, 20)).toString('binary')}ee`;
-
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Content-Type", "application/x-bittorrent");
-    res.setHeader("Content-Disposition", `attachment; filename="${torrentFileName}"`);
-    return res.send(Buffer.from(bencoded, "binary"));
-  } catch {
-    const trackers = [
-      "udp://tracker.opentrackr.org:1337/announce",
-      "udp://open.demonii.com:1337/announce",
-      "udp://tracker.openbittorrent.com:80",
-      "udp://tracker.coppersurfer.tk:6969"
-    ];
-    const magnetUrl = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(cleanName)}&${trackers.map(t => `tr=${encodeURIComponent(t)}`).join('&')}`;
-    return res.redirect(magnetUrl);
-  }
+  // Fallback cleanly to Magnet URI instead of emitting an invalid synthetic .torrent file
+  const trackers = [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://tracker.openbittorrent.com:80",
+    "udp://tracker.coppersurfer.tk:6969"
+  ];
+  const magnetUrl = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(cleanName)}&${trackers.map(t => `tr=${encodeURIComponent(t)}`).join('&')}`;
+  return res.redirect(magnetUrl);
 });
 
-// Direct .Torrent File Generator & Downloader Endpoint (Generates real .torrent file for 1DM, BitComet, MovieBox & ADM)
+// Direct .Torrent File Generator & Downloader Endpoint (Generates magnet link for 1DM, BitComet, MovieBox & ADM)
 app.get("/api/torrent/download", (req, res) => {
   const { hash, name } = req.query;
-  if (!hash) {
-    return res.status(400).send("Missing torrent info hash.");
+  if (!hash || typeof hash !== "string" || !/^[a-fA-F0-9]{32,64}$/.test(hash)) {
+    return res.status(400).send("Invalid or missing torrent info hash.");
   }
   const cleanName = (name as string || "movie").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "download";
   const magnetUrl = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(cleanName)}&tr=udp://tracker.opentrackr.org:1337/announce&tr=udp://open.demonii.com:1337/announce&tr=udp://tracker.openbittorrent.com:80&tr=udp://tracker.coppersurfer.tk:6969`;
 
   return res.redirect(magnetUrl);
 });
+
+async function resolveArchiveOrgDirectMp4(title: string): Promise<Array<{ name: string; url: string; quality: string; sizeLabel: string }>> {
+  const cleaned = title.replace(/[:\-–|!?()\[\]]+/g, " ").replace(/\s+/g, " ").trim();
+  if (cleaned.length < 3) return [];
+  const searchTokens = cleaned.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  if (searchTokens.length === 0) return [];
+
+  try {
+    const query = `title:("${cleaned.replace(/"/g, "")}") AND mediatype:(movies)`;
+    const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier,title&sort[]=downloads+desc&rows=4&output=json`;
+    const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(2800) });
+    if (!sRes.ok) return [];
+    const sData: any = await sRes.json();
+    const docs = Array.isArray(sData?.response?.docs) ? sData.response.docs : [];
+
+    const normClean = cleaned.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    for (const doc of docs) {
+      const identifier = String(doc?.identifier || "").trim();
+      if (!identifier || identifier.startsWith("youtube-")) continue;
+      const rawDocTitle = String(doc?.title || "");
+      const docTitle = rawDocTitle.toLowerCase();
+      if (/\b(naughty|parody|trailer|review|reaction|gameplay|interview|unboxing)\b/i.test(docTitle)) continue;
+
+      const normDocTitle = docTitle.replace(/\(\d{4}\)/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+      const matchedTokens = searchTokens.filter((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normDocTitle));
+      const isStrongMatch =
+        normDocTitle === normClean ||
+        (matchedTokens.length === searchTokens.length && normClean.length / Math.max(1, normDocTitle.length) >= 0.55);
+      if (!isStrongMatch) continue;
+
+      try {
+        const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}/files`, {
+          signal: AbortSignal.timeout(2500)
+        });
+        if (!metaRes.ok) continue;
+        const metaData: any = await metaRes.json();
+        const files = Array.isArray(metaData?.result) ? metaData.result : [];
+        const mp4Files = files
+          .filter((f: any) => {
+            const fname = String(f?.name || "").toLowerCase();
+            const sizeBytes = Number(f?.size || 0);
+            return (
+              fname.endsWith(".mp4") &&
+              !fname.includes("trailer") &&
+              !fname.includes("sample") &&
+              sizeBytes >= 5 * 1024 * 1024
+            );
+          })
+          .sort((a: any, b: any) => Number(b?.size || 0) - Number(a?.size || 0))
+          .slice(0, 2);
+
+        if (mp4Files.length > 0) {
+          const results: Array<{ name: string; url: string; quality: string; sizeLabel: string }> = [];
+          for (const f of mp4Files) {
+            const rawUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURI(String(f.name))}`;
+            if (!(await assertSafeExternalUrl(rawUrl))) continue;
+            const mb = Math.max(1, Math.round(Number(f.size || 0) / (1024 * 1024)));
+            const sizeLabel = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb} MB`;
+            results.push({
+              name: `Direct Public MP4 (${String(doc.title || title).slice(0, 48)})`,
+              url: rawUrl,
+              quality: f.height ? `${f.height}p MP4` : "HD Direct MP4",
+              sizeLabel
+            });
+          }
+          if (results.length > 0) return results;
+        }
+      } catch {}
+    }
+  } catch {}
+  return [];
+}
 
 // Universal Video & Movie Downloader Endpoint
 app.get("/api/video/download", async (req, res) => {
@@ -7230,8 +7528,14 @@ app.get("/api/video/download", async (req, res) => {
     const ep = episode ? String(episode) : "1";
     let videoId = (id as string || "").trim();
 
-    if (!videoId && (cleanTitle.includes("DJ ") || cleanTitle.includes("Swahili"))) {
-      const matched = LOCAL_COMMENTARY_MOVIES.find(m => m.title.toLowerCase().includes(cleanTitle.toLowerCase()) || cleanTitle.toLowerCase().includes(m.title.toLowerCase()));
+    if (!videoId || /^(swahili-|local-|offline-)/i.test(videoId)) {
+      const normalizedClean = cleanTitle.toLowerCase();
+      const matched = LOCAL_COMMENTARY_MOVIES.find(
+        (m) =>
+          (videoId && m.id === videoId) ||
+          m.title.toLowerCase() === normalizedClean ||
+          (normalizedClean.length >= 4 && m.title.toLowerCase().includes(normalizedClean))
+      );
       if (matched && matched.youtubeId) {
         videoId = matched.youtubeId;
       }
@@ -7249,33 +7553,133 @@ app.get("/api/video/download", async (req, res) => {
     };
 
     // 0. Explicit direct MP4 URL (e.g., Internet Archive / Public Domain cartoon files)
-    if (rawVideoUrl && isValidPublicUrl(rawVideoUrl) && /\.(mp4|m4v|webm)(\?|$)/i.test(rawVideoUrl)) {
+    if (rawVideoUrl && /\.(mp4|m4v|webm)(\?|$)/i.test(rawVideoUrl) && await assertSafeExternalUrl(rawVideoUrl)) {
       options.push({
-        name: `📥 Direct MP4 Video File (${cleanTitle})`,
+        name: `Direct MP4 Video File (${cleanTitle})`,
         provider: "direct_archive_mp4",
+        providerBadge: "DIRECT MP4",
+        providerColor: "emerald",
         type: "direct_mp4",
         url: `/api/video/file-stream?url=${encodeURIComponent(rawVideoUrl)}&title=${encodeURIComponent(cleanTitle)}`,
         quality: "Direct Public MP4",
-        note: "Direct MP4 video file saved straight to your device"
+        note: "Save MP4 directly to device or inside the app for offline playback"
       });
     }
 
-    // 1. If Video ID is available (Swahili DJ movies, YouTube-hosted titles)
+    // 1. If YouTube / Swahili DJ / Local Video ID is available, expose Direct In-App MP4 (Innertube + Piped/Invidious fallback)
     if (videoId && !/^(tt\d+|offline-|\d+)$/i.test(videoId)) {
       const ytCheck = await resolveYouTubeInnertube(videoId);
       if (ytCheck && ytCheck.videoFormats.length > 0) {
+        const primaryFormat = ytCheck.videoFormats[0];
         options.push({
-          name: `📥 Direct MP4 Video File (${cleanTitle})`,
+          name: `Direct MP4 Video (${cleanTitle})`,
           provider: "direct_mp4",
+          providerBadge: "DIRECT MP4",
+          providerColor: "emerald",
           type: "direct_mp4",
           url: `/api/video/file-stream?id=${encodeURIComponent(videoId)}&title=${encodeURIComponent(cleanTitle)}`,
-          quality: ytCheck.videoFormats[0].qualityLabel || "HD Direct MP4",
-          note: "Direct MP4 video file saved straight to your device storage"
+          quality: `${primaryFormat.qualityLabel || "HD"} • Direct In-App MP4`,
+          note: "Saves directly to your browser Downloads or Offline In-App Vault"
         });
+        const saverFormat = ytCheck.videoFormats.find((f) => f.height <= 480 && f.qualityLabel !== primaryFormat.qualityLabel);
+        if (saverFormat) {
+          options.push({
+            name: `Data-Saver MP4 (${cleanTitle})`,
+            provider: "direct_mp4_saver",
+            providerBadge: "LOW DATA MP4",
+            providerColor: "cyan",
+            type: "direct_mp4",
+            url: `/api/video/file-stream?id=${encodeURIComponent(videoId)}&title=${encodeURIComponent(cleanTitle)}&quality=720p`,
+            quality: `${saverFormat.qualityLabel || "360p"} • Data Saver MP4`,
+            note: "Smaller file size for fast mobile download & offline playback"
+          });
+        }
+      } else {
+        // Check Piped/Invidious quickly before giving up on YouTube IDs (handles cloud IP throttling)
+        try {
+          const fallbackMp4Check = await Promise.any([
+            ...FAST_PIPED_SEEDS.map(async (inst) => {
+              const pRes = await fetch(`${inst}/streams/${encodeURIComponent(videoId)}`, { signal: AbortSignal.timeout(2500) });
+              if (!pRes.ok) throw new Error("Piped " + pRes.status);
+              const pData: any = await pRes.json();
+              const muxed = (pData?.videoStreams || []).filter((sv: any) => !sv.videoOnly && sv.url && (!sv.mimeType || sv.mimeType.includes("mp4")));
+              if (!muxed.length) throw new Error("No piped mp4");
+              return String(muxed[0]?.quality || "HD MP4");
+            }),
+            ...FAST_INVIDIOUS_SEEDS.map(async (mirror) => {
+              const invRes = await fetch(`${mirror}/api/v1/videos/${encodeURIComponent(videoId)}`, { signal: AbortSignal.timeout(2500) });
+              if (!invRes.ok) throw new Error("Inv " + invRes.status);
+              const invData: any = await invRes.json();
+              const vf = (invData?.formatStreams || []).filter((f: any) => f?.url && (!f.type || f.type.includes("mp4")));
+              if (!vf.length) throw new Error("No inv mp4");
+              return String(vf[0]?.qualityLabel || "HD MP4");
+            })
+          ]);
+          options.push({
+            name: `Direct MP4 Video (${cleanTitle})`,
+            provider: "direct_mp4_mirror",
+            providerBadge: "DIRECT MP4",
+            providerColor: "emerald",
+            type: "direct_mp4",
+            url: `/api/video/file-stream?id=${encodeURIComponent(videoId)}&title=${encodeURIComponent(cleanTitle)}`,
+            quality: `${fallbackMp4Check} • Direct In-App MP4`,
+            note: "Mirror-verified MP4 file ready to save offline inside the app"
+          });
+        } catch {
+          // If a Swahili/DJ commentary static ID expired, resolve a live working Swahili video via Piped search
+          if (mediaType === "swahili" && cleanTitle) {
+            try {
+              const liveYtId = await Promise.any(
+                FAST_PIPED_SEEDS.map(async (inst) => {
+                  const sRes = await fetch(`${inst}/search?q=${encodeURIComponent(cleanTitle + " Swahili full movie")}&filter=videos`, {
+                    signal: AbortSignal.timeout(2500)
+                  });
+                  if (!sRes.ok) throw new Error("Piped search " + sRes.status);
+                  const sJson: any = await sRes.json();
+                  const items = Array.isArray(sJson?.items) ? sJson.items : [];
+                  const match = items.find((it: any) => typeof it?.url === "string" && it.url.includes("v=") && (Number(it.duration) || 0) >= 600);
+                  if (!match) throw new Error("No long match");
+                  const mId = new URL("https://youtube.com" + match.url).searchParams.get("v");
+                  if (!mId) throw new Error("No v param");
+                  return mId;
+                })
+              );
+              if (liveYtId) {
+                options.push({
+                  name: `Direct MP4 Video (${cleanTitle})`,
+                  provider: "direct_mp4_live_swahili",
+                  providerBadge: "DIRECT MP4",
+                  providerColor: "emerald",
+                  type: "direct_mp4",
+                  url: `/api/video/file-stream?id=${encodeURIComponent(liveYtId)}&title=${encodeURIComponent(cleanTitle)}`,
+                  quality: "HD Direct In-App MP4",
+                  note: "Live-matched Swahili MP4 video ready to save offline inside the app"
+                });
+              }
+            } catch {}
+          }
+        }
       }
     }
 
-    // 2. Verified Movie Downloads: YTS Official 1080p / 720p / 4K Torrents (Working Mirrors yts.lt / yts.am)
+    // 1B. Legal Public-Domain Direct MP4 discovery via Archive.org (movies, cartoons, short films)
+    if (["movie", "cartoon", "short_films", "anime"].includes(mediaType) && cleanTitle) {
+      const archiveMp4s = await resolveArchiveOrgDirectMp4(cleanTitle);
+      archiveMp4s.forEach((arch) => {
+        options.push({
+          name: arch.name,
+          provider: "direct_archive_mp4",
+          providerBadge: "PUBLIC MP4",
+          providerColor: "emerald",
+          type: "direct_mp4",
+          url: `/api/video/file-stream?url=${encodeURIComponent(arch.url)}&title=${encodeURIComponent(cleanTitle)}&provider=ARCHIVE`,
+          quality: `${arch.quality} • ${arch.sizeLabel}`,
+          note: "Full legal public-domain MP4 video ready for direct download & offline playback"
+        });
+      });
+    }
+
+    // 2. Verified Movie Downloads: YTS Official 1080p / 720p / 4K Torrents + In-Browser Streamer
     if (mediaType === "movie" && (cleanTitle || imdbId)) {
       let movie = imdbId ? await fetchYtsMovie(imdbId) : null;
       if (!movie && cleanTitle) {
@@ -7294,8 +7698,9 @@ app.get("/api/video/download", async (req, res) => {
             type: "torrent_file",
             url: `/api/torrent/file?hash=${t.hash}&name=${encodeURIComponent(movie.title)}`,
             magnet: magnet,
+            webPlayerUrl: `https://webtor.io/#/show?magnet=${encodeURIComponent(magnet)}`,
             quality: `${t.quality} English • ${t.size} • Seeds: ${t.seeds || "High"}`,
-            note: `Download .torrent or open Magnet in 1DM, ADM, uTorrent, or BitComet to save the video file`
+            note: `Save inside browser via Webtor or open Magnet / .torrent in 1DM, ADM, or uTorrent`
           });
         });
       }
@@ -7319,15 +7724,16 @@ app.get("/api/video/download", async (req, res) => {
               const sizeText = formatSize(item.size);
               const seeds = item.seeders || "0";
               options.push({
-                name: `🧲 [English HD MP4] ${item.name.substring(0, 48)}...`,
+                name: `[English HD] ${item.name.substring(0, 48)}`,
                 provider: "apibay",
-                providerBadge: "PIRATE HD",
+                providerBadge: "HD ARCHIVE",
                 providerColor: "cyan",
                 type: "torrent_file",
                 url: `/api/torrent/file?hash=${item.info_hash}&name=${encodeURIComponent(item.name)}`,
                 magnet: magnet,
+                webPlayerUrl: `https://webtor.io/#/show?magnet=${encodeURIComponent(magnet)}`,
                 quality: `Full Film • ${sizeText} • Seeds: ${seeds}`,
-                note: "1-Click Full Movie Download for 1DM, MovieBox, ADM, BitComet or uTorrent"
+                note: "Download in browser via Webtor or open in 1DM, ADM, or uTorrent"
               });
             });
           }
@@ -7351,7 +7757,7 @@ app.get("/api/video/download", async (req, res) => {
       try {
         const epSearchQuery = `${cleanTitle} ${epTag}`;
         const apibayEpRes = await fetch(`https://apibay.org/q.php?q=${encodeURIComponent(epSearchQuery)}`, {
-          signal: AbortSignal.timeout(3500)
+          signal: AbortSignal.timeout(5000)
         });
         if (apibayEpRes.ok) {
           const apibayData = await apibayEpRes.json();
@@ -7373,15 +7779,16 @@ app.get("/api/video/download", async (req, res) => {
               const resBadge = is1080p ? "1080p HDTV" : is720p ? "720p HDTV" : "HDTV";
 
               options.push({
-                name: `🧲 [${resBadge}] ${cleanTitle} ${epTag} (Episode ${epNum})`,
+                name: `[${resBadge}] ${cleanTitle} ${epTag} (Episode ${epNum})`,
                 provider: "apibay_tv",
                 providerBadge: `S${sNum}E${epNum}`,
                 providerColor: "purple",
                 type: "torrent_file",
                 url: `/api/torrent/file?hash=${item.info_hash}&name=${encodeURIComponent(item.name)}`,
                 magnet: magnet,
+                webPlayerUrl: `https://webtor.io/#/show?magnet=${encodeURIComponent(magnet)}`,
                 quality: `${resBadge} English • ${sizeText} • Seeds: ${seeds}`,
-                note: `Authentic Season ${sNum} Episode ${epNum} file — 1-Click for 1DM, ADM, BitComet & uTorrent`
+                note: `Season ${sNum} Episode ${epNum} — Save via Webtor browser or 1DM / uTorrent`
               });
             });
           }
@@ -7390,11 +7797,12 @@ app.get("/api/video/download", async (req, res) => {
         console.warn("[Apibay TV Episode Scraper warning]:", e.message);
       }
 
-      // 3B. Season Pack Fallback / Option (If user wants entire season)
+      // 3B. Season Pack Fallback / Option (must match requested season or complete series)
       try {
         const seasonSearchQuery = `${cleanTitle} Season ${sNum} complete`;
+        const seasonRegex = new RegExp(`(S0?${sNum}(?!\\d)|Season\\s*0?${sNum}(?!\\d)|Complete\\s*Series|S0?1-)`, "i");
         const apibaySeasonRes = await fetch(`https://apibay.org/q.php?q=${encodeURIComponent(seasonSearchQuery)}`, {
-          signal: AbortSignal.timeout(3000)
+          signal: AbortSignal.timeout(4500)
         });
         if (apibaySeasonRes.ok) {
           const seasonData = await apibaySeasonRes.json();
@@ -7403,6 +7811,7 @@ app.get("/api/video/download", async (req, res) => {
               item.id !== "0" && 
               item.name && 
               item.info_hash && 
+              seasonRegex.test(item.name) &&
               !nonEnglishRegex.test(item.name)
             ).slice(0, 2);
 
@@ -7412,15 +7821,16 @@ app.get("/api/video/download", async (req, res) => {
               const seeds = item.seeders || "0";
 
               options.push({
-                name: `📦 [Season ${sNum} Complete Pack] ${cleanTitle} (All Episodes)`,
+                name: `[Season ${sNum} Complete Pack] ${cleanTitle}`,
                 provider: "apibay_season",
                 providerBadge: `S${sNum} FULL`,
                 providerColor: "amber",
                 type: "torrent_file",
                 url: `/api/torrent/file?hash=${item.info_hash}&name=${encodeURIComponent(item.name)}`,
                 magnet: magnet,
+                webPlayerUrl: `https://webtor.io/#/show?magnet=${encodeURIComponent(magnet)}`,
                 quality: `Complete Season ${sNum} • ${sizeText} • Seeds: ${seeds}`,
-                note: `Downloads entire Season ${sNum} batch containing all episodes directly into 1DM, BitComet, or ADM`
+                note: `Entire Season ${sNum} via Webtor browser downloader or 1DM / uTorrent`
               });
             });
           }
@@ -7440,7 +7850,7 @@ app.get("/api/video/download", async (req, res) => {
         : `https://vidlink.pro/tv/${activePlayId}/${sNum}/${epNum}`;
 
       options.push({
-        name: `⚡ Stream Capture Node for 1DM / ADM (${cleanTitle})`,
+        name: `Stream Capture Node for 1DM / ADM (${cleanTitle})`,
         provider: "stream_bypass",
         providerBadge: "STREAM CAPTURE",
         providerColor: "cyan",

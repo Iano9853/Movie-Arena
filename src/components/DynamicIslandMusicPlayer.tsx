@@ -386,19 +386,19 @@ export default function DynamicIslandMusicPlayer({
     if (onCustomSongAdd) onCustomSongAdd(newSong);
 
     setCurrentTrackIndex(0);
-    setIsPlaying(true);
     setShowAddModal(false);
     setNewTitle("");
     setNewArtist("");
     setNewUrl("");
     setNewCover("");
+    playTrackSynchronously(newSong, 0);
   };
 
   const handleResetToOfficialSoundtrack = () => {
     setPlaylist(INITIAL_CINEMA_TRACKS);
     safeSetStorage("arena_custom_playlist", JSON.stringify(INITIAL_CINEMA_TRACKS));
     setCurrentTrackIndex(0);
-    setIsPlaying(true);
+    playTrackSynchronously(INITIAL_CINEMA_TRACKS[0], 0);
   };
 
   // State to toggle mini disc vs expanded pill below name
@@ -420,7 +420,7 @@ export default function DynamicIslandMusicPlayer({
             onClick={() => {
               if (!isExpanded) setIsExpanded(true);
             }}
-            className="relative overflow-hidden cursor-pointer transition-all duration-300 rounded-[28px] sm:rounded-[32px] bg-[#07090e]/95 backdrop-blur-2xl border border-amber-500/35 ring-1 ring-white/10 shadow-[0_12px_45px_rgba(0,0,0,0.85),0_0_25px_rgba(245,158,11,0.15)] w-[90vw] sm:w-[380px] md:w-[420px] py-2 px-3 sm:px-3.5"
+            className="relative overflow-hidden cursor-pointer transition-all duration-300 rounded-[28px] sm:rounded-[32px] bg-[#07090e]/95 border border-amber-500/35 ring-1 ring-white/10 shadow-[0_12px_45px_rgba(0,0,0,0.85)] w-[90vw] sm:w-[380px] md:w-[420px] py-2 px-3 sm:px-3.5"
           >
             {/* Subtle Ambient Radial Glow */}
             <div className="absolute -top-10 -right-10 w-36 h-36 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
@@ -554,19 +554,19 @@ export default function DynamicIslandMusicPlayer({
         </div>
       )}
 
-      {/* 💿 MODE B: SIGNED IN / LOGGED IN -> ROTATING TRACK DISC BELOW THE USER NAME */}
+      {/* 💿 MODE B: SIGNED IN / LOGGED IN -> COMPACT FLOATING VINYL DISC ABOVE MOBILE DOCK */}
       {isLoggedIn && !isDiscDismissed && (
         <div 
           id="arena-rotating-track-disc"
-          className="fixed top-14 sm:top-15 right-2 sm:right-4 md:right-6 z-40 pointer-events-auto select-none font-sans"
+          className="fixed bottom-20 md:bottom-5 right-3 sm:right-5 z-[60] pointer-events-auto select-none font-sans"
         >
           <motion.div
             layout
-            initial={{ opacity: 0, y: -10, scale: 0.9 }}
+            initial={{ opacity: 0, y: 12, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.9 }}
+            exit={{ opacity: 0, y: 12, scale: 0.92 }}
             transition={{ type: "spring", stiffness: 400, damping: 30 }}
-            className="flex items-center gap-2 bg-[#090b12]/92 hover:bg-[#0c0f18]/98 backdrop-blur-xl border border-amber-500/30 hover:border-amber-400/50 p-1.5 pr-2.5 rounded-full shadow-[0_8px_30px_rgba(0,0,0,0.7),0_0_20px_rgba(245,158,11,0.15)] ring-1 ring-white/10 transition-all group"
+            className="flex items-center gap-2 bg-[#0b0e16]/95 hover:bg-[#101421] border border-amber-500/35 hover:border-amber-400/60 p-1.5 pr-2.5 rounded-full shadow-[0_8px_28px_rgba(0,0,0,0.8)] ring-1 ring-white/10 transition-colors group"
           >
             {/* 3D Rotating Vinyl Record Disc */}
             <div 
@@ -703,11 +703,16 @@ export default function DynamicIslandMusicPlayer({
                 <button
                   id="track-disc-dismiss-btn"
                   type="button"
-                  onClick={handleDismissDisc}
-                  className="w-5 h-5 rounded-full bg-white/5 hover:bg-red-500/25 text-zinc-400 hover:text-red-400 flex items-center justify-center transition-all cursor-pointer"
-                  title="Dismiss Track Disc (Reopen via Server Switcher bar)"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleDismissDisc(e);
+                  }}
+                  aria-label="Close music player"
+                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-red-500/30 text-zinc-300 hover:text-red-300 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+                  title="Dismiss Track Disc"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>

@@ -1,0 +1,1020 @@
+/**
+ * Resilient Zero-Key Media Catalog & Metadata Fallback Engine
+ * Powers Movie Arena automatically when TMDB_API_KEY is unset or unavailable.
+ * Uses keyless public sources (Cinemeta v3 / Metahub, TVMaze, AniList) + verified curated vaults.
+ */
+
+const cacheStore = new Map<string, { data: any; timestamp: number }>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function getCached<T>(key: string): T | null {
+  const entry = cacheStore.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    cacheStore.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+
+function setCached(key: string, data: any): void {
+  if (cacheStore.size > 400) {
+    const oldestKey = cacheStore.keys().next().value;
+    if (oldestKey) cacheStore.delete(oldestKey);
+  }
+  cacheStore.set(key, { data, timestamp: Date.now() });
+}
+
+async function fetchJsonWithTimeout(url: string, options?: RequestInit, timeoutMs = 5500): Promise<any | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        ...(options?.headers || {}),
+      },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+export const metahubPoster = (imdbId: string) =>
+  `https://images.metahub.space/poster/medium/${imdbId}/img`;
+
+export const metahubBackdrop = (imdbId: string) =>
+  `https://images.metahub.space/background/medium/${imdbId}/img`;
+
+function stripHtml(text?: string | null): string {
+  if (!text) return "";
+  return text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+}
+
+function parseReleaseDateFromInfo(releaseInfo?: string): string {
+  if (!releaseInfo) return "2024-01-01";
+  const match = String(releaseInfo).match(/(\d{4})/);
+  return match ? `${match[1]}-01-01` : "2024-01-01";
+}
+
+function mapCinemetaItem(meta: any, fallbackType: "movie" | "tv") {
+  const imdbId = meta.imdb_id || (String(meta.id || "").startsWith("tt") ? String(meta.id) : null);
+  const type = meta.type === "series" ? "tv" : meta.type === "movie" ? "movie" : fallbackType;
+  const rating = parseFloat(meta.imdbRating || "7.6");
+  const poster = meta.poster || (imdbId ? metahubPoster(imdbId) : null);
+  const backdrop = meta.background || (imdbId ? metahubBackdrop(imdbId) : poster);
+  const dateStr = parseReleaseDateFromInfo(meta.releaseInfo || meta.year);
+
+  return {
+    id: imdbId || meta.id,
+    imdb_id: imdbId,
+    title: meta.name || meta.title || "Untitled",
+    name: meta.name || meta.title || "Untitled",
+    overview: meta.description || `${meta.name || "Featured title"} — Stream in HD on Movie Arena.`,
+    poster_path: poster,
+    backdrop_path: backdrop,
+    release_date: type === "movie" ? dateStr : undefined,
+    first_air_date: type === "tv" ? dateStr : undefined,
+    vote_average: Number.isFinite(rating) ? rating : 7.6,
+    vote_count: 1250,
+    popularity: 180,
+    media_type: type,
+    genres: Array.isArray(meta.genres)
+      ? meta.genres.map((g: string, idx: number) => ({ id: idx + 1, name: g }))
+      : [],
+  };
+}
+
+// ============================================================================
+// VERIFIED CURATED VAULTS (Instant <1ms load + verified IMDb/TMDB IDs & Posters)
+// ============================================================================
+export interface CuratedCatalogItem {
+  id: number | string;
+  imdb_id: string;
+  title: string;
+  name?: string;
+  media_type: "movie" | "tv";
+  release_date?: string;
+  first_air_date?: string;
+  overview: string;
+  vote_average: number;
+  popularity: number;
+  poster_path?: string;
+  backdrop_path?: string;
+  original_language?: string;
+  seasons_count?: number;
+  categoryTags: string[];
+}
+
+function makeCurated(
+  id: number | string,
+  imdb_id: string,
+  title: string,
+  media_type: "movie" | "tv",
+  date: string,
+  overview: string,
+  vote_average: number,
+  categoryTags: string[],
+  extra?: Partial<CuratedCatalogItem>
+): any {
+  return {
+    id,
+    imdb_id,
+    title,
+    name: title,
+    media_type,
+    release_date: media_type === "movie" ? date : undefined,
+    first_air_date: media_type === "tv" ? date : undefined,
+    overview,
+    poster_path: extra?.poster_path || metahubPoster(imdb_id),
+    backdrop_path: extra?.backdrop_path || metahubBackdrop(imdb_id),
+    vote_average,
+    vote_count: 4200,
+    popularity: 260,
+    original_language: extra?.original_language || "en",
+    seasons_count: extra?.seasons_count,
+    categoryTags,
+  };
+}
+
+export const CURATED_MOVIES_VAULT: any[] = [
+  makeCurated(533535, "tt6263850", "Deadpool & Wolverine", "movie", "2024-07-24", "A listless Wade Wilson toils away in civilian life until his homeworld faces an existential threat, forcing him to suit up alongside a reluctant Wolverine.", 7.8, ["action", "comedy", "marvel", "blockbuster"]),
+  makeCurated(693134, "tt15239678", "Dune: Part Two", "movie", "2024-02-27", "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.", 8.3, ["scifi", "adventure", "warner", "blockbuster"]),
+  makeCurated(872585, "tt15398776", "Oppenheimer", "movie", "2023-07-19", "The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.", 8.1, ["drama", "history", "blockbuster"]),
+  makeCurated(299534, "tt4154796", "Avengers: Endgame", "movie", "2019-04-24", "Adrift in space with no food or water, Tony Stark and the surviving Avengers assemble one last time to reverse Thanos' actions.", 8.3, ["action", "scifi", "marvel", "blockbuster"]),
+  makeCurated(634649, "tt10872600", "Spider-Man: No Way Home", "movie", "2021-12-15", "Peter Parker's secret identity is revealed, leading him to ask Doctor Strange for help when multiverse cracks open.", 8.0, ["action", "adventure", "marvel", "blockbuster"]),
+  makeCurated(157336, "tt0816692", "Interstellar", "movie", "2014-11-05", "A team of explorers travel through a wormhole in space in an attempt to ensure humanity's survival.", 8.4, ["scifi", "drama", "warner", "blockbuster"]),
+  makeCurated(27205, "tt1375666", "Inception", "movie", "2010-07-15", "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea.", 8.4, ["action", "scifi", "thriller", "warner"]),
+  makeCurated(155, "tt0468569", "The Dark Knight", "movie", "2008-07-16", "Batman raises the stakes in his war on crime as he faces the chaos unleashed by the Joker in Gotham City.", 8.5, ["action", "crime", "dc", "warner"]),
+  makeCurated(414906, "tt1877830", "The Batman", "movie", "2022-03-01", "When a sadistic killer leaves behind cryptic clues in Gotham City, Batman uncovers corruption connecting his own family.", 7.7, ["crime", "mystery", "dc", "warner"]),
+  makeCurated(573435, "tt4919268", "Bad Boys: Ride or Die", "movie", "2024-06-05", "After their late former Captain is framed, Miami detectives Mike Lowrey and Marcus Burnett go on the run to clear his name.", 7.5, ["action", "comedy", "black_movies", "blockbuster"]),
+  makeCurated(284054, "tt1825683", "Black Panther", "movie", "2018-02-13", "T'Challa returns home to the advanced African nation of Wakanda to serve as king while confronting a fierce challenger.", 7.4, ["action", "scifi", "marvel", "black_movies"]),
+  makeCurated(926393, "tt17024450", "The Equalizer 3", "movie", "2023-08-30", "Robert McCall finds himself in Southern Italy where his new friends are under the control of local crime bosses.", 7.4, ["action", "thriller", "black_movies"]),
+  makeCurated(558449, "tt9218128", "Gladiator II", "movie", "2024-11-13", "Years after witnessing the death of Maximus, Lucius enters the Colosseum after his home is conquered by tyrannical emperors.", 7.1, ["action", "adventure", "kingdom", "blockbuster"]),
+  makeCurated(98, "tt0172495", "Gladiator", "movie", "2000-05-01", "A former Roman General sets out to exact vengeance against the corrupt emperor who murdered his family.", 8.2, ["action", "drama", "kingdom", "history"]),
+  makeCurated(120, "tt0120737", "The Lord of the Rings: The Fellowship of the Ring", "movie", "2001-12-18", "A meek Hobbit from the Shire and eight companions set out on a journey to destroy the powerful One Ring.", 8.4, ["adventure", "fantasy", "kingdom", "warner"]),
+  makeCurated(603692, "tt10366206", "John Wick: Chapter 4", "movie", "2023-03-22", "With the price on his head ever increasing, John Wick uncovers a path to defeating The High Table.", 7.8, ["action", "crime", "thriller"]),
+  makeCurated(396535, "tt5700672", "Train to Busan", "movie", "2016-07-20", "As a zombie virus breaks out in South Korea, passengers struggle to survive on the high-speed train from Seoul to Busan.", 8.0, ["horror", "action", "zombie", "kdrama"], { original_language: "ko" }),
+  makeCurated(72190, "tt0816711", "World War Z", "movie", "2013-06-21", "Former UN investigator Gerry Lane traverses the world in a race against time to stop a zombie pandemic.", 7.0, ["action", "horror", "zombie"]),
+  makeCurated(170, "tt0289043", "28 Days Later", "movie", "2002-10-31", "Four weeks after a mysterious, incurable virus spreads across the UK, a handful of survivors attempt to find sanctuary.", 7.3, ["horror", "scifi", "zombie"]),
+  makeCurated(19908, "tt1156398", "Zombieland", "movie", "2009-10-02", "Survivors band together to travel across a zombie-filled America in search of sanctuary and Twinkies.", 7.3, ["comedy", "horror", "zombie"]),
+  makeCurated(6479, "tt0480249", "I Am Legend", "movie", "2007-12-14", "Years after a plague kills most of humanity and transforms the rest into monsters, the sole survivor in New York City struggles to find a cure.", 7.2, ["scifi", "horror", "zombie", "black_movies"]),
+  makeCurated(10625, "tt0377092", "Mean Girls", "movie", "2004-04-30", "Cady Heron joins the A-list girl clique at her new high school until she falls for the ex-boyfriend of alpha Regina George.", 7.2, ["comedy", "highschool"]),
+  makeCurated(8363, "tt0829482", "Superbad", "movie", "2007-08-17", "Two co-dependent high school seniors navigate one chaotic party night before graduation.", 7.2, ["comedy", "highschool"]),
+  makeCurated(4951, "tt0147800", "10 Things I Hate About You", "movie", "1999-03-31", "A high school student pays a rebellious classmate to court his crush's fiercely independent older sister.", 7.6, ["comedy", "romance", "highschool"]),
+  makeCurated(84892, "tt1659337", "The Perks of Being a Wallflower", "movie", "2012-09-20", "An introverted freshman is taken under the wings of two charismatic seniors who welcome him to the real world.", 7.8, ["drama", "romance", "highschool"]),
+  makeCurated(9623, "tt0112697", "Clueless", "movie", "1995-07-19", "Shallow, rich and socially successful Cher is at the top of her Beverly Hills high school's pecking scale.", 7.2, ["comedy", "romance", "highschool"]),
+  makeCurated(512195, "tt7991608", "Red Notice", "movie", "2021-11-04", "An Interpol agent tracks the world's most wanted art thief with the help of a rival con man.", 6.8, ["action", "comedy", "thriller"]),
+  makeCurated(419430, "tt5052448", "Get Out", "movie", "2017-02-24", "A young African-American visits his white girlfriend's parents for the weekend, uncovering a disturbing secret.", 7.6, ["horror", "mystery", "black_movies"]),
+  makeCurated(381284, "tt4846340", "Hidden Figures", "movie", "2016-12-10", "The untold story of brilliant African-American women working at NASA who served as the brains behind John Glenn's orbit launch.", 8.0, ["drama", "history", "black_movies"]),
+  makeCurated(1090874, "tt27700161", "Mea Culpa", "movie", "2024-02-23", "A criminal defense attorney takes on the case of a seductive artist accused of murder in Tyler Perry's thriller.", 6.2, ["thriller", "drama", "black_movies", "erotic"]),
+  makeCurated(464502, "tt6063050", "Acrimony", "movie", "2018-03-30", "A faithful wife tired of standing by her devious husband explodes with rage when she discovers his betrayal.", 6.7, ["thriller", "drama", "black_movies"]),
+  makeCurated(496243, "tt6751668", "Parasite", "movie", "2019-05-30", "Greed and class discrimination threaten the newly formed symbiotic relationship between the wealthy Park family and the destitute Kim clan.", 8.5, ["thriller", "drama", "kdrama"], { original_language: "ko" }),
+  makeCurated(216015, "tt2322441", "Fifty Shades of Grey", "movie", "2015-02-11", "Literature student Anastasia Steele's life changes forever when she meets handsome yet tormented billionaire Christian Grey.", 5.9, ["romance", "drama", "erotic"]),
+  makeCurated(664413, "tt10886166", "365 Days", "movie", "2020-02-07", "Massimo is a member of the Sicilian Mafia family and Laura is a sales director whose paths cross in an intense romance.", 7.0, ["romance", "drama", "erotic"]),
+];
+
+export const CURATED_TV_VAULT: any[] = [
+  makeCurated(66732, "tt4574334", "Stranger Things", "tv", "2016-07-15", "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces, and one strange little girl.", 8.6, ["scifi", "mystery", "horror", "highschool"], { seasons_count: 5 }),
+  makeCurated(1396, "tt0903747", "Breaking Bad", "tv", "2008-01-20", "A high school chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine to secure his family's future.", 8.9, ["crime", "drama", "thriller"], { seasons_count: 5 }),
+  makeCurated(1399, "tt0944947", "Game of Thrones", "tv", "2011-04-17", "Nine noble families fight for control over the lands of Westeros, while an ancient enemy returns after being dormant for millennia.", 8.4, ["fantasy", "drama", "kingdom", "warner"], { seasons_count: 8 }),
+  makeCurated(94997, "tt11198330", "House of the Dragon", "tv", "2022-08-21", "The Targaryen dynasty is at the absolute apex of its power, with more than 15 dragons under their yoke as civil war erupts.", 8.4, ["fantasy", "drama", "kingdom", "warner"], { seasons_count: 3 }),
+  makeCurated(100088, "tt3581920", "The Last of Us", "tv", "2023-01-15", "Twenty years after modern civilization has been destroyed by a fungal pandemic, Joel is hired to smuggle Ellie out of an oppressive quarantine zone.", 8.6, ["drama", "scifi", "zombie", "warner"], { seasons_count: 2 }),
+  makeCurated(1402, "tt1520211", "The Walking Dead", "tv", "2010-10-31", "Sheriff Deputy Rick Grimes wakes up from a coma to learn the world is in ruins and must lead a group of survivors to stay alive.", 8.1, ["drama", "horror", "zombie"], { seasons_count: 11 }),
+  makeCurated(119051, "tt13443470", "Wednesday", "tv", "2022-11-23", "Smart, sarcastic and a little dead inside, Wednesday Addams investigates a murder spree while making new friends at Nevermore Academy.", 8.5, ["comedy", "mystery", "highschool", "fantasy"], { seasons_count: 2 }),
+  makeCurated(76479, "tt1190634", "The Boys", "tv", "2019-07-25", "A group of vigilantes set out to take down corrupt superheroes who abuse their superpowers.", 8.5, ["action", "scifi", "comedy"], { seasons_count: 4 }),
+  makeCurated(85552, "tt8772296", "Euphoria", "tv", "2019-06-16", "A group of high school students navigate love and friendships in a world of drugs, sex, trauma and social media.", 8.3, ["drama", "highschool", "warner", "erotic"], { seasons_count: 2 }),
+  makeCurated(81356, "tt7767422", "Sex Education", "tv", "2019-01-11", "A teenage boy with a sex therapist mother teams up with a high school classmate to set up an underground sex therapy clinic at school.", 8.3, ["comedy", "drama", "highschool"], { seasons_count: 4 }),
+  makeCurated(106379, "tt12637874", "Fallout", "tv", "2024-04-10", "In a future, post-apocalyptic Los Angeles brought about by nuclear decimation, citizens must live in underground bunkers.", 8.3, ["scifi", "action", "adventure"], { seasons_count: 1 }),
+  makeCurated(84958, "tt9140554", "Loki", "tv", "2021-06-09", "After stealing the Tesseract during the events of Avengers: Endgame, an alternate version of Loki is brought to the mysterious Time Variance Authority.", 8.2, ["scifi", "fantasy", "marvel"], { seasons_count: 2 }),
+  makeCurated(110492, "tt13146488", "Peacemaker", "tv", "2022-01-13", "The continuing story of Peacemaker — a compellingly vainglorious man who believes in peace at any cost.", 8.3, ["action", "comedy", "dc", "warner"], { seasons_count: 1 }),
+  makeCurated(194766, "tt15435876", "The Penguin", "tv", "2024-09-19", "Following the events of The Batman, Oz Cobb, a.k.a. the Penguin, makes a play to seize the reins of the crime world in Gotham.", 8.5, ["crime", "drama", "dc", "warner"], { seasons_count: 1 }),
+  makeCurated(100575, "tt11310364", "Tyler Perry's Ruthless", "tv", "2020-03-19", "Ruth Truesdale becomes entangled in the scandalous world of a religious cult while fighting to save her daughter.", 7.7, ["drama", "black_shows", "black_movies"], { seasons_count: 5 }),
+  makeCurated(210805, "tt21853274", "Tyler Perry's Zatima", "tv", "2022-09-21", "Zac and Fatima take a major step to strengthen their bond while past actions and new drama challenge their love.", 7.9, ["drama", "romance", "black_shows", "black_movies"], { seasons_count: 3 }),
+  makeCurated(133174, "tt14357234", "All the Queen's Men", "tv", "2021-09-09", "Marilyn 'Madam' DeVille rules Atlanta's nightclub empire surrounded by loyal allies and dangerous rivals.", 8.4, ["drama", "black_shows", "black_movies"], { seasons_count: 4 }),
+  makeCurated(95004, "tt10620046", "Tyler Perry's The Oval", "tv", "2019-10-23", "A seemingly perfect first family becomes the White House's newest residents, hiding dark corruption behind closed doors.", 8.2, ["drama", "black_shows", "black_movies"], { seasons_count: 6 }),
+  makeCurated(119845, "tt11981644", "Power Book IV: Force", "tv", "2022-02-06", "Tommy Egan leaves New York behind and takes on Chicago to conquer the city's ruthless underworld.", 8.2, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 2 }),
+  makeCurated(54650, "tt3281796", "Power", "tv", "2014-06-07", "James 'Ghost' St. Patrick balances his life as a wealthy nightclub owner and ruthless drug kingpin.", 8.1, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 6 }),
+  makeCurated(97890, "tt10732104", "Power Book II: Ghost", "tv", "2020-09-06", "Tariq St. Patrick navigates college life and the drug trade to protect his family's legacy.", 8.2, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 4 }),
+  makeCurated(101591, "tt12154998", "BMF (Black Mafia Family)", "tv", "2021-09-26", "The story of two brothers who rose from the decaying streets of southwest Detroit in the late 1980s.", 8.0, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 3 }),
+  makeCurated(71694, "tt6439752", "Snowfall", "tv", "2017-07-05", "In 1983 Los Angeles, ambitious young entrepreneur Franklin Saint rises through the early days of the crack cocaine epidemic.", 8.3, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 6 }),
+  makeCurated(94686, "tt10620050", "Tyler Perry's Sistas", "tv", "2019-10-23", "A group of single Black women navigate complicated careers, friendships, and modern romance in Atlanta.", 8.4, ["comedy", "drama", "black_shows", "black_movies"], { seasons_count: 8 }),
+];
+
+export const CURATED_CARTOONS_VAULT: any[] = [
+  makeCurated(1022789, "tt22022452", "Inside Out 2", "movie", "2024-06-14", "Teenager Riley's mind headquarters undergoes a sudden demolition to make room for new Emotions like Anxiety, Envy, and Ennui.", 8.2, ["cartoons", "animations"]),
+  makeCurated(519182, "tt7510222", "Despicable Me 4", "movie", "2024-07-03", "Gru, Lucy, and the girls welcome Gru Jr. while facing a dangerous new nemesis, Maxime Le Mal.", 7.5, ["cartoons", "animations"]),
+  makeCurated(1184918, "tt29623480", "The Wild Robot", "movie", "2024-09-27", "After a shipwreck, an intelligent robot named Roz adapts to an uninhabited island and becomes the adoptive mother of an orphaned gosling.", 8.5, ["cartoons", "animations"]),
+  makeCurated(823219, "tt4772188", "Flow", "movie", "2024-10-30", "A solitary cat teams up with other animals aboard a small boat to survive after a great flood submerges their world.", 8.4, ["cartoons", "animations"]),
+  makeCurated(698687, "tt8864596", "Transformers One", "movie", "2024-09-20", "The untold origin story of Optimus Prime and Megatron before they became sworn enemies on Cybertron.", 8.1, ["cartoons", "animations"]),
+  makeCurated(569094, "tt9362722", "Spider-Man: Across the Spider-Verse", "movie", "2023-05-31", "Miles Morales catapults across the Multiverse, encountering a team of Spider-People charged with protecting its very existence.", 8.4, ["cartoons", "animations", "marvel"]),
+  makeCurated(324857, "tt4633694", "Spider-Man: Into the Spider-Verse", "movie", "2018-12-06", "Teen Miles Morales becomes the Spider-Man of his universe and crosses paths with five counterparts from other dimensions.", 8.4, ["cartoons", "animations", "marvel"]),
+  makeCurated(94605, "tt11126994", "Arcane", "tv", "2021-11-06", "Amid the stark discord of twin cities Piltover and Zaun, two sisters fight on rival sides of a war between magic technologies and clashing convictions.", 8.8, ["cartoons", "animations"], { seasons_count: 2 }),
+  makeCurated(246, "tt0417299", "Avatar: The Last Airbender (Animated)", "tv", "2005-02-21", "In a war-torn world of elemental magic, a young boy reawakens to undertake a dangerous mystic quest to fulfill his destiny as the Avatar.", 8.7, ["cartoons", "animations"], { seasons_count: 3 }),
+  makeCurated(60625, "tt2861424", "Rick and Morty", "tv", "2013-12-02", "Rick is a mentally-unbalanced but scientifically gifted old man who drags his grandson Morty on wild interdimensional adventures.", 8.7, ["cartoons", "animations"], { seasons_count: 7 }),
+  makeCurated(40075, "tt1865718", "Gravity Falls", "tv", "2012-06-15", "Twin siblings Dipper and Mabel Pines spend the summer at their great-uncle's tourist trap in an enigmatic Oregon town.", 8.6, ["cartoons", "animations"], { seasons_count: 2 }),
+  makeCurated(502356, "tt6718170", "The Super Mario Bros. Movie", "movie", "2023-04-05", "Plumbers Mario and Luigi are transported through a mysterious pipe into a magical new world.", 7.7, ["cartoons", "animations"]),
+  makeCurated(315162, "tt3915174", "Puss in Boots: The Last Wish", "movie", "2022-12-07", "Puss in Boots discovers that his passion for adventure has taken its toll: he has burned through eight of his nine lives.", 8.3, ["cartoons", "animations"]),
+  makeCurated(15260, "tt1305826", "Adventure Time", "tv", "2010-04-05", "Finn the human boy and his adoptive brother Jake the magical dog embark on surreal quests through the Land of Ooo.", 8.5, ["cartoons", "animations"], { seasons_count: 10 }),
+  makeCurated(387, "tt0206512", "SpongeBob SquarePants", "tv", "1999-05-01", "Deep down in the Pacific Ocean in the subterranean city of Bikini Bottom lives a square yellow sponge named SpongeBob.", 8.0, ["cartoons", "animations"], { seasons_count: 14 }),
+  makeCurated(808, "tt0126029", "Shrek", "movie", "2001-05-18", "An ogre's peaceful swamp is overrun by fairytale creatures banished by Lord Farquaad.", 7.8, ["cartoons", "animations"]),
+];
+
+export const CURATED_ANIME_VAULT: any[] = [
+  makeCurated(127532, "tt21209876", "Solo Leveling", "tv", "2024-01-07", "In a world where hunters battle deadly monsters inside dimensional gates, notoriously weak hunter Sung Jinwoo gains a secret leveling system.", 8.6, ["anime"], { original_language: "ja", seasons_count: 2 }),
+  makeCurated(95479, "tt12343534", "Jujutsu Kaisen", "tv", "2020-10-03", "Yuji Itadori joins a secret organization of Jujutsu Sorcerers in order to kill a powerful Curse named Ryomen Sukuna.", 8.6, ["anime"], { original_language: "ja", seasons_count: 2 }),
+  makeCurated(85937, "tt9335498", "Demon Slayer: Kimetsu no Yaiba", "tv", "2019-04-06", "It is the Taisho Period in Japan. Tanjiro becomes a demon slayer to avenge his family and cure his sister Nezuko.", 8.7, ["anime"], { original_language: "ja", seasons_count: 4 }),
+  makeCurated(1429, "tt2560140", "Attack on Titan", "tv", "2013-04-07", "Centuries ago, mankind was slaughtered to near extinction by monstrous humanoid creatures called Titans, forcing humans behind massive walls.", 8.7, ["anime"], { original_language: "ja", seasons_count: 4 }),
+  makeCurated(37854, "tt0388629", "One Piece", "tv", "1999-10-20", "Monkey D. Luffy sails with his diverse crew of pirates named the Straw Hat Pirates in search of the legendary One Piece treasure.", 8.7, ["anime"], { original_language: "ja", seasons_count: 21 }),
+  makeCurated(31910, "tt0988824", "Naruto Shippuden", "tv", "2007-02-15", "Naruto Uzumaki returns to the Hidden Leaf Village after intensive training to rescue his friends and protect the shinobi world.", 8.6, ["anime"], { original_language: "ja", seasons_count: 20 }),
+  makeCurated(46260, "tt0409591", "Naruto", "tv", "2002-10-03", "Naruto Uzumaki, a mischievous adolescent ninja, struggles for recognition and dreams of becoming the Hokage.", 8.4, ["anime"], { original_language: "ja", seasons_count: 9 }),
+  makeCurated(13916, "tt0877057", "Death Note", "tv", "2006-10-04", "Light Yagami finds a mysterious notebook that allows him to kill anyone whose name he writes in it.", 8.6, ["anime"], { original_language: "ja", seasons_count: 1 }),
+  makeCurated(114410, "tt13616990", "Chainsaw Man", "tv", "2022-10-12", "Denji merges with his pet chainsaw devil Pochita and joins Public Safety Devil Hunters in Tokyo.", 8.3, ["anime"], { original_language: "ja", seasons_count: 1 }),
+  makeCurated(63926, "tt4508902", "One-Punch Man", "tv", "2015-10-05", "Saitama is a hero who only became a hero for fun and can defeat any opponent with a single punch.", 8.4, ["anime"], { original_language: "ja", seasons_count: 2 }),
+  makeCurated(209867, "tt30217403", "Frieren: Beyond Journey's End", "tv", "2023-09-29", "After a ten-year quest to defeat the Demon King, elven mage Frieren embarks on a new journey to understand humanity.", 8.9, ["anime"], { original_language: "ja", seasons_count: 1 }),
+  makeCurated(240411, "tt30217222", "DAN DA DAN", "tv", "2024-10-04", "Two high schoolers—one obsessed with ghosts, the other with aliens—stumble into wild occult and sci-fi battles.", 8.6, ["anime"], { original_language: "ja", seasons_count: 1 }),
+  makeCurated(207468, "tt21975436", "Kaiju No. 8", "tv", "2024-04-13", "Kafka Hibino gains the ability to transform into a powerful kaiju while dreaming of joining Japan's Defense Force.", 8.4, ["anime"], { original_language: "ja", seasons_count: 1 }),
+  makeCurated(120089, "tt13706018", "SPY x FAMILY", "tv", "2022-04-09", "A master spy must build a fake family to execute a mission, unaware his adoptive daughter is a telepath and his wife is an assassin.", 8.5, ["anime"], { original_language: "ja", seasons_count: 2 }),
+  makeCurated(65930, "tt5626028", "My Hero Academia", "tv", "2016-04-03", "Born without superpowers in a superhuman world, Izuku Midoriya inherits the Quirk of the greatest hero All Might.", 8.4, ["anime"], { original_language: "ja", seasons_count: 7 }),
+  makeCurated(30984, "tt0434665", "Bleach", "tv", "2004-10-05", "High schooler Ichigo Kurosaki gains the powers of a Soul Reaper to defend humans from evil spirits and guide departed souls.", 8.4, ["anime"], { original_language: "ja", seasons_count: 16 }),
+  makeCurated(129, "tt0245429", "Spirited Away", "movie", "2001-07-20", "A young girl wanders into a world ruled by gods, witches, and spirits where humans are changed into beasts.", 8.5, ["anime"], { original_language: "ja" }),
+  makeCurated(372058, "tt5311514", "Your Name.", "movie", "2016-08-26", "High schoolers Mitsuha and Taki are complete strangers living separate lives until they begin mysteriously swapping bodies.", 8.5, ["anime"], { original_language: "ja" }),
+];
+
+export const CURATED_KDRAMA_VAULT: any[] = [
+  makeCurated(93405, "tt10919420", "Squid Game", "tv", "2021-09-17", "Hundreds of cash-strapped players accept a strange invitation to compete in children's games with deadly high stakes.", 8.0, ["kdrama"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 2 } as any),
+  makeCurated(99966, "tt14169960", "All of Us Are Dead", "tv", "2022-01-28", "A high school becomes ground zero for a zombie virus outbreak, forcing trapped students to fight for survival.", 8.3, ["kdrama", "zombie", "highschool"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 1 } as any),
+  makeCurated(215720, "tt27668559", "Queen of Tears", "tv", "2024-03-09", "The queen of department stores and the prince of supermarkets weather a marital crisis until love miraculously begins to bloom again.", 8.4, ["kdrama", "romance"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 1 } as any),
+  makeCurated(94796, "tt10850932", "Crash Landing on You", "tv", "2019-12-14", "A paragliding mishap drops a South Korean heiress into North Korea and into the life of an army officer who decides to help her hide.", 8.7, ["kdrama", "romance"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 1 } as any),
+  makeCurated(117376, "tt13433812", "Vincenzo", "tv", "2021-02-20", "During a visit to his motherland, a Korean-Italian mafia lawyer gives an unrivaled conglomerate a taste of its own medicine.", 8.6, ["kdrama", "thriller"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 1 } as any),
+  makeCurated(154825, "tt14819828", "Business Proposal", "tv", "2022-02-28", "In disguise as her friend, Ha-ri shows up to a blind date to scare him away—only to discover he is her company's CEO.", 8.3, ["kdrama", "romance"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 1 } as any),
+  makeCurated(135157, "tt16970336", "Alchemy of Souls", "tv", "2022-06-18", "A powerful sorceress in a blind woman's body encounters a man from a prestigious family who wants her help to change his destiny.", 8.8, ["kdrama", "wuxia", "kingdom"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 2 } as any),
+  makeCurated(70593, "tt6611916", "Kingdom", "tv", "2019-01-25", "While strange rumors about their ill King grip a kingdom, the crown prince becomes their only hope against a mysterious plague.", 8.4, ["kdrama", "kingdom", "zombie"], { original_language: "ko", drama_origin: "kdrama", origin_label: "🇰🇷 K-Drama", seasons_count: 2 } as any),
+  makeCurated(209867, "tt28076428", "Hidden Love", "tv", "2023-06-20", "Sang Zhi falls in love with Duan Jiaxu, her older brother's gentle college friend, growing from childhood crush to lifelong devotion.", 8.9, ["kdrama", "cdrama", "romance"], { original_language: "zh", drama_origin: "cdrama", origin_label: "🇨🇳 C-Drama", seasons_count: 1 } as any),
+  makeCurated(135400, "tt21141748", "Love Between Fairy and Devil", "tv", "2022-08-07", "A supreme demon lord accidentally links his soul with a young orchid fairy in an unforgettable xianxia fantasy romance.", 9.0, ["kdrama", "cdrama", "wuxia"], { original_language: "zh", drama_origin: "cdrama", origin_label: "🇨🇳 C-Drama", seasons_count: 1 } as any),
+  makeCurated(92685, "tt10554898", "The Untamed", "tv", "2019-06-27", "In a magical world of feuding cultivation clans, two soulmates face dark conspiracies and tragedy.", 9.1, ["kdrama", "cdrama", "wuxia"], { original_language: "zh", drama_origin: "cdrama", origin_label: "🇨🇳 C-Drama", seasons_count: 1 } as any),
+  makeCurated(112454, "tt14820410", "Falling Into Your Smile", "tv", "2021-06-23", "A talented female gamer joins an all-male pro esports squad and sparks fly with the frosty team captain.", 8.7, ["kdrama", "cdrama", "romance"], { original_language: "zh", drama_origin: "cdrama", origin_label: "🇨🇳 C-Drama", seasons_count: 1 } as any),
+];
+
+export const CURATED_REALITY_VAULT: any[] = [
+  makeCurated(194583, "tt26675364", "Physical: 100", "tv", "2023-01-24", "One hundred contestants in top physical shape compete in grueling challenges to claim the honor of the ultimate physique.", 7.9, ["reality"], { seasons_count: 2 }),
+  makeCurated(215315, "tt28104766", "Squid Game: The Challenge", "tv", "2023-11-22", "456 real players enter the competition show in pursuit of a life-changing $4.56 million cash prize.", 7.4, ["reality"], { seasons_count: 1 }),
+  makeCurated(79130, "tt8888540", "Love Island USA", "tv", "2019-07-09", "A group of single contestants live in a luxurious villa looking for romance and a cash prize.", 7.2, ["reality"], { seasons_count: 6 }),
+  makeCurated(99877, "tt12004280", "Too Hot to Handle", "tv", "2020-04-17", "Gorgeous singles mingle on a paradise retreat—with a catch: no kissing or sexual contact if they want to keep the $100,000 prize.", 7.0, ["reality"], { seasons_count: 6 }),
+  makeCurated(87342, "tt9785060", "Selling Sunset", "tv", "2019-03-22", "The elite real estate brokers at The Oppenheim Group sell the luxe life to affluent buyers in Los Angeles.", 7.1, ["reality"], { seasons_count: 8 }),
+  makeCurated(14658, "tt0239195", "Survivor", "tv", "2000-05-31", "Stranded in an isolated location, contestants outwit, outplay, and outlast each other to win one million dollars.", 7.6, ["reality"], { seasons_count: 46 }),
+  makeCurated(206603, "tt21192602", "The Traitors (US)", "tv", "2023-01-12", "Contestants gather at a remote Scottish Highlands castle for a thrilling game of deception, murder, and trust.", 7.9, ["reality"], { seasons_count: 2 }),
+  makeCurated(32656, "tt1618022", "MasterChef", "tv", "2010-07-27", "Amateur home cooks compete through intense culinary challenges in front of world-class chef judges.", 7.5, ["reality"], { seasons_count: 14 }),
+  makeCurated(8514, "tt1353056", "RuPaul's Drag Race", "tv", "2009-02-02", "Charismatic performers compete in fashion, comedy, and lip-sync battles to win the title of America's Next Drag Superstar.", 8.1, ["reality"], { seasons_count: 16 }),
+  makeCurated(1433, "tt1086761", "Keeping Up with the Kardashians", "tv", "2007-10-14", "A peek inside the exploits and private lives of the blended Kardashian-Jenner family.", 6.8, ["reality"], { seasons_count: 20 }),
+];
+
+export const CURATED_SHORTS_VAULT: any[] = [
+  makeCurated(504253, "tt8075496", "Bao", "movie", "2018-06-15", "An aging Chinese mom suffering from empty nest syndrome gets another chance at motherhood when one of her dumplings springs to life.", 7.7, ["short_films", "animations"]),
+  makeCurated(399106, "tt5613056", "Piper", "movie", "2016-06-17", "A hungry sandpiper hatchling ventures out from her nest for the first time to dig for food by the shoreline.", 8.2, ["short_films", "animations"]),
+  makeCurated(578908, "tt9536832", "Kitbull", "movie", "2019-01-18", "An unlikely connection sparks between a fiercely independent stray kitten and a pit bull.", 8.3, ["short_films", "animations"]),
+  makeCurated(628861, "tt9243946", "Hair Love", "movie", "2019-08-14", "A father attempts to do his young daughter's hair for the first time with touching results.", 7.9, ["short_films", "animations"]),
+  makeCurated(765119, "tt11768948", "If Anything Happens I Love You", "movie", "2020-03-04", "Grieving parents journey through an emotional void as they mourn the loss of their child.", 8.1, ["short_films", "animations"]),
+  makeCurated(140420, "tt2388725", "Paperman", "movie", "2012-11-02", "An office worker in 1940s New York uses a fleet of paper airplanes to catch the attention of a woman across the street.", 8.2, ["short_films", "animations"]),
+  makeCurated(768449, "tt13472984", "Two Distant Strangers", "movie", "2020-11-20", "Cartoonist Carter James repeatedly tries to get home to his dog while trapped in a tragic time loop.", 7.1, ["short_films"]),
+  makeCurated(680778, "tt11219496", "The Windshield Wiper", "movie", "2021-07-13", "Inside a cafe, a man poses an ambitious question while posing a cigarette: What is love?", 7.4, ["short_films", "animations"]),
+];
+
+export const CURATED_HIGHSCHOOL_VAULT: any[] = [
+  makeCurated(100010, "tt10062292", "Never Have I Ever", "tv", "2020-04-27", "After a traumatic year, an Indian-American teen just wants to spruce up her social status—but friends, family, and feelings won't make it easy.", 8.0, ["highschool", "comedy", "romance"], { seasons_count: 4 }),
+  makeCurated(117581, "tt10813940", "Ginny & Georgia", "tv", "2021-02-24", "Angsty and awkward fifteen-year-old Ginny Miller often feels more mature than her thirty-year-old mother, Georgia.", 7.9, ["highschool", "drama", "comedy"], { seasons_count: 2 }),
+  makeCurated(466282, "tt3846674", "To All the Boys I've Loved Before", "movie", "2018-08-16", "A teenage girl's secret love letters are exposed and wreak havoc on her high school love life.", 7.6, ["highschool", "romance"]),
+  makeCurated(103824, "tt9839146", "Blood & Water", "tv", "2020-05-20", "After crossing paths at a party, a Cape Town teen sets out to prove whether a private-school swimming star is her abducted sister.", 7.5, ["highschool", "mystery", "drama"], { seasons_count: 4 }),
+  makeCurated(194764, "tt14016500", "The Summer I Turned Pretty", "tv", "2022-06-16", "A love triangle between one girl and two brothers unfolds every summer at Cousins Beach.", 8.1, ["highschool", "romance", "drama"], { seasons_count: 2 }),
+  makeCurated(124834, "tt10638036", "Heartstopper", "tv", "2022-04-22", "Teens Charlie and Nick discover their unlikely friendship might be something more as they navigate school and young love.", 8.6, ["highschool", "romance"], { seasons_count: 3 }),
+  makeCurated(100757, "tt10293938", "Outer Banks", "tv", "2020-04-15", "On an island of haves and have-nots, teen John B enlists his three best friends to hunt for a legendary treasure linked to his father's disappearance.", 8.3, ["highschool", "drama", "mystery"], { seasons_count: 4 }),
+  makeCurated(76669, "tt7134908", "Elite", "tv", "2018-10-05", "When three working-class teens enroll in an exclusive private school in Spain, the clash between them and the wealthy students leads to murder.", 8.0, ["highschool", "mystery", "drama"], { seasons_count: 8 }),
+  makeCurated(69050, "tt5420376", "Riverdale", "tv", "2017-01-26", "While navigating the troubled waters of sex, romance, school and family, teen Archie and his gang become entangled in a dark mystery.", 8.3, ["highschool", "mystery", "drama"], { seasons_count: 7 }),
+  makeCurated(66788, "tt1837492", "13 Reasons Why", "tv", "2017-03-31", "Follows teenager Clay Jensen in his quest to uncover the story behind his classmate and crush, Hannah, and her tragic decision.", 7.7, ["highschool", "drama", "mystery"], { seasons_count: 4 }),
+  ...CURATED_TV_VAULT.filter((i) => i.categoryTags.includes("highschool")),
+  ...CURATED_MOVIES_VAULT.filter((i) => i.categoryTags.includes("highschool")),
+];
+
+// Master index for instant ID lookup (numeric TMDB ID OR tt... IMDb ID)
+const ALL_CURATED_ITEMS: any[] = [
+  ...CURATED_MOVIES_VAULT,
+  ...CURATED_TV_VAULT,
+  ...CURATED_CARTOONS_VAULT,
+  ...CURATED_ANIME_VAULT,
+  ...CURATED_KDRAMA_VAULT,
+  ...CURATED_REALITY_VAULT,
+  ...CURATED_SHORTS_VAULT,
+  ...CURATED_HIGHSCHOOL_VAULT,
+];
+
+const CURATED_BY_ID = new Map<string, any>();
+for (const item of ALL_CURATED_ITEMS) {
+  if (item.id != null) CURATED_BY_ID.set(String(item.id), item);
+  if (item.imdb_id) CURATED_BY_ID.set(String(item.imdb_id), item);
+}
+
+// ============================================================================
+// KEYLESS LIVE PROVIDERS
+// ============================================================================
+
+const TMDB_TO_CINEMETA_GENRE: Record<string, string> = {
+  "28": "Action",
+  "10759": "Action",
+  "12": "Adventure",
+  "16": "Animation",
+  "35": "Comedy",
+  "80": "Crime",
+  "99": "Documentary",
+  "18": "Drama",
+  "10751": "Family",
+  "14": "Fantasy",
+  "36": "History",
+  "27": "Horror",
+  "10402": "Music",
+  "9648": "Mystery",
+  "10749": "Romance",
+  "878": "Sci-Fi",
+  "10765": "Sci-Fi",
+  "53": "Thriller",
+  "10752": "War",
+  "37": "Western",
+};
+
+export async function fetchCinemetaCatalog(
+  type: "movie" | "series",
+  opts: { page?: number; genre?: string; search?: string } = {}
+): Promise<any[]> {
+  const page = Math.max(1, Number(opts.page) || 1);
+  const skip = (page - 1) * 20;
+  const search = (opts.search || "").trim();
+  const mappedGenre = opts.genre ? TMDB_TO_CINEMETA_GENRE[String(opts.genre)] : undefined;
+
+  let path = `/catalog/${type}/top`;
+  if (search) {
+    path += `/search=${encodeURIComponent(search)}`;
+  } else if (mappedGenre) {
+    path += `/genre=${encodeURIComponent(mappedGenre)}`;
+  } else if (skip > 0) {
+    path += `/skip=${skip}`;
+  }
+  const url = `https://v3-cinemeta.strem.io${path}.json`;
+  const cacheKey = `cinemeta:${url}`;
+  const cached = getCached<any[]>(cacheKey);
+  if (cached) return cached;
+
+  const data = await fetchJsonWithTimeout(url, undefined, 5000);
+  const metas = Array.isArray(data?.metas) ? data.metas : [];
+  const mapped = metas
+    .slice(0, 24)
+    .map((m: any) => mapCinemetaItem(m, type === "series" ? "tv" : "movie"));
+
+  if (mapped.length > 0) setCached(cacheKey, mapped);
+  return mapped;
+}
+
+export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie" | "tv"): Promise<any | null> {
+  const cleanId = String(idOrImdb || "").trim();
+  if (!cleanId) return null;
+  const curated = CURATED_BY_ID.get(cleanId);
+  const imdbId = cleanId.startsWith("tt") ? cleanId : curated?.imdb_id;
+  if (!imdbId) return null;
+
+  const cacheKey = `cinemeta_meta:${imdbId}`;
+  const cached = getCached<any>(cacheKey);
+  if (cached) return cached;
+
+  const tryTypes: Array<"movie" | "series"> =
+    preferredType === "tv" || curated?.media_type === "tv"
+      ? ["series", "movie"]
+      : ["movie", "series"];
+
+  for (const cType of tryTypes) {
+    const data = await fetchJsonWithTimeout(`https://v3-cinemeta.strem.io/meta/${cType}/${imdbId}.json`, undefined, 5500);
+    if (data?.meta) {
+      const m = data.meta;
+      const base = mapCinemetaItem(m, cType === "series" ? "tv" : "movie");
+      // Parse seasons & episodes if series
+      const seasonMap = new Map<number, any[]>();
+      if (Array.isArray(m.videos)) {
+        for (const v of m.videos) {
+          const sNum = Number(v.season ?? 1);
+          const eNum = Number(v.episode ?? v.number ?? 1);
+          if (!Number.isFinite(sNum) || sNum < 0) continue;
+          if (!seasonMap.has(sNum)) seasonMap.set(sNum, []);
+          seasonMap.get(sNum)!.push({
+            episode_number: eNum,
+            season_number: sNum,
+            name: v.title || v.name || `Episode ${eNum}`,
+            overview: v.overview || v.description || `Episode ${eNum} of ${base.title}. Stream ready in HD.`,
+            air_date: v.released ? String(v.released).slice(0, 10) : null,
+            still_path: v.thumbnail || base.backdrop_path || null,
+            runtime: 45,
+            vote_average: base.vote_average || 8.0,
+          });
+        }
+      }
+
+      const seasons = Array.from(seasonMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([season_number, eps]) => ({
+          id: `${imdbId}_s${season_number}`,
+          season_number,
+          name: season_number === 0 ? "Specials" : `Season ${season_number}`,
+          episode_count: eps.length,
+          poster_path: base.poster_path,
+          air_date: eps[0]?.air_date || base.first_air_date,
+        }));
+
+      const cast = Array.isArray(m.cast)
+        ? m.cast.slice(0, 12).map((name: string) => ({ name, character: "Cast", profile_path: null }))
+        : [];
+      const crew = Array.isArray(m.director)
+        ? m.director.map((name: string) => ({ name, job: "Director" }))
+        : [];
+
+      const trailerKey =
+        (Array.isArray(m.trailers) && m.trailers[0]?.source) ||
+        (Array.isArray(m.trailerStreams) && m.trailerStreams[0]?.ytId) ||
+        null;
+
+      const detailed = {
+        ...base,
+        id: curated?.id || base.id,
+        imdb_id: imdbId,
+        runtime: parseInt(String(m.runtime || "115"), 10) || 115,
+        status: "Released",
+        tagline: Array.isArray(m.genres) ? m.genres.join(" • ") : "Movie Arena Featured",
+        number_of_seasons: seasons.filter((s) => s.season_number > 0).length || curated?.seasons_count || 1,
+        seasons:
+          seasons.length > 0
+            ? seasons
+            : cType === "series"
+            ? Array.from({ length: curated?.seasons_count || 1 }, (_, idx) => ({
+                id: `${imdbId}_s${idx + 1}`,
+                season_number: idx + 1,
+                name: `Season ${idx + 1}`,
+                episode_count: 10,
+                poster_path: base.poster_path,
+              }))
+            : undefined,
+        _episodesBySeason: Object.fromEntries(
+          Array.from(seasonMap.entries()).map(([s, eps]) => [
+            s,
+            eps.sort((a, b) => a.episode_number - b.episode_number),
+          ])
+        ),
+        credits: { cast, crew },
+        videos: {
+          results: trailerKey
+            ? [{ key: trailerKey, name: "Official Trailer", site: "YouTube", type: "Trailer" }]
+            : [],
+        },
+        similar: { results: CURATED_MOVIES_VAULT.slice(0, 8) },
+        recommendations: { results: [] },
+      };
+
+      setCached(cacheKey, detailed);
+      return detailed;
+    }
+  }
+  return null;
+}
+
+export async function fetchTvMazeCatalog(opts: { page?: number; search?: string } = {}): Promise<any[]> {
+  const page = Math.max(0, (Number(opts.page) || 1) - 1);
+  const search = (opts.search || "").trim();
+  const url = search
+    ? `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(search)}`
+    : `https://api.tvmaze.com/shows?page=${page}`;
+  const cacheKey = `tvmaze:${url}`;
+  const cached = getCached<any[]>(cacheKey);
+  if (cached) return cached;
+
+  const raw = await fetchJsonWithTimeout(url, undefined, 5000);
+  if (!Array.isArray(raw)) return [];
+
+  const shows = (search ? raw.map((r: any) => r.show).filter(Boolean) : raw)
+    .filter((s: any) => s && (s.image?.medium || s.externals?.imdb))
+    .slice(0, 24)
+    .map((s: any) => {
+      const imdbId = s.externals?.imdb || null;
+      return {
+        id: imdbId || `tvmaze_${s.id}`,
+        imdb_id: imdbId,
+        tvmaze_id: s.id,
+        title: s.name,
+        name: s.name,
+        overview: stripHtml(s.summary) || `${s.name} — Watch full episodes on Movie Arena.`,
+        poster_path: s.image?.medium || s.image?.original || (imdbId ? metahubPoster(imdbId) : null),
+        backdrop_path: s.image?.original || (imdbId ? metahubBackdrop(imdbId) : null),
+        first_air_date: s.premiered || "2020-01-01",
+        vote_average: s.rating?.average || 7.5,
+        vote_count: 900,
+        popularity: s.weight || 120,
+        media_type: "tv",
+        genres: Array.isArray(s.genres)
+          ? s.genres.map((g: string, idx: number) => ({ id: idx + 1, name: g }))
+          : [],
+      };
+    });
+
+  if (shows.length > 0) setCached(cacheKey, shows);
+  return shows;
+}
+
+// Lookup map for top anime titles -> verified TMDB IDs (ensures streaming embeds work instantly)
+const ANIME_TITLE_TO_TMDB: Record<string, { id: number; imdb_id?: string }> = {
+  "solo leveling": { id: 127532, imdb_id: "tt21209876" },
+  "jujutsu kaisen": { id: 95479, imdb_id: "tt12343534" },
+  "demon slayer": { id: 85937, imdb_id: "tt9335498" },
+  "kimetsu no yaiba": { id: 85937, imdb_id: "tt9335498" },
+  "attack on titan": { id: 1429, imdb_id: "tt2560140" },
+  "shingeki no kyojin": { id: 1429, imdb_id: "tt2560140" },
+  "one piece": { id: 37854, imdb_id: "tt0388629" },
+  "naruto shippuden": { id: 31910, imdb_id: "tt0988824" },
+  "naruto": { id: 46260, imdb_id: "tt0409591" },
+  "death note": { id: 13916, imdb_id: "tt0877057" },
+  "bleach": { id: 30984, imdb_id: "tt0434665" },
+  "dragon ball z": { id: 12971, imdb_id: "tt0214341" },
+  "dragon ball super": { id: 62715, imdb_id: "tt4644488" },
+  "my hero academia": { id: 65930, imdb_id: "tt5626028" },
+  "chainsaw man": { id: 114410, imdb_id: "tt13616990" },
+  "hunter x hunter": { id: 46298, imdb_id: "tt2098220" },
+  "fullmetal alchemist": { id: 31911, imdb_id: "tt1355642" },
+  "spy x family": { id: 120089, imdb_id: "tt13706018" },
+  "one punch man": { id: 63926, imdb_id: "tt4508902" },
+  "one-punch man": { id: 63926, imdb_id: "tt4508902" },
+  "vinland saga": { id: 88803, imdb_id: "tt10233448" },
+  "tokyo ghoul": { id: 61374, imdb_id: "tt3741634" },
+  "black clover": { id: 73223, imdb_id: "tt7441658" },
+  "frieren": { id: 209867, imdb_id: "tt30217403" },
+  "dan da dan": { id: 240411, imdb_id: "tt30217222" },
+  "dandadan": { id: 240411, imdb_id: "tt30217222" },
+  "kaiju no. 8": { id: 207468, imdb_id: "tt21975436" },
+  "blue lock": { id: 135157, imdb_id: "tt15222080" },
+  "spirited away": { id: 129, imdb_id: "tt0245429" },
+  "your name": { id: 372058, imdb_id: "tt5311514" },
+  "suzume": { id: 916224, imdb_id: "tt16428256" },
+  "akira": { id: 149, imdb_id: "tt0094625" },
+  "dr. stone": { id: 86031, imdb_id: "tt9679542" },
+  "mob psycho 100": { id: 67075, imdb_id: "tt5897304" },
+  "cowboy bebop": { id: 30991, imdb_id: "tt0213338" },
+};
+
+function resolveKnownAnimeIds(title: string, fallbackId: string | number) {
+  const lower = (title || "").toLowerCase();
+  for (const [key, ids] of Object.entries(ANIME_TITLE_TO_TMDB)) {
+    if (lower.includes(key)) return ids;
+  }
+  return { id: fallbackId, imdb_id: undefined };
+}
+
+export async function fetchAniListCatalog(opts: { page?: number; search?: string } = {}): Promise<any[]> {
+  const page = Math.max(1, Number(opts.page) || 1);
+  const search = (opts.search || "").trim();
+  const cacheKey = `anilist:${page}:${search.toLowerCase()}`;
+  const cached = getCached<any[]>(cacheKey);
+  if (cached) return cached;
+
+  const query = search
+    ? `query ($page: Int, $search: String) {
+        Page(page: $page, perPage: 20) {
+          media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
+            id format episodes averageScore seasonYear
+            title { english romaji }
+            description(asHtml: false)
+            coverImage { extraLarge large }
+            bannerImage
+          }
+        }
+      }`
+    : `query ($page: Int) {
+        Page(page: $page, perPage: 20) {
+          media(type: ANIME, sort: TRENDING_DESC) {
+            id format episodes averageScore seasonYear
+            title { english romaji }
+            description(asHtml: false)
+            coverImage { extraLarge large }
+            bannerImage
+          }
+        }
+      }`;
+
+  const resJson = await fetchJsonWithTimeout(
+    "https://graphql.anilist.co",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables: search ? { page, search } : { page } }),
+    },
+    5500
+  );
+
+  const items = resJson?.data?.Page?.media;
+  if (!Array.isArray(items)) return [];
+
+  const mapped = items.map((item: any) => {
+    const title = item.title?.english || item.title?.romaji || "Anime Title";
+    const isMovie = item.format === "MOVIE";
+    const resolved = resolveKnownAnimeIds(title, `anilist_${item.id}`);
+    const date = `${item.seasonYear || 2022}-01-01`;
+    return {
+      id: resolved.id,
+      imdb_id: resolved.imdb_id,
+      title,
+      name: title,
+      media_type: isMovie ? "movie" : "tv",
+      original_language: "ja",
+      overview: stripHtml(item.description) || `${title} — Watch HD sub & dub on Movie Arena.`,
+      poster_path: item.coverImage?.extraLarge || item.coverImage?.large || null,
+      backdrop_path: item.bannerImage || item.coverImage?.extraLarge || null,
+      vote_average: item.averageScore ? Number((item.averageScore / 10).toFixed(1)) : 8.2,
+      vote_count: 1500,
+      popularity: 210,
+      release_date: isMovie ? date : undefined,
+      first_air_date: !isMovie ? date : undefined,
+      seasons_count: isMovie ? undefined : 1,
+    };
+  });
+
+  if (mapped.length > 0) setCached(cacheKey, mapped);
+  return mapped;
+}
+
+// ============================================================================
+// HIGH-LEVEL RESILIENT CATALOG ORCHESTRATORS
+// ============================================================================
+
+function mergeUniqueResults(...lists: any[][]): any[] {
+  const map = new Map<string, any>();
+  for (const list of lists) {
+    for (const item of list || []) {
+      if (!item || item.id == null) continue;
+      const key = `${item.media_type || "media"}_${String(item.id)}`;
+      if (!map.has(key)) {
+        map.set(key, item);
+      } else {
+        // Prefer richer item with poster_path
+        const existing = map.get(key);
+        if (!existing.poster_path && item.poster_path) {
+          map.set(key, { ...existing, ...item });
+        }
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
+function matchCuratedByQuery(pool: any[], query: string): any[] {
+  const q = query.toLowerCase().trim();
+  if (!q) return pool;
+  return pool.filter((item) => {
+    const t = (item.title || item.name || "").toLowerCase();
+    const o = (item.overview || "").toLowerCase();
+    return t.includes(q) || o.includes(q);
+  });
+}
+
+function paginateList(list: any[], page: number, pageSize = 20): any[] {
+  if (list.length <= pageSize) return page === 1 ? list : [];
+  const start = (Math.max(1, page) - 1) * pageSize;
+  return list.slice(start, start + pageSize);
+}
+
+export async function getFallbackMoviesPopular(opts: { page?: number; genre?: string; year?: string; sort?: string }): Promise<any[]> {
+  const page = Math.max(1, Number(opts.page) || 1);
+  const genre = (opts.genre || "").toLowerCase().trim();
+
+  // Thematic filter first
+  let curatedPool = CURATED_MOVIES_VAULT;
+  if (genre) {
+    const genreTagMap: Record<string, string> = {
+      "28": "action", "12": "adventure", "35": "comedy", "80": "crime",
+      "18": "drama", "14": "fantasy", "36": "history", "27": "horror",
+      "9648": "mystery", "10749": "romance", "878": "scifi", "53": "thriller",
+      "16": "animations",
+    };
+    const tag = genreTagMap[genre] || genre;
+    const matched = CURATED_MOVIES_VAULT.filter(
+      (m) =>
+        m.categoryTags?.includes(tag) ||
+        (genre === "black_movies" || genre === "black_cinema" || genre === "black"
+          ? m.categoryTags?.includes("black_movies")
+          : false)
+    );
+    if (matched.length > 0) curatedPool = matched;
+
+    if (genre === "black_movies" || genre === "black_cinema" || genre === "black") {
+      const blackShows = CURATED_TV_VAULT.filter((t) => t.categoryTags?.includes("black_shows"));
+      curatedPool = mergeUniqueResults(blackShows, matched);
+    }
+  }
+
+  let live: any[] = [];
+  if (!["black_movies", "black_cinema", "black", "zombie", "kingdom", "highschool", "erotic"].includes(genre)) {
+    live = await fetchCinemetaCatalog("movie", { page, genre });
+  } else if (page > 1) {
+    live = await fetchCinemetaCatalog("movie", { page });
+  }
+
+  const curatedSlice = paginateList(curatedPool, page, 18);
+  const merged = mergeUniqueResults(curatedSlice, live);
+
+  if (opts.year) {
+    const yFiltered = merged.filter((m) => String(m.release_date || m.first_air_date || "").startsWith(String(opts.year)));
+    if (yFiltered.length > 0) return yFiltered;
+  }
+  if (opts.sort === "latest") {
+    return [...merged].sort((a, b) =>
+      String(b.release_date || b.first_air_date || "").localeCompare(String(a.release_date || a.first_air_date || ""))
+    );
+  }
+  return merged;
+}
+
+export async function getFallbackTvPopular(opts: { page?: number; genre?: string; year?: string; sort?: string }): Promise<any[]> {
+  const page = Math.max(1, Number(opts.page) || 1);
+  const genre = (opts.genre || "").toLowerCase().trim();
+
+  let curatedPool = CURATED_TV_VAULT;
+  if (genre) {
+    const genreTagMap: Record<string, string> = {
+      "10759": "action", "35": "comedy", "80": "crime", "18": "drama",
+      "10765": "scifi", "9648": "mystery", "10764": "reality",
+    };
+    const tag = genreTagMap[genre] || genre;
+    const pool =
+      genre === "highschool" || genre === "teen"
+        ? CURATED_HIGHSCHOOL_VAULT.filter((i) => i.media_type === "tv")
+        : CURATED_TV_VAULT.filter((s) => s.categoryTags?.includes(tag));
+    if (pool.length > 0) curatedPool = pool;
+  }
+
+  const [cinemetaSeries, tvMazeSeries] = await Promise.all([
+    !["black_shows", "black_series", "black", "zombie", "kingdom", "highschool", "erotic"].includes(genre)
+      ? fetchCinemetaCatalog("series", { page, genre })
+      : Promise.resolve([]),
+    page <= 2 && !genre ? fetchTvMazeCatalog({ page }) : Promise.resolve([]),
+  ]);
+
+  const curatedSlice = paginateList(curatedPool, page, 18);
+  const merged = mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries);
+
+  if (opts.year) {
+    const yFiltered = merged.filter((s) => String(s.first_air_date || "").startsWith(String(opts.year)));
+    if (yFiltered.length > 0) return yFiltered;
+  }
+  if (opts.sort === "latest") {
+    return [...merged].sort((a, b) =>
+      String(b.first_air_date || "").localeCompare(String(a.first_air_date || ""))
+    );
+  }
+  return merged;
+}
+
+export async function getFallbackAnimations(page = 1, query = ""): Promise<any[]> {
+  if (query.trim()) {
+    const [cmMovies, cmSeries] = await Promise.all([
+      fetchCinemetaCatalog("movie", { search: query }),
+      fetchCinemetaCatalog("series", { search: query }),
+    ]);
+    return mergeUniqueResults(
+      matchCuratedByQuery(CURATED_CARTOONS_VAULT, query),
+      cmMovies,
+      cmSeries
+    );
+  }
+  const [cmAnimMovies, cmAnimSeries] = await Promise.all([
+    fetchCinemetaCatalog("movie", { page, genre: "16" }),
+    fetchCinemetaCatalog("series", { page, genre: "16" }),
+  ]);
+  return mergeUniqueResults(
+    paginateList(CURATED_CARTOONS_VAULT, page, 16),
+    cmAnimMovies,
+    cmAnimSeries
+  );
+}
+
+export async function getFallbackAnime(page = 1, query = ""): Promise<any[]> {
+  const ani = await fetchAniListCatalog({ page, search: query });
+  const curated = query.trim()
+    ? matchCuratedByQuery(CURATED_ANIME_VAULT, query)
+    : paginateList(CURATED_ANIME_VAULT, page, 18);
+  return mergeUniqueResults(curated, ani);
+}
+
+export async function getFallbackKdrama(page = 1, category = "all", query = ""): Promise<any[]> {
+  const cat = category.toLowerCase();
+  let pool = CURATED_KDRAMA_VAULT;
+  if (cat && cat !== "all") {
+    const filtered = CURATED_KDRAMA_VAULT.filter(
+      (k) => k.drama_origin === cat || k.categoryTags?.includes(cat)
+    );
+    if (filtered.length > 0) pool = filtered;
+  }
+  if (query.trim()) {
+    const [cmS, cmM] = await Promise.all([
+      fetchCinemetaCatalog("series", { search: query }),
+      fetchCinemetaCatalog("movie", { search: query }),
+    ]);
+    return mergeUniqueResults(matchCuratedByQuery(pool, query), cmS, cmM);
+  }
+  return paginateList(pool, page, 18);
+}
+
+export async function getFallbackReality(page = 1, query = ""): Promise<any[]> {
+  if (query.trim()) {
+    const tvm = await fetchTvMazeCatalog({ search: query });
+    return mergeUniqueResults(matchCuratedByQuery(CURATED_REALITY_VAULT, query), tvm);
+  }
+  return paginateList(CURATED_REALITY_VAULT, page, 16);
+}
+
+export async function getFallbackShortFilms(page = 1, query = ""): Promise<any[]> {
+  if (query.trim()) {
+    const cmM = await fetchCinemetaCatalog("movie", { search: query });
+    return mergeUniqueResults(matchCuratedByQuery(CURATED_SHORTS_VAULT, query), cmM);
+  }
+  return paginateList(CURATED_SHORTS_VAULT, page, 16);
+}
+
+export async function getFallbackHighSchool(page = 1, category = "all", query = ""): Promise<any[]> {
+  let pool = CURATED_HIGHSCHOOL_VAULT;
+  if (category && category !== "all") {
+    const filtered = pool.filter((item) => item.categoryTags?.includes(category.toLowerCase()));
+    if (filtered.length > 0) pool = filtered;
+  }
+  if (query.trim()) {
+    const [cmM, cmS] = await Promise.all([
+      fetchCinemetaCatalog("movie", { search: query }),
+      fetchCinemetaCatalog("series", { search: query }),
+    ]);
+    return mergeUniqueResults(matchCuratedByQuery(pool, query), cmM, cmS);
+  }
+  return paginateList(pool, page, 18);
+}
+
+export async function getFallbackSearch(query: string, type: "movie" | "tv" | "multi" = "multi", page = 1): Promise<any[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const curatedHits = matchCuratedByQuery(ALL_CURATED_ITEMS, q).filter((item) =>
+    type === "multi" ? true : item.media_type === type
+  );
+
+  const [cmMovies, cmSeries, tvMaze] = await Promise.all([
+    type === "tv" ? Promise.resolve([]) : fetchCinemetaCatalog("movie", { search: q, page }),
+    type === "movie" ? Promise.resolve([]) : fetchCinemetaCatalog("series", { search: q, page }),
+    type === "movie" ? Promise.resolve([]) : fetchTvMazeCatalog({ search: q }),
+  ]);
+
+  const combined = mergeUniqueResults(curatedHits, cmMovies, cmSeries, tvMaze);
+  const qLower = q.toLowerCase();
+  return combined.sort((a, b) => {
+    const aT = (a.title || a.name || "").toLowerCase();
+    const bT = (b.title || b.name || "").toLowerCase();
+    const score = (t: string) => (t === qLower ? 3 : t.startsWith(qLower) ? 2 : t.includes(qLower) ? 1 : 0);
+    return score(bT) - score(aT);
+  });
+}
+
+export async function getFallbackDetails(id: string, preferredType?: "movie" | "tv"): Promise<any | null> {
+  const cleanId = String(id || "").trim();
+  const curated = CURATED_BY_ID.get(cleanId);
+
+  // Try Cinemeta meta using cleanId (if tt...) or curated.imdb_id
+  const cinemetaMeta = await fetchCinemetaMeta(cleanId, preferredType);
+  if (cinemetaMeta) {
+    if (curated) {
+      return {
+        ...curated,
+        ...cinemetaMeta,
+        id: curated.id,
+        imdb_id: curated.imdb_id || cinemetaMeta.imdb_id,
+      };
+    }
+    return cinemetaMeta;
+  }
+
+  // Try TVMaze show details if numeric/tvmaze_...
+  if (cleanId.startsWith("tvmaze_")) {
+    const tvMazeId = cleanId.replace("tvmaze_", "");
+    const raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/shows/${tvMazeId}?embed=episodes`, undefined, 5000);
+    if (raw) {
+      const eps = Array.isArray(raw._embedded?.episodes) ? raw._embedded.episodes : [];
+      const seasonMap = new Map<number, any[]>();
+      for (const ep of eps) {
+        const s = Number(ep.season || 1);
+        if (!seasonMap.has(s)) seasonMap.set(s, []);
+        seasonMap.get(s)!.push({
+          episode_number: Number(ep.number || 1),
+          season_number: s,
+          name: ep.name || `Episode ${ep.number}`,
+          overview: stripHtml(ep.summary) || `Episode ${ep.number}`,
+          air_date: ep.airdate || null,
+          still_path: ep.image?.medium || raw.image?.original || null,
+          runtime: ep.runtime || 45,
+          vote_average: ep.rating?.average || 7.8,
+        });
+      }
+      const seasons = Array.from(seasonMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([season_number, list]) => ({
+          id: `${cleanId}_s${season_number}`,
+          season_number,
+          name: `Season ${season_number}`,
+          episode_count: list.length,
+          poster_path: raw.image?.medium || null,
+        }));
+      const imdbId = raw.externals?.imdb || null;
+      return {
+        id: imdbId || cleanId,
+        imdb_id: imdbId,
+        title: raw.name,
+        name: raw.name,
+        media_type: "tv",
+        overview: stripHtml(raw.summary),
+        poster_path: raw.image?.medium || (imdbId ? metahubPoster(imdbId) : null),
+        backdrop_path: raw.image?.original || (imdbId ? metahubBackdrop(imdbId) : null),
+        first_air_date: raw.premiered,
+        vote_average: raw.rating?.average || 7.8,
+        number_of_seasons: seasons.length || 1,
+        seasons,
+        _episodesBySeason: Object.fromEntries(seasonMap.entries()),
+        credits: { cast: [], crew: [] },
+        videos: { results: [] },
+        similar: { results: CURATED_TV_VAULT.slice(0, 6) },
+        recommendations: { results: [] },
+      };
+    }
+  }
+
+  if (curated) {
+    const isTv = curated.media_type === "tv";
+    const sCount = isTv ? curated.seasons_count || 1 : 0;
+    return {
+      ...curated,
+      runtime: 120,
+      status: "Released",
+      genres: (curated.categoryTags || []).slice(0, 3).map((g: string, i: number) => ({
+        id: i + 1,
+        name: g.replace(/_/g, " ").toUpperCase(),
+      })),
+      number_of_seasons: isTv ? sCount : undefined,
+      seasons: isTv
+        ? Array.from({ length: sCount }, (_, i) => ({
+            id: `${curated.id}_s${i + 1}`,
+            season_number: i + 1,
+            name: `Season ${i + 1}`,
+            episode_count: 10,
+            poster_path: curated.poster_path,
+          }))
+        : undefined,
+      credits: { cast: [], crew: [] },
+      videos: { results: [] },
+      similar: {
+        results: (isTv ? CURATED_TV_VAULT : CURATED_MOVIES_VAULT)
+          .filter((x) => String(x.id) !== String(curated.id))
+          .slice(0, 6),
+      },
+      recommendations: { results: [] },
+    };
+  }
+
+  return null;
+}
+
+export async function getFallbackSeasonEpisodes(id: string, seasonNumber: number): Promise<any> {
+  const details = await getFallbackDetails(id, "tv");
+  const bySeason = details?._episodesBySeason;
+  if (bySeason && Array.isArray(bySeason[seasonNumber]) && bySeason[seasonNumber].length > 0) {
+    return {
+      id,
+      season_number: seasonNumber,
+      name: seasonNumber === 0 ? "Specials" : `Season ${seasonNumber}`,
+      episodes: bySeason[seasonNumber],
+    };
+  }
+
+  const matchedSeason = details?.seasons?.find((s: any) => Number(s.season_number) === seasonNumber);
+  const count = Math.min(Math.max(Number(matchedSeason?.episode_count) || 8, 1), 24);
+  return {
+    id,
+    season_number: seasonNumber,
+    name: seasonNumber === 0 ? "Specials" : `Season ${seasonNumber}`,
+    episodes: Array.from({ length: count }, (_, idx) => ({
+      episode_number: idx + 1,
+      season_number: seasonNumber,
+      name: `Episode ${idx + 1}`,
+      overview: `Episode ${idx + 1} of ${details?.title || details?.name || "this series"}. Ready for HD streaming on Movie Arena.`,
+      runtime: 45,
+      still_path: details?.backdrop_path || details?.poster_path || null,
+      vote_average: details?.vote_average || 8.0,
+    })),
+  };
+}

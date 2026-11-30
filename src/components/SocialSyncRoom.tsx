@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { resolvePosterUrl } from "../lib/mediaImage";
 import { 
   Users, Tv, Smartphone, Search, Share2, Play, Pause, Send, 
   Volume2, RefreshCw, Copy, Check, ExternalLink, X, Smile, Info, HelpCircle, Film,
@@ -1607,10 +1608,12 @@ export default function SocialSyncRoom({ onPlayMovie, moviesList, initialRoomId 
                         onClick={() => setSelectedMovie(movie)}
                         className={`p-3 flex items-center space-x-3 cursor-pointer transition-all ${selectedMovie?.id === movie.id ? "bg-red-600/10 border-l-2 border-red-600" : "hover:bg-white/5"}`}
                       >
-                        {movie.poster_path ? (
+                        {resolvePosterUrl(movie.poster_path, "w92") ? (
                           <img 
-                            src={`https://image.tmdb.org/t/p/w92${movie.poster_path}`} 
+                            src={resolvePosterUrl(movie.poster_path, "w92")!} 
                             alt={movie.title}
+                            loading="lazy"
+                            decoding="async"
                             className="w-8 h-12 object-cover rounded shadow shrink-0"
                             referrerPolicy="no-referrer"
                           />
@@ -1635,10 +1638,12 @@ export default function SocialSyncRoom({ onPlayMovie, moviesList, initialRoomId 
 
                 {selectedMovie && (
                   <div className="p-3 bg-red-600/10 border border-red-500/20 rounded-xl text-left space-y-2 flex items-start space-x-3 animate-slideUp">
-                    {selectedMovie.poster_path && (
+                    {resolvePosterUrl(selectedMovie.poster_path, "w154") && (
                       <img 
-                        src={`https://image.tmdb.org/t/p/w154${selectedMovie.poster_path}`} 
+                        src={resolvePosterUrl(selectedMovie.poster_path, "w154")!} 
                         alt="Selected" 
+                        loading="lazy"
+                        decoding="async"
                         className="w-10 h-14 object-cover rounded shadow-lg shrink-0" 
                         referrerPolicy="no-referrer"
                       />
@@ -2662,10 +2667,12 @@ export default function SocialSyncRoom({ onPlayMovie, moviesList, initialRoomId 
                       onClick={() => handleCastMovieToTv(movie)}
                       className="p-3 flex items-center space-x-3 cursor-pointer hover:bg-white/5 transition-all"
                     >
-                      {movie.poster_path ? (
+                      {resolvePosterUrl(movie.poster_path, "w92") ? (
                         <img 
-                          src={`https://image.tmdb.org/t/p/w92${movie.poster_path}`} 
+                          src={resolvePosterUrl(movie.poster_path, "w92")!} 
                           alt={movie.title}
+                          loading="lazy"
+                          decoding="async"
                           className="w-7 h-10 object-cover rounded shadow shrink-0"
                           referrerPolicy="no-referrer"
                         />

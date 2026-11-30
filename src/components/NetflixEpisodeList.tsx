@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { resolvePosterUrl } from "../lib/mediaImage";
 import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles, RefreshCw } from "lucide-react";
 import { WatchHistoryItem } from "../types";
 
@@ -407,13 +408,11 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
             const isCompleted = progressPercent > 90;
 
             const tmdbImgWidth = isDataSaver ? "w185" : "w300";
-            const stillImage = ep.still_path
-              ? `https://image.tmdb.org/t/p/${tmdbImgWidth}${ep.still_path}`
-              : tvShow?.backdrop_path
-              ? `https://image.tmdb.org/t/p/${tmdbImgWidth}${tvShow.backdrop_path}`
-              : tvShow?.poster_path
-              ? `https://image.tmdb.org/t/p/${isDataSaver ? "w185" : "w342"}${tvShow.poster_path}`
-              : "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=400";
+            const stillImage =
+              resolvePosterUrl(ep.still_path, tmdbImgWidth) ||
+              resolvePosterUrl(tvShow?.backdrop_path, tmdbImgWidth) ||
+              resolvePosterUrl(tvShow?.poster_path, isDataSaver ? "w185" : "w342") ||
+              "/movie_arena_192.png";
 
             const isExpanded = expandedOverviews[epNum] || false;
             const overviewText =

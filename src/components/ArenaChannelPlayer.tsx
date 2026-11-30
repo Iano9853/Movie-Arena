@@ -310,6 +310,11 @@ export default function ArenaChannelPlayer({
     ]
   );
 
+  const episodeElapsedRef = React.useRef(episodeElapsedSeconds);
+  useEffect(() => {
+    episodeElapsedRef.current = episodeElapsedSeconds;
+  }, [episodeElapsedSeconds]);
+
   // Sync back to real-time broadcast slot
   const handleSyncWithClock = () => {
     const fresh = getLivePlaylistItem(activeChannel);
@@ -319,6 +324,7 @@ export default function ArenaChannelPlayer({
     setSelectedEpisode(fresh.activeItem.episodeNumber || 1);
     setEpisodeRemainingSeconds(fresh.activeItem.durationSeconds || 1380);
     setEpisodeElapsedSeconds(0);
+    episodeElapsedRef.current = 0;
     setHlsError(null);
     setReloadNonce((n) => n + 1);
   };
@@ -327,7 +333,11 @@ export default function ArenaChannelPlayer({
   useEffect(() => {
     if (broadcastMode !== "schedule") return;
     const interval = setInterval(() => {
-      setEpisodeElapsedSeconds((prev) => prev + 1);
+      setEpisodeElapsedSeconds((prev) => {
+        const next = prev + 1;
+        episodeElapsedRef.current = next;
+        return next;
+      });
       setEpisodeRemainingSeconds((prev) => {
         if (prev <= 1) {
           if (autoAdvanceEnabled) {
@@ -354,7 +364,7 @@ export default function ArenaChannelPlayer({
           } catch {
             // URL-encoded postMessage (Dailymotion)
             if (data.includes("event=video_end") || data.includes("event=ended")) {
-              if (episodeElapsedSeconds >= 60) advancePlayback();
+              if (episodeElapsedRef.current >= 60) advancePlayback();
               return;
             }
           }
@@ -375,7 +385,7 @@ export default function ArenaChannelPlayer({
           data.type === "video-ended" ||
           data.status === "ended";
 
-        if ((isYouTubeEnded || isEmbedEnded) && episodeElapsedSeconds >= 45) {
+        if ((isYouTubeEnded || isEmbedEnded) && episodeElapsedRef.current >= 45) {
           advancePlayback();
         }
       } catch {}
@@ -383,7 +393,7 @@ export default function ArenaChannelPlayer({
 
     window.addEventListener("message", handlePlayerMessage);
     return () => window.removeEventListener("message", handlePlayerMessage);
-  }, [broadcastMode, autoAdvanceEnabled, episodeElapsedSeconds, advancePlayback]);
+  }, [broadcastMode, autoAdvanceEnabled, advancePlayback]);
 
   // Attach Hls.js for 24/7 Live HLS broadcast (works on BOTH Arena TV and Arena Kids!)
   const isLiveHlsMode = broadcastMode === "live_hls";

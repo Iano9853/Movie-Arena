@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import Hls from "hls.js";
 import { 
   Play, 
@@ -77,25 +77,11 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHistoryItem, LiveMatch } from "./types";
-import LanguageHeaderToggle from "./components/LanguageHeaderToggle";
-import AppSettingsModal from "./components/AppSettingsModal";
 import { getTranslation } from "./translations";
-import FirebaseHub from "./components/FirebaseHub";
-import UserAccountModal from "./components/UserAccountModal";
-import SocialSyncRoom from "./components/SocialSyncRoom";
-import AdShieldCinemaHUD from "./components/AdShieldCinemaHUD";
-import ReviewsHub from "./components/ReviewsHub";
-import ArenaChannelPlayer from "./components/ArenaChannelPlayer";
 import NotificationToastOverlay, { playNotificationChime } from "./components/NotificationToastOverlay";
-import EmbedAppModal from "./components/EmbedAppModal";
-import AppStartupLoader from "./components/AppStartupLoader";
-import KidsTvShowCatalog from "./components/KidsTvShowCatalog";
-import Section3DSearchBar from "./components/Section3DSearchBar";
 import Modern3DDropdown, { DropdownOption } from "./components/Modern3DDropdown";
 import AuthGate from "./components/AuthGate";
 import DynamicIslandMusicPlayer from "./components/DynamicIslandMusicPlayer";
-import PlayStoreComplianceModal from "./components/PlayStoreComplianceModal";
-import ArenaIntroAnimation from "./components/ArenaIntroAnimation";
 import { NICKELODEON_SHOWS } from "./data/nickelodeonShowsData";
 import { DISNEY_JUNIOR_SHOWS } from "./data/disneyJuniorShowsData";
 import { db, auth } from "./lib/firebase";
@@ -105,13 +91,36 @@ import { logFirestoreError, OperationType } from "./lib/firebaseErrors";
 import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "./lib/streamingServers";
 import { ARENA_SHOWS } from "./data/arenaTvData";
 import { NetflixEpisodeList } from "./components/NetflixEpisodeList";
-import SuperAiVoiceModal from "./components/SuperAiVoiceModal";
-import FootballCenter, { INITIAL_SPORTS_MATCHES } from "./components/FootballCenter";
-import WildlifeDocumentariesHub from "./components/WildlifeDocumentariesHub";
+import { INITIAL_SPORTS_MATCHES } from "./components/FootballCenter";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
-import AppAcquisitionModal from "./components/AppAcquisitionModal";
-import { BirthdayTributeModal } from "./components/BirthdayTributeModal";
+import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, resolveGoogleRedirectResult, isIosDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, sanitizeExternalUrl } from "./lib/safeWeb";
+import {
+  saveOfflineMediaBlob,
+  getOfflineMediaBlob,
+  listOfflineMediaSummaries,
+  deleteOfflineMediaBlob,
+  clearOfflineMediaBlobs,
+  formatByteSize
+} from "./lib/offlineMediaDb";
+
+const AppSettingsModal = lazy(() => import("./components/AppSettingsModal"));
+const UserAccountModal = lazy(() => import("./components/UserAccountModal"));
+const SocialSyncRoom = lazy(() => import("./components/SocialSyncRoom"));
+const AdShieldCinemaHUD = lazy(() => import("./components/AdShieldCinemaHUD"));
+const ReviewsHub = lazy(() => import("./components/ReviewsHub"));
+const ArenaChannelPlayer = lazy(() => import("./components/ArenaChannelPlayer"));
+const EmbedAppModal = lazy(() => import("./components/EmbedAppModal"));
+const AppStartupLoader = lazy(() => import("./components/AppStartupLoader"));
+const KidsTvShowCatalog = lazy(() => import("./components/KidsTvShowCatalog"));
+const Section3DSearchBar = lazy(() => import("./components/Section3DSearchBar"));
+const PlayStoreComplianceModal = lazy(() => import("./components/PlayStoreComplianceModal"));
+const ArenaIntroAnimation = lazy(() => import("./components/ArenaIntroAnimation"));
+const SuperAiVoiceModal = lazy(() => import("./components/SuperAiVoiceModal"));
+const FootballCenter = lazy(() => import("./components/FootballCenter"));
+const WildlifeDocumentariesHub = lazy(() => import("./components/WildlifeDocumentariesHub"));
+const AppAcquisitionModal = lazy(() => import("./components/AppAcquisitionModal"));
+const BirthdayTributeModal = lazy(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
 const creatorPortrait = "/creator_portrait_1779886205227.png";
 
 // Module-level static state variables to ensure identity persistence across hot unmounts and hot-reloads
@@ -417,56 +426,34 @@ export default function App() {
   const [isPlayStoreComplianceModalOpen, setIsPlayStoreComplianceModalOpen] = useState(false);
   const [playStoreComplianceTab, setPlayStoreComplianceTab] = useState<"checklist" | "privacy" | "terms" | "dmca" | "deletion" | "rating">("checklist");
 
+  const trafficSpikeRef = useRef(0);
   useEffect(() => {
-    // 1. Organic Fluctuation interval: updates live counter based on current hour & timezone
+    trafficSpikeRef.current = trafficSpike;
+  }, [trafficSpike]);
+
+  useEffect(() => {
     const liveInterval = setInterval(() => {
       const currentHour = new Date().getHours();
-      
-      // Calculate target base for current hour
       let targetBase = 150;
-      if (currentHour >= 20 && currentHour <= 23) {
-        targetBase = 265; // Night movie peaks
-      } else if (currentHour >= 18 && currentHour < 20) {
-        targetBase = 215; // After work surge
-      } else if (currentHour >= 12 && currentHour < 15) {
-        targetBase = 175; // Lunch rush
-      } else if (currentHour >= 15 && currentHour < 18) {
-        targetBase = 145; // Afternoon lull
-      } else if (currentHour >= 7 && currentHour < 12) {
-        targetBase = 110; // Morning buildup
-      } else if (currentHour >= 0 && currentHour < 3) {
-        targetBase = 85;  // Midnight winddown
-      } else {
-        targetBase = 42;  // Late night trough
-      }
-
-      // Live Spike logic (2.5% chance to experience an active share/rush event and double traffic or add up to +80 users)
-      if (Math.random() < 0.025 && trafficSpike === 0) {
-        const spikeAmount = 35 + Math.floor(Math.random() * 50);
-        setTrafficSpike(spikeAmount);
-        console.log(`[Organic Traffic Simulator] Surge Event activated! +${spikeAmount} live readers.`);
-        // Naturally decay after 2 minutes
-        setTimeout(() => setTrafficSpike(0), 120000);
-      }
+      if (currentHour >= 20 && currentHour <= 23) targetBase = 265;
+      else if (currentHour >= 18 && currentHour < 20) targetBase = 215;
+      else if (currentHour >= 12 && currentHour < 15) targetBase = 175;
+      else if (currentHour >= 15 && currentHour < 18) targetBase = 145;
+      else if (currentHour >= 7 && currentHour < 12) targetBase = 110;
+      else if (currentHour >= 0 && currentHour < 3) targetBase = 85;
+      else targetBase = 42;
 
       setLiveTraffic(prev => {
-        // Step closer to current hour's target baseline with randomized delta +/- 4
-        const difference = (targetBase + trafficSpike) - prev;
+        const difference = (targetBase + trafficSpikeRef.current) - prev;
         const step = difference > 0 ? 1 : -1;
         const randomDelta = Math.random() > 0.4 ? step * Math.floor(Math.random() * 3) : 0;
-        const nextValue = prev + randomDelta + (Math.random() > 0.85 ? (Math.random() > 0.5 ? 2 : -2) : 0);
-        
-        // Guarantee valid safe boundaries
+        const nextValue = prev + randomDelta;
         return Math.max(28, Math.min(420, nextValue));
       });
-    }, 4500);
+    }, 30000);
 
-    // 2. Slow and extremely rare total counter check to see if we get a new sign-up while looking
-    // Gaining 2 to 4 a day means roughly a user every 6 to 12 hours. 
-    // We check every 60 seconds with a very small probability (~0.25% chance of triggering).
     const organicTotalInterval = setInterval(() => {
-      // Extremely slight chance of acquiring a new user while live-watching 
-      if (Math.random() < 0.0025) { 
+      if (Math.random() < 0.0025) {
         setTotalTraffic(prev => {
           const next = prev + 1;
           safeSetStorage("arena_total_traffic", next.toString());
@@ -479,7 +466,7 @@ export default function App() {
       clearInterval(liveInterval);
       clearInterval(organicTotalInterval);
     };
-  }, [liveTraffic, trafficSpike]);
+  }, []);
 
   // State for loaded premium VIP channels
   const [premiumVipChannels, setPremiumVipChannels] = useState<any[]>([]);
@@ -588,8 +575,10 @@ export default function App() {
     return "movies";
   });
 
-  // Initial App Startup Welcome State
-  const [isAppInitialLoading, setIsAppInitialLoading] = useState<boolean>(true);
+  // Initial App Startup Welcome State (disabled on load for instant First Contentful Paint)
+  const [isAppInitialLoading, setIsAppInitialLoading] = useState<boolean>(false);
+  const [isExploreDrawerOpen, setIsExploreDrawerOpen] = useState<boolean>(false);
+  const [showMobileSearch, setShowMobileSearch] = useState<boolean>(false);
   const [isSectionLoading, setIsSectionLoading] = useState<boolean>(false);
   const [loadingProgress, setLoadingProgress] = useState<number>(0);
   const [loadingCountdown, setLoadingCountdown] = useState<number>(5);
@@ -1399,6 +1388,10 @@ export default function App() {
       { outer: "rgba(249,115,22,0.45)", inner: "rgba(249,115,22,0.7)", shadow: "rgba(249,115,22,0.6)", border: "rgba(249,115,22,0.65)" }    // Sunset Glow (Western/Warm Scene)
     ];
     
+    if (!isAmbientGlowActive || !playerType) {
+      return;
+    }
+
     const titleSeed = (activePlayerTitle || "Cinema").charCodeAt(0) % palette.length;
     setDynamicAura(palette[titleSeed]);
     
@@ -1412,7 +1405,7 @@ export default function App() {
     return () => {
       clearInterval(colorInterval);
     };
-  }, [ambientGlowColor, activePlayerTitle]);
+  }, [ambientGlowColor, activePlayerTitle, isAmbientGlowActive, playerType]);
 
   // Automated AI Cinematic Director & Scene Scanner - dynamically matches background modes
   useEffect(() => {
@@ -1465,70 +1458,60 @@ export default function App() {
         const time = Date.now() / 1200;
         const breath = 0.85 + Math.sin(time * Math.PI) * 0.25;
         setFlickerMultiplier(breath);
-      }, 50);
+      }, 220);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "music") {
       const interval = setInterval(() => {
         const time = Date.now() / 1000;
-        const bpmFrequency = 2 * Math.PI * 2.05; // ~123 BPM simulation
-        
+        const bpmFrequency = 2 * Math.PI * 2.05;
         const baseBeat = Math.sin(time * bpmFrequency);
         const subBass = Math.pow(Math.max(0, Math.sin(time * bpmFrequency * 0.5)), 6) * 0.9;
         const vocalHarmonics = Math.cos(time * 16.5) * 0.22;
         const rapidTrebleSpikes = Math.random() > 0.72 ? (0.20 + Math.random() * 0.40) : 0;
-
         const dynamicPulse = 0.55 + (baseBeat * 0.28) + subBass + vocalHarmonics + rapidTrebleSpikes;
         setFlickerMultiplier(Math.max(0.25, Math.min(2.4, dynamicPulse)));
-      }, 35); // faster tick rate for fluid response
+      }, 180);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "bass") {
       const interval = setInterval(() => {
         const time = Date.now() / 1000;
-        const bpmFrequency = 2 * Math.PI * 2.15; // ~129 BPM upbeat thumping kick
-        
+        const bpmFrequency = 2 * Math.PI * 2.15;
         const bassKick = Math.pow(Math.max(0, Math.sin(time * bpmFrequency)), 14) * 2.1;
         const steadyHum = 0.30 + Math.sin(time * 4.5) * 0.15;
-        
         const dynamicPulse = steadyHum + bassKick;
         setFlickerMultiplier(Math.max(0.15, Math.min(2.7, dynamicPulse)));
-      }, 30); // ultra low latency tick rate
+      }, 180);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "theater") {
       const interval = setInterval(() => {
         const time = Date.now() / 1000;
-        
         if (cinematicScene === "dialogue") {
-          // Soft ambient warm breathing (simulating faces talking with quiet studio reverb)
           const microFlicker = Math.sin(time * 2.5) * 0.05;
           const breath = 0.42 + Math.sin(time * 0.7) * 0.08 + microFlicker;
           setFlickerMultiplier(breath);
         } else if (cinematicScene === "suspense") {
-          // Low-key slow rhythmic heartbeat wash (60 BPM) to build dramatic room tension
           const heartbeatTime = (Date.now() / 1000) * (60 / 60) * 2 * Math.PI;
           const thrum = Math.pow(Math.max(0, Math.sin(heartbeatTime)), 10) * 0.35;
           const breath = 0.18 + thrum + Math.sin(time * 0.2) * 0.04;
           setFlickerMultiplier(breath);
         } else if (cinematicScene === "action") {
-          // Extremely energetic high-visibility explosions, flashes, and sub-bass thumps
-          const actionFreq = time * 2 * Math.PI * 2.35; // pacing high actions
+          const actionFreq = time * 2 * Math.PI * 2.35;
           const primaryPulse = Math.sin(actionFreq);
           const flashFlare = Math.random() > 0.75 ? (0.40 + Math.random() * 0.95) : 0;
           const rumble = Math.sin(time * 30.0) * 0.15;
-          
           const dynamicPulse = 0.80 + (primaryPulse * 0.35) + rumble + flashFlare;
           setFlickerMultiplier(Math.max(0.20, Math.min(2.6, dynamicPulse)));
         } else if (cinematicScene === "landscape") {
-          // Gentle smooth, sweeping wide aurora flow
           const wave = 0.90 + Math.sin(time * 0.4) * 0.22;
           setFlickerMultiplier(wave);
         }
-      }, 30); // high responsive rate
+      }, 200);
       return () => clearInterval(interval);
     }
   }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene]);
@@ -2015,15 +1998,16 @@ export default function App() {
 
   const SIMULATED_TABS = ["movies", "anime", "cartoons", "tv", "music", "channels"];
 
-  // Initialize and tick the simulated visitor sessions
+  // Initialize and tick the simulated visitor sessions only for admin inside creator tab
   useEffect(() => {
-    const count = Math.floor(Math.random() * 6) + 7; // 7 to 12 active simulated users
+    if (!isVerifiedAdminEmail || activeTab !== "creator") return;
+
+    const count = Math.floor(Math.random() * 6) + 7;
     const initial: any[] = [];
     for (let i = 0; i < count; i++) {
       const profile = SIMULATED_VISITOR_PROFILES[i % SIMULATED_VISITOR_PROFILES.length];
       const randomTab = SIMULATED_TABS[Math.floor(Math.random() * SIMULATED_TABS.length)];
       const randomMedia = SIMULATED_MEDIA_POOL[Math.floor(Math.random() * SIMULATED_MEDIA_POOL.length)];
-      
       initial.push({
         visitorId: `sim_visitor_${Math.random().toString(36).substring(2, 11)}`,
         lastActiveAt: new Date(Date.now() - Math.floor(Math.random() * 45000)).toISOString(),
@@ -2037,39 +2021,23 @@ export default function App() {
     setSimulatedSessions(initial);
 
     const interval = setInterval(() => {
-      setSimulatedSessions(prev => {
-        return prev.map(session => {
-          const roll = Math.random();
-          if (roll < 0.15) {
-            const randomMedia = SIMULATED_MEDIA_POOL[Math.floor(Math.random() * SIMULATED_MEDIA_POOL.length)];
-            return {
-              ...session,
-              activeMedia: randomMedia,
-              lastActiveAt: new Date().toISOString(),
-              timestamp: Date.now()
-            };
-          } else if (roll < 0.25) {
-            const randomTab = SIMULATED_TABS[Math.floor(Math.random() * SIMULATED_TABS.length)];
-            return {
-              ...session,
-              activeTab: randomTab,
-              lastActiveAt: new Date().toISOString(),
-              timestamp: Date.now()
-            };
-          } else if (roll < 0.6) {
-            return {
-              ...session,
-              lastActiveAt: new Date().toISOString(),
-              timestamp: Date.now()
-            };
-          }
-          return session;
-        });
-      });
-    }, 8000);
+      setSimulatedSessions(prev => prev.map(session => {
+        const roll = Math.random();
+        if (roll < 0.15) {
+          const randomMedia = SIMULATED_MEDIA_POOL[Math.floor(Math.random() * SIMULATED_MEDIA_POOL.length)];
+          return { ...session, activeMedia: randomMedia, lastActiveAt: new Date().toISOString(), timestamp: Date.now() };
+        } else if (roll < 0.25) {
+          const randomTab = SIMULATED_TABS[Math.floor(Math.random() * SIMULATED_TABS.length)];
+          return { ...session, activeTab: randomTab, lastActiveAt: new Date().toISOString(), timestamp: Date.now() };
+        } else if (roll < 0.6) {
+          return { ...session, lastActiveAt: new Date().toISOString(), timestamp: Date.now() };
+        }
+        return session;
+      }));
+    }, 10000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [isVerifiedAdminEmail, activeTab]);
 
   // Reactively merge real firestore sessions with high-fidelity simulated ones
   useEffect(() => {
@@ -2252,6 +2220,50 @@ export default function App() {
   const [downloadActiveTab, setDownloadActiveTab] = useState<"all" | "torrent" | "direct" | "portal">("all");
   const [copiedLinkIndex, setCopiedLinkIndex] = useState<number | null>(null);
   const [showAdvancedDownloadOptions, setShowAdvancedDownloadOptions] = useState<boolean>(false);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+  const [offlineVaultIds, setOfflineVaultIds] = useState<Set<string>>(new Set());
+  const [offlinePlayerItem, setOfflinePlayerItem] = useState<{
+    id: string;
+    title: string;
+    src: string;
+    isAudio?: boolean;
+    isObjectUrl?: boolean;
+    isCachedLocally?: boolean;
+    poster_path?: string;
+    mimeType?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listOfflineMediaSummaries().then((records) => {
+      if (!active) return;
+      setOfflineVaultIds(new Set(records.map((r) => r.id)));
+      if (records.length > 0) {
+        setOfflineSavedMedia((prev) => {
+          const existingIds = new Set(prev.map((p) => String(p.id)));
+          const missing = records
+            .filter((r) => !existingIds.has(r.id))
+            .map((r) => ({
+              id: r.id,
+              title: r.title,
+              media_type: ((r.media_type as any) || "movie"),
+              poster_path: r.poster_path || "",
+              downloadDate: new Date(r.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+              fileSize: formatByteSize(r.sizeBytes),
+              quality: r.quality || "Cached Offline MP4",
+              imdb_id: r.imdb_id
+            }));
+          if (missing.length === 0) return prev;
+          const merged = [...missing, ...prev];
+          try {
+            localStorage.setItem("arena_offline_media", JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   // YouTube Live Full Movie Search results
   const [youtubeMovies, setYoutubeMovies] = useState<any[]>([]);
@@ -2653,67 +2665,92 @@ export default function App() {
     return () => unsubscribe();
   }, [isVerifiedAdminEmail, selectedVisitorHistoryUser?.visitorId]);
 
-  // Synchronise existing local watch streams to cloud telemetry on authenticated user updates
+  const lastSyncedHistoryRef = useRef<string>("");
+
+  // Synchronise only the active top item + debounced root array to cloud telemetry
   useEffect(() => {
     if (!db || watchHistory.length === 0) return;
 
-    // 1. Telemetry sync strictly under authenticated user's visitor UID
-    if (effectiveVisitorId) {
-      watchHistory.forEach((item) => {
+    const latest = watchHistory[0];
+    if (!latest) return;
+
+    const latestKey = latest.id || `${latest.type}_${latest.mediaId}${latest.type === "tv" ? `_s${latest.season}_e${latest.episode}` : ""}`;
+    const progressBucket = Math.floor((latest.progress || 0) / 15);
+    const syncSig = `${latestKey}_${progressBucket}`;
+    if (lastSyncedHistoryRef.current === syncSig) return;
+    lastSyncedHistoryRef.current = syncSig;
+
+    const timer = setTimeout(() => {
+      if (effectiveVisitorId) {
         try {
-          const keyId = item.id || `${item.type}_${item.mediaId}${item.type === "tv" ? `_s${item.season}_e${item.episode}` : ""}`;
-          const itemRef = doc(db, "visitors", effectiveVisitorId, "history", keyId);
-          setDoc(itemRef, {
-            id: keyId,
-            mediaId: item.mediaId,
-            title: item.title,
-            type: item.type,
-            posterPath: item.posterPath || null,
-            season: item.season || null,
-            episode: item.episode || null,
-            progress: item.progress || 0,
-            updatedAt: item.updatedAt || new Date().toISOString()
+          setDoc(doc(db, "visitors", effectiveVisitorId, "history", latestKey), {
+            id: latestKey,
+            mediaId: latest.mediaId,
+            title: latest.title,
+            type: latest.type,
+            posterPath: latest.posterPath || null,
+            season: latest.season || null,
+            episode: latest.episode || null,
+            progress: latest.progress || 0,
+            updatedAt: latest.updatedAt || new Date().toISOString()
           }, { merge: true }).catch(() => {});
         } catch (_) {}
-      });
-    }
+      }
 
-    // 2. Cross-device persistence sync for authenticated user
-    if (firebaseUser?.uid) {
-      const userUid = firebaseUser.uid;
-      const cleanHistory = watchHistory.slice(0, 30).map((item) => ({
-        id: item.id || `${item.type}_${item.mediaId}${item.type === "tv" ? `_s${item.season}_e${item.episode}` : ""}`,
-        mediaId: item.mediaId,
-        title: item.title,
-        type: item.type,
-        posterPath: item.posterPath || null,
-        season: item.season || null,
-        episode: item.episode || null,
-        progress: item.progress || 0,
-        updatedAt: item.updatedAt || new Date().toISOString(),
-        mediaDetails: item.mediaDetails ? {
-          id: item.mediaDetails.id,
-          title: item.mediaDetails.title || item.mediaDetails.name || item.title,
-          name: item.mediaDetails.name || item.mediaDetails.title || item.title,
-          poster_path: item.mediaDetails.poster_path || item.posterPath || null,
-          backdrop_path: item.mediaDetails.backdrop_path || null,
-          vote_average: item.mediaDetails.vote_average || null,
-          release_date: item.mediaDetails.release_date || null,
-          first_air_date: item.mediaDetails.first_air_date || null
-        } : null
-      }));
+      if (firebaseUser?.uid) {
+        const userUid = firebaseUser.uid;
+        const cleanLatest = {
+          id: latestKey,
+          mediaId: latest.mediaId,
+          title: latest.title,
+          type: latest.type,
+          posterPath: latest.posterPath || null,
+          season: latest.season || null,
+          episode: latest.episode || null,
+          progress: latest.progress || 0,
+          updatedAt: latest.updatedAt || new Date().toISOString(),
+          mediaDetails: latest.mediaDetails ? {
+            id: latest.mediaDetails.id,
+            title: latest.mediaDetails.title || latest.mediaDetails.name || latest.title,
+            name: latest.mediaDetails.name || latest.mediaDetails.title || latest.title,
+            poster_path: latest.mediaDetails.poster_path || latest.posterPath || null,
+            backdrop_path: latest.mediaDetails.backdrop_path || null,
+            vote_average: latest.mediaDetails.vote_average || null,
+            release_date: latest.mediaDetails.release_date || null,
+            first_air_date: latest.mediaDetails.first_air_date || null
+          } : null
+        };
 
-      // Update root user document with full watch history array
-      setDoc(doc(db, "users", userUid), { watchHistory: cleanHistory }, { merge: true }).catch(() => {});
-
-      // Also persist individual subcollection docs for rich querying
-      cleanHistory.forEach((item) => {
         try {
-          const subRef = doc(db, "users", userUid, "history", item.id);
-          setDoc(subRef, item, { merge: true }).catch(() => {});
+          setDoc(doc(db, "users", userUid, "history", latestKey), cleanLatest, { merge: true }).catch(() => {});
         } catch (_) {}
-      });
-    }
+
+        const cleanHistory = watchHistory.slice(0, 30).map((item) => ({
+          id: item.id || `${item.type}_${item.mediaId}${item.type === "tv" ? `_s${item.season}_e${item.episode}` : ""}`,
+          mediaId: item.mediaId,
+          title: item.title,
+          type: item.type,
+          posterPath: item.posterPath || null,
+          season: item.season || null,
+          episode: item.episode || null,
+          progress: item.progress || 0,
+          updatedAt: item.updatedAt || new Date().toISOString(),
+          mediaDetails: item.mediaDetails ? {
+            id: item.mediaDetails.id,
+            title: item.mediaDetails.title || item.mediaDetails.name || item.title,
+            name: item.mediaDetails.name || item.mediaDetails.title || item.title,
+            poster_path: item.mediaDetails.poster_path || item.posterPath || null,
+            backdrop_path: item.mediaDetails.backdrop_path || null,
+            vote_average: item.mediaDetails.vote_average || null,
+            release_date: item.mediaDetails.release_date || null,
+            first_air_date: item.mediaDetails.first_air_date || null
+          } : null
+        }));
+        setDoc(doc(db, "users", userUid), { watchHistory: cleanHistory }, { merge: true }).catch(() => {});
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
   }, [watchHistory, effectiveVisitorId, firebaseUser?.uid]);
 
   // Clean, scalable routine to register or touch media playback inside history list
@@ -3465,15 +3502,8 @@ export default function App() {
     }
   ]);
 
-  // Live ticking current second for PWA launch countdown timers
+  // Live ticking current second only when Coming Soon countdown or TV Schedule is open
   const [liveCurrentTime, setLiveCurrentTime] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLiveCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const [pendingAlerts, setPendingAlerts] = useState<number[]>(() => {
     try {
@@ -3519,6 +3549,15 @@ export default function App() {
   const [activeTeaserTrailerKey, setActiveTeaserTrailerKey] = useState<string | null>(null);
   const [activeTeaserTitle, setActiveTeaserTitle] = useState("");
   const [activeEpisodesScheduleItem, setActiveEpisodesScheduleItem] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "coming_soon" && !activeEpisodesScheduleItem) return;
+    setLiveCurrentTime(new Date());
+    const timer = setInterval(() => {
+      setLiveCurrentTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [activeTab, activeEpisodesScheduleItem]);
   const [liveEpisodes, setLiveEpisodes] = useState<any[]>([]);
   const [liveEpisodesLoading, setLiveEpisodesLoading] = useState(false);
   const [liveEpisodesError, setLiveEpisodesError] = useState<string | null>(null);
@@ -4430,19 +4469,80 @@ export default function App() {
     }
   };
 
-  // Verify direct stream/file endpoint before triggering browser download (no fake progress on 404s)
+  const handleCloseOfflinePlayer = () => {
+    setOfflinePlayerItem((prev) => {
+      if (prev?.isObjectUrl && prev.src) {
+        try { URL.revokeObjectURL(prev.src); } catch {}
+      }
+      return null;
+    });
+  };
+
+  const handlePlayOfflineRecord = async (item: {
+    id: string;
+    title: string;
+    media_type?: string;
+    poster_path?: string;
+    streamUrl?: string;
+    imdb_id?: string;
+  }) => {
+    const cached = await getOfflineMediaBlob(String(item.id));
+    if (cached && cached.blob) {
+      const objUrl = URL.createObjectURL(cached.blob);
+      setOfflinePlayerItem({
+        id: String(item.id),
+        title: item.title,
+        src: objUrl,
+        isAudio: cached.mimeType?.startsWith("audio/") || item.media_type === "music",
+        isObjectUrl: true,
+        isCachedLocally: true,
+        poster_path: item.poster_path,
+        mimeType: cached.mimeType
+      });
+      return;
+    }
+
+    const fallbackStream = item.streamUrl || `/api/video/file-stream?title=${encodeURIComponent(item.title)}&imdb_id=${encodeURIComponent(item.imdb_id || "")}`;
+    setOfflinePlayerItem({
+      id: String(item.id),
+      title: item.title,
+      src: fallbackStream,
+      isAudio: item.media_type === "music",
+      isObjectUrl: false,
+      isCachedLocally: false,
+      poster_path: item.poster_path
+    });
+  };
+
+  const handleCancelActiveDownload = () => {
+    if (downloadAbortRef.current) {
+      try { downloadAbortRef.current.abort(); } catch {}
+      downloadAbortRef.current = null;
+    }
+    setIsDownloadingState('idle');
+    showToast("Download cancelled.", "info");
+  };
+
+  // Supports both direct device file download ("device") and real IndexedDB in-app offline storage ("in_app")
   const handleDirectInAppDownload = async (
     url: string,
     filename: string,
     ext = "mp4",
-    mediaMeta?: { poster_path?: string; media_type?: string; id?: string; imdb_id?: string; quality?: string }
+    mediaMeta?: { poster_path?: string; media_type?: string; id?: string; imdb_id?: string; quality?: string },
+    saveMode: "device" | "in_app" = "device"
   ) => {
     const cleanName = filename.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "media_file";
+    if (downloadAbortRef.current) {
+      try { downloadAbortRef.current.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+
     setDownloadItemTitle(cleanName);
     setIsDownloadingState('downloading-file');
-    setMusicDownloadPercent(20);
-    setDownloadTimeRemainingStr("Verifying file...");
-    setDownloadSpeedMBps("Checking");
+    setMusicDownloadPercent(saveMode === "in_app" ? 2 : 20);
+    setDownloadTimeRemainingStr(saveMode === "in_app" ? "Connecting to stream..." : "Verifying file...");
+    setDownloadSpeedMBps(saveMode === "in_app" ? "In-App Vault" : "Checking");
     setDownloadDownloadedSize("Connecting...");
 
     try {
@@ -4458,7 +4558,8 @@ export default function App() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${idToken}`
           },
-          body: JSON.stringify({ url, filename: cleanName, ext })
+          body: JSON.stringify({ url, filename: cleanName, ext }),
+          signal: controller.signal
         });
         if (!signRes.ok) {
           throw new Error("Could not authorize download link.");
@@ -4467,11 +4568,126 @@ export default function App() {
         targetUrl = signData.signedUrl;
       }
 
-      // Pre-flight check on internal media streams so 404/502 JSON responses fail cleanly instead of faking success
+      const vaultId = String(mediaMeta?.id || mediaMeta?.imdb_id || `saved-${cleanName.toLowerCase().replace(/\s+/g, "-")}`);
+
+      if (saveMode === "in_app") {
+        // Real streaming chunk download into IndexedDB Offline Vault for zero-internet playback
+        const streamRes = await fetch(targetUrl, { signal: controller.signal });
+        const ct = String(streamRes.headers.get("content-type") || "").toLowerCase();
+        if (!streamRes.ok || ct.includes("application/json") || ct.includes("text/html")) {
+          let serverMsg = "Direct media stream is unavailable for offline caching on this title.";
+          if (ct.includes("application/json")) {
+            try {
+              const errJson = await streamRes.json();
+              if (errJson?.error) serverMsg = errJson.error;
+            } catch {}
+          }
+          throw new Error(serverMsg);
+        }
+
+        const totalBytes = Number(streamRes.headers.get("content-length") || 0);
+        const reader = streamRes.body?.getReader();
+        const chunks: BlobPart[] = [];
+        let receivedBytes = 0;
+        const startTs = performance.now();
+
+        if (reader) {
+          let lastUiTick = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              receivedBytes += value.byteLength;
+              const now = performance.now();
+              if (now - lastUiTick > 180) {
+                lastUiTick = now;
+                const elapsedSec = Math.max(0.25, (now - startTs) / 1000);
+                const mbPerSec = receivedBytes / (1024 * 1024) / elapsedSec;
+                setDownloadSpeedMBps(`${mbPerSec.toFixed(1)} MB/s`);
+                if (totalBytes > 0) {
+                  const pct = Math.min(97, Math.max(5, Math.round((receivedBytes / totalBytes) * 100)));
+                  const remainingSec = Math.max(1, Math.round((totalBytes - receivedBytes) / Math.max(1024, receivedBytes / elapsedSec)));
+                  setMusicDownloadPercent(pct);
+                  setDownloadDownloadedSize(`${formatByteSize(receivedBytes)} / ${formatByteSize(totalBytes)}`);
+                  setDownloadTimeRemainingStr(`${remainingSec}s remaining`);
+                } else {
+                  setMusicDownloadPercent((prev) => Math.min(92, prev + 3));
+                  setDownloadDownloadedSize(`${formatByteSize(receivedBytes)} saved`);
+                  setDownloadTimeRemainingStr("Buffering MP4 into app vault...");
+                }
+              }
+            }
+          }
+        } else {
+          const buf = await streamRes.arrayBuffer();
+          chunks.push(buf);
+          receivedBytes = buf.byteLength;
+        }
+
+        const mimeType = ct && !ct.includes("octet-stream")
+          ? ct.split(";")[0]
+          : (ext === "mp3" || ext === "m4a" ? "audio/mp4" : "video/mp4");
+        const finalBlob = new Blob(chunks, { type: mimeType });
+        if (finalBlob.size < 4096) {
+          throw new Error("Downloaded stream was incomplete. Try Device Save or another mirror.");
+        }
+
+        setMusicDownloadPercent(98);
+        setDownloadTimeRemainingStr("Writing to In-App Vault...");
+        await saveOfflineMediaBlob({
+          id: vaultId,
+          title: filename,
+          mimeType,
+          sizeBytes: finalBlob.size,
+          quality: mediaMeta?.quality || (mimeType.startsWith("audio/") ? "Offline Audio" : "Offline MP4"),
+          media_type: mediaMeta?.media_type || (ext === "mp3" || ext === "m4a" ? "music" : "movie"),
+          poster_path: mediaMeta?.poster_path || "",
+          imdb_id: mediaMeta?.imdb_id,
+          savedAt: Date.now(),
+          blob: finalBlob
+        });
+
+        setOfflineVaultIds((prev) => new Set(prev).add(vaultId));
+        const offlineItem = {
+          id: vaultId,
+          title: filename,
+          media_type: (mediaMeta?.media_type as any) || (ext === "mp3" || ext === "m4a" ? "music" : "movie"),
+          poster_path: mediaMeta?.poster_path || "",
+          downloadDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          fileSize: formatByteSize(finalBlob.size),
+          quality: mediaMeta?.quality || "Offline Cached MP4",
+          streamUrl: targetUrl,
+          imdb_id: mediaMeta?.imdb_id
+        };
+        setOfflineSavedMedia(prev => {
+          const filtered = prev.filter(p => String(p.id) !== vaultId && p.title !== filename);
+          const updated = [offlineItem, ...filtered];
+          try {
+            localStorage.setItem("arena_offline_media", JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
+
+        setMusicDownloadPercent(100);
+        setDownloadDownloadedSize(formatByteSize(finalBlob.size));
+        setDownloadTimeRemainingStr("Ready Offline (0 Data Needed)");
+        showToast(`Saved "${cleanName}" inside app for offline playback!`, "success");
+        setTimeout(() => {
+          setIsDownloadingState('idle');
+          setActiveDownloadSong(null);
+          setActiveDownloadMedia(null);
+        }, 1200);
+        return;
+      }
+
+      // Browser Device Save mode: quick pre-flight check before triggering native download
       let resolvedMimeSize = ext === "torrent" ? ".torrent file" : "Stream Ready";
       if (targetUrl.startsWith("/api/video/file-stream") || targetUrl.startsWith("/api/music/stream") || targetUrl.startsWith("/api/media/proxy")) {
         const probeController = new AbortController();
         const probeTimeout = setTimeout(() => probeController.abort(), 12000);
+        const onParentAbort = () => probeController.abort();
+        controller.signal.addEventListener("abort", onParentAbort, { once: true });
         try {
           const probeRes = await fetch(targetUrl, {
             headers: { Range: "bytes=0-1023" },
@@ -4480,7 +4696,7 @@ export default function App() {
           clearTimeout(probeTimeout);
           const ct = String(probeRes.headers.get("content-type") || "").toLowerCase();
           if (!probeRes.ok || ct.includes("application/json") || ct.includes("text/html")) {
-            let serverMsg = "Direct file is unavailable for this title. Use .torrent / Magnet with 1DM or uTorrent.";
+            let serverMsg = "Direct file is unavailable for this title. Try Webtor in-browser or .torrent / Magnet.";
             if (ct.includes("application/json")) {
               try {
                 const errJson = await probeRes.json();
@@ -4493,25 +4709,23 @@ export default function App() {
           const totalMatch = cr.match(/\/(\d+)$/);
           const totalBytes = totalMatch ? Number(totalMatch[1]) : Number(probeRes.headers.get("content-length") || 0);
           if (totalBytes > 0) {
-            resolvedMimeSize = totalBytes >= 1024 * 1024 * 1024
-              ? `${(totalBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-              : `${Math.max(0.1, totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+            resolvedMimeSize = formatByteSize(totalBytes);
           }
         } finally {
+          controller.signal.removeEventListener("abort", onParentAbort);
           try { probeController.abort(); } catch {}
         }
       }
 
       setMusicDownloadPercent(75);
-      setDownloadTimeRemainingStr("Starting save...");
+      setDownloadTimeRemainingStr("Starting file transfer...");
       setDownloadSpeedMBps("Browser Save");
       setDownloadDownloadedSize(resolvedMimeSize);
 
-      // Only persist direct playable media (not .torrent files) into the library
       if (ext !== "torrent" && (targetUrl.startsWith("/api/video/file-stream") || targetUrl.startsWith("/api/music/stream"))) {
         try {
           const offlineItem = {
-            id: mediaMeta?.id || mediaMeta?.imdb_id || `saved-${Date.now()}`,
+            id: vaultId,
             title: filename,
             media_type: (mediaMeta?.media_type as any) || (ext === "mp3" || ext === "m4a" ? "music" : "movie"),
             poster_path: mediaMeta?.poster_path || "",
@@ -4522,7 +4736,7 @@ export default function App() {
             imdb_id: mediaMeta?.imdb_id
           };
           setOfflineSavedMedia(prev => {
-            const filtered = prev.filter(p => p.title !== filename);
+            const filtered = prev.filter(p => String(p.id) !== vaultId && p.title !== filename);
             const updated = [offlineItem, ...filtered];
             try {
               localStorage.setItem("arena_offline_media", JSON.stringify(updated));
@@ -4533,7 +4747,6 @@ export default function App() {
       }
 
       if (isIosDevice()) {
-        // iOS Safari & iOS WebViews ignore `<a download>` on media files; navigating directly triggers Safari's "Download / View" prompt cleanly
         window.location.assign(targetUrl);
       } else {
         const a = document.createElement('a');
@@ -4557,11 +4770,19 @@ export default function App() {
         setIsDownloadingState('idle');
         setActiveDownloadSong(null);
         setActiveDownloadMedia(null);
-      }, 1800);
+      }, 1500);
     } catch (err: any) {
+      if (err?.name === "AbortError") {
+        setIsDownloadingState('idle');
+        return;
+      }
       console.warn("Direct browser download failed:", err?.message || err);
       showToast(err?.message || "Direct download unavailable for this file.", "error");
       setIsDownloadingState('idle');
+    } finally {
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+      }
     }
   };
 
@@ -5962,7 +6183,7 @@ export default function App() {
   };
 
   // Get single TV Show season details
-  const fetchTvShowDetails = async (id: number, forcedSeason?: number, forcedEpisode?: number) => {
+  const fetchTvShowDetails = async (id: number | string, forcedSeason?: number, forcedEpisode?: number) => {
     try {
       setMovieTrailerKey(null);
       const res = await fetch(`/api/tv/details/${id}`);
@@ -6028,7 +6249,7 @@ export default function App() {
   };
 
   // Fetch details and search trailers from TMDB Proxy
-  const fetchMovieDetails = async (id: number) => {
+  const fetchMovieDetails = async (id: number | string) => {
     setIsMovieDetailsLoading(true);
     setMovieTrailerKey(null);
     try {
@@ -8193,21 +8414,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </div>
       )}
 
-      {/* Top Banner Warning for demo state */}
-      {(!isTMDBConfigured || !isYouTubeConfigured) && (
-        <div id="api-warning-bar" className="w-full bg-gradient-to-r from-amber-600 to-amber-900 px-4 py-2 flex items-center justify-between text-xs font-semibold tracking-wide border-b border-amber-500/30 z-50">
-          <div className="flex items-center space-x-2">
-            <ShieldAlert className="w-4 h-4 text-white" />
-            <span>Smart Fallbacks Simulated Mode Active: Set your custom TMDB_API_KEY and YOUTUBE_API_KEY secrets in Settings to run life-like databases.</span>
-          </div>
-          <button 
-            className="px-2 py-0.5 bg-white/20 hover:bg-white/30 rounded text-[10px] uppercase font-bold"
-            onClick={() => { setIsTMDBConfigured(true); setIsYouTubeConfigured(true); }}
-          >
-            Acknowledge
-          </button>
-        </div>
-      )}
+      {/* Keyless Cinema Fallback is always live even without TMDB_API_KEY */}
 
       {/* 🚀 IN-APP SYSTEM UPDATE NOTIFICATION BANNER */}
       {isAppUpdateAvailable && !updateToastDismissed && (
@@ -8281,10 +8488,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       )}
 
       {/* 🎂 Alphonsa Nthenya 3D Interactive Birthday Celebration Modal */}
-      <BirthdayTributeModal
-        isOpen={isBirthdayModalOpen}
-        onClose={() => setIsBirthdayModalOpen(false)}
-      />
+      {isBirthdayModalOpen && (
+        <Suspense fallback={null}>
+          <BirthdayTributeModal
+            isOpen={isBirthdayModalOpen}
+            onClose={() => setIsBirthdayModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {!firebaseUser && !isAuthChecking ? (
         <AuthGate 
@@ -8908,10 +9119,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   {/* 🎬 Movie Arena Netflix-Style Intro Animation */}
                   <AnimatePresence>
                     {showArenaIntro && (
-                      <ArenaIntroAnimation
-                        title={activePlayerTitle}
-                        onComplete={() => setShowArenaIntro(false)}
-                      />
+                      <Suspense fallback={null}>
+                        <ArenaIntroAnimation
+                          title={activePlayerTitle}
+                          onComplete={() => setShowArenaIntro(false)}
+                        />
+                      </Suspense>
                     )}
                   </AnimatePresence>
 
@@ -9120,7 +9333,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* Premium Under-Player Remote HUD Console */}
             <div className="mt-3.5">
-              <AdShieldCinemaHUD 
+              <Suspense fallback={null}>
+                <AdShieldCinemaHUD 
                 title={activePlayerTitle || "Cinema Playback Feed"}
                 onBrightnessChange={(level) => setPlayerBrightness(level)}
                 onAdShieldToggle={(active) => setIsAdShieldLocked(active)}
@@ -9145,6 +9359,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 aiDirectorLog={aiDirectorLog}
                 onReplayIntro={() => setShowArenaIntro(true)}
               />
+              </Suspense>
             </div>
 
             {/* Popcorn AI Real-Time Audio & Subtitle Live Translator Console */}
@@ -9802,676 +10017,350 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </div>
       )}
 
-      {/* 🍿 APP STARTUP WELCOME & TYPING ANIMATION OVERLAY */}
+      {/* 🍿 APP STARTUP WELCOME & TYPING ANIMATION OVERLAY (Only when manually triggered) */}
       {isAppInitialLoading && (
-        <AppStartupLoader 
-          onComplete={() => setIsAppInitialLoading(false)} 
-          onOpenFootball={() => switchTabWithAnimation("football_center")}
-          onOpenWildlife={() => switchTabWithAnimation("wildlife")}
-        />
+        <Suspense fallback={null}>
+          <AppStartupLoader 
+            onComplete={() => setIsAppInitialLoading(false)} 
+            onOpenFootball={() => switchTabWithAnimation("football_center")}
+            onOpenWildlife={() => switchTabWithAnimation("wildlife")}
+          />
+        </Suspense>
       )}
 
-      {/* Dynamic Header Section */}
-      <header id="main-navigation-header" className="bg-neutral-950/90 sticky top-0 z-40 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3.5 backdrop-blur-md border-b border-white/5 w-full">
-        <div className="max-w-7xl mx-auto flex flex-col gap-2.5 sm:gap-4">
-          
-          {/* Mobile-First Sticky Back/Exit Bar */}
-          {activeTab !== "movies" && (
-            <div className="w-full flex items-center justify-between gap-2 bg-neutral-900/90 border border-white/10 p-2 rounded-2xl shadow-lg">
+      {/* Clean Single-Row Mobile-First Top Navigation Header */}
+      <header id="main-navigation-header" className="bg-[#090b12]/96 sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-white/10 w-full">
+        <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Left: Context Back Pill + Brand Mark */}
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            {activeTab !== "movies" && (
               <button
-                onClick={() => switchTabWithAnimation("movies")}
-                className="w-full sm:w-auto bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-black text-xs font-black px-4 py-2 rounded-xl flex items-center justify-center space-x-2 cursor-pointer shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                type="button"
+                onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}
+                className="min-h-[40px] min-w-[40px] px-2.5 bg-white/5 hover:bg-amber-500 hover:text-black border border-white/10 rounded-xl text-zinc-200 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition-colors shrink-0"
+                title={t("header_back_to_movies", "Back to Movies")}
+                aria-label="Back to Movies"
               >
-                <ArrowLeft className="w-4 h-4 text-black stroke-[3]" />
-                <span className="uppercase tracking-wider">{t("header_back_to_movies", "Back to Full Movies")}</span>
+                <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                <span className="hidden lg:inline whitespace-nowrap">Movies</span>
               </button>
-            </div>
-          )}
+            )}
 
-          {/* Floating Side Back Button for Embedded Mode */}
-          {isEmbeddedMode && (
             <button
-              onClick={() => {
-                setIsEmbeddedMode(false);
-                window.history.pushState({}, "", window.location.pathname);
-              }}
-              className="fixed top-24 left-4 z-50 bg-[#0d0e15]/90 hover:bg-[#181a26] text-rose-400 hover:text-rose-300 font-black text-xs px-3.5 py-2.5 rounded-full border border-rose-500/40 shadow-2xl flex items-center gap-2 backdrop-blur-md cursor-pointer transition-all hover:scale-105 active:scale-95"
-              title={t("header_exit_embed", "Exit Embedded View")}
+              type="button"
+              onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}
+              className="flex items-center gap-2.5 cursor-pointer shrink-0 whitespace-nowrap text-left"
             >
-              <ArrowLeft className="w-4 h-4 text-rose-400 stroke-[3]" />
-              <span className="hidden sm:inline uppercase font-mono tracking-wider text-[11px]">{t("header_exit_embed", "Exit Embedded View")}</span>
+              <div className="w-9 h-9 overflow-hidden rounded-xl flex items-center justify-center border border-amber-500/40 bg-black shrink-0">
+                <img src="/movie_arena_logo.png" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+              </div>
+              <span className="text-sm sm:text-base font-display font-black tracking-tight text-white whitespace-nowrap">
+                MOVIE <span className="text-amber-400">ARENA</span>
+              </span>
             </button>
-          )}
 
-          {/* Main Header Row: Logo, Search, and Quick Panel */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-            {/* Logo Brand */}
-            <div className="flex items-center space-x-3 cursor-pointer shrink-0" onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}>
-              <div className="w-10 h-10 overflow-hidden rounded-xl flex items-center justify-center shadow-lg border border-amber-500/40 hover:scale-105 transition-all bg-black/80">
-                <img src="/movie_arena_logo.png" alt="Movie Arena Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
-              </div>
-              <div>
-                <h1 className="text-base sm:text-lg font-display font-black tracking-tight text-white flex items-center leading-none">
-                  MOVIE<span className="text-amber-400 ml-1 font-extrabold">ARENA</span>
-                </h1>
-                <div className="flex flex-wrap items-center gap-1.5 mt-1 leading-none">
-                  <p className="text-[9px] uppercase font-mono tracking-wider text-amber-400 font-extrabold">{t("header_tagline", "The Arena for Movies & Sports")}</p>
-                  <div className="inline-flex items-center space-x-1.5 bg-black/40 border border-white/10 px-2 py-0.5 rounded text-[8px] font-mono leading-none">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    <span className="text-zinc-300">{liveTraffic} {t("header_live_users", "Live Users")}</span>
-                  </div>
-                  <button
-                    onClick={() => setIsAppInitialLoading(true)}
-                    className="inline-flex items-center space-x-1 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 px-2 py-0.5 rounded text-[8px] font-mono font-bold leading-none cursor-pointer transition-colors"
-                    title="Experience Cinema Premiere & Hologram"
-                  >
-                    <Sparkles className="w-2.5 h-2.5 text-amber-300" />
-                    <span>Premiere VIP</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Actions Panel: Search, Actions, Profile */}
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-between md:justify-end">
-              
-              {/* Back to Full Movies Button (Always Top Right when in other sections) */}
-              {activeTab !== "movies" && (
-                <button
-                  onClick={() => switchTabWithAnimation("movies")}
-                  className="bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold px-3 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer shadow transition-all active:scale-95 shrink-0"
-                  title={t("header_back_to_movies", "Return to Main Full Movies Page")}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-black stroke-[2.5]" />
-                  <span>{t("header_back_to_movies", "Back to Full Movies")}</span>
-                </button>
-              )}
-
-              {/* Exit Embedded Mode Button (Top Right when embedded) */}
-              {isEmbeddedMode && (
-                <button
-                  onClick={() => {
-                    setIsEmbeddedMode(false);
-                    window.history.pushState({}, "", window.location.pathname);
-                  }}
-                  className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold px-3 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-all active:scale-95 shrink-0"
-                  title={t("header_exit_embed", "Exit Embed View Back to Full App")}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-zinc-300 stroke-[2.5]" />
-                  <span>{t("header_exit_embed", "Exit Embedded View")}</span>
-                </button>
-              )}
-
-              {/* Responsive Search Bar */}
-              <form 
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleInstantSearch(searchQuery);
+            {isEmbeddedMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEmbeddedMode(false);
+                  window.history.pushState({}, "", window.location.pathname);
                 }}
-                className="relative flex-grow max-w-full md:w-64 flex items-center"
+                className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <div className="relative w-full flex items-center">
-                  <input 
-                    type="text"
-                    placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, series, sports...")}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleInstantSearch(searchQuery);
-                      }
-                    }}
-                    className="bg-[#0e111a] border border-white/10 rounded-xl px-3.5 py-1.5 pl-8 pr-14 text-xs w-full focus:outline-none focus:border-amber-500/50 text-white transition-all placeholder-zinc-500 font-medium"
-                  />
-                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
-                  
-                  <div className="absolute right-1.5 flex items-center space-x-1">
-                    {searchQuery && (
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery("");
-                          setDebouncedSearchQuery("");
-                        }} 
-                        className="p-1 hover:bg-white/10 rounded text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                        title="Clear"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                    <motion.button 
-                      type="submit"
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                        searchQuery.trim()
-                          ? "bg-amber-500 text-black font-black"
-                          : "bg-white/5 text-zinc-500 border border-white/5"
-                      }`}
-                      title="Search (Enter)"
-                    >
-                      ↵
-                    </motion.button>
-                  </div>
-                </div>
-              </form>
+                <ArrowLeft className="w-3 h-3" />
+                <span className="hidden sm:inline">Exit Embed</span>
+              </button>
+            )}
+          </div>
 
-              {/* Utility Button Group - Cohesive Dark Luxury Palette */}
-              <div className="flex items-center space-x-1.5">
-                {/* Sell App / Commercial Acquisition Hub Button */}
+          {/* Center (Desktop): Clean Primary Links + Compact Search */}
+          <nav className="hidden lg:flex items-center gap-1 shrink-0" aria-label="Primary Hubs">
+            {[
+              { id: "movies", label: "Movies" },
+              { id: "tv", label: "TV Shows" },
+              { id: "football_center", label: "Live Sports" },
+              { id: "wildlife", label: "Wildlife" },
+            ].map((item) => {
+              const active = activeTab === item.id;
+              return (
                 <button
-                  id="header-sell-app-btn"
-                  onClick={() => setIsAcquisitionModalOpen(true)}
-                  className="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 hover:text-amber-200 text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-all active:scale-95 shrink-0"
-                  title="Sell / Acquire Movie Arena (Valuation & Handover Kit)"
-                >
-                  <Briefcase className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">Sell App</span>
-                </button>
-
-                {/* Share hub button */}
-                <button 
-                  onClick={() => setShowShareModal(true)}
-                  className="bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-300 hover:text-white text-xs font-medium px-2.5 py-1.5 rounded-xl flex items-center space-x-1 cursor-pointer transition-all active:scale-95 shrink-0"
-                  title={t("header_share", "Share Movie Arena")}
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t("header_share", "Share")}</span>
-                </button>
-
-                {/* 📶 Data Saver Toggle Button */}
-                <button
-                  id="header-data-saver-btn"
-                  onClick={toggleDataSaver}
-                  className={`text-xs font-semibold px-2.5 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-all active:scale-95 shrink-0 border ${
-                    isDataSaver
-                      ? "bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm shadow-amber-500/20"
-                      : "bg-[#121622] hover:bg-[#181d2e] border-white/10 text-zinc-300 hover:text-white"
-                  }`}
-                  title={isDataSaver ? "Data Saver: ON (~75% bundle savings active)" : "Data Saver: OFF (Click to save bundles)"}
-                >
-                  <Wifi className={`w-3.5 h-3.5 ${isDataSaver ? "text-amber-400" : "text-zinc-400"}`} />
-                  <span className="hidden sm:inline font-mono text-[11px]">
-                    {isDataSaver ? "Data Saver: ON" : "Data Saver"}
-                  </span>
-                </button>
-
-                {/* Check for Update button */}
-                <button 
-                  onClick={handleCheckAppUpdates}
-                  className={`text-xs font-medium px-2.5 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-all active:scale-95 shrink-0 border ${
-                    isAppUpdateAvailable 
-                      ? "bg-amber-500 text-black border-amber-400 font-bold" 
-                      : "bg-[#121622] hover:bg-[#181d2e] border-white/10 text-zinc-300 hover:text-white"
-                  }`}
-                  title="Check for system updates"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isAppUpdateAvailable ? "text-black animate-spin" : "text-zinc-400"}`} />
-                  <span>{isAppUpdateAvailable ? "Update" : "Update"}</span>
-                </button>
-
-                {/* Install App button - Unmistakable high-contrast CTA on mobile and desktop */}
-                <button 
-                  id="header-install-app-btn"
+                  key={item.id}
                   type="button"
-                  onClick={handleInstallApp}
-                  className={`border-2 text-xs font-black px-3.5 py-1.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-all active:scale-95 shrink-0 shadow-lg ${
-                    isPwaStandalone
-                      ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                      : "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:from-emerald-400 hover:to-teal-300 border-emerald-200/70 text-black shadow-emerald-500/30"
+                  onClick={() => { switchTabWithAnimation(item.id); setSearchQuery(""); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? "bg-amber-500 text-black" : "text-zinc-300 hover:text-white hover:bg-white/5"
                   }`}
-                  title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App on your phone or PC"}
                 >
-                  <Smartphone className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
-                  <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
-                  <span>{isPwaStandalone ? "App Installed ✓" : "Install App"}</span>
+                  {item.label}
                 </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setIsExploreDrawerOpen(true)}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
+              <span>Explore</span>
+            </button>
+          </nav>
 
-                {/* Small Birthday Celebration Icon Button next to Install App */}
+          {/* Desktop Search Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleInstantSearch(searchQuery);
+            }}
+            className="hidden md:flex items-center flex-1 max-w-xs relative"
+          >
+            <input
+              type="text"
+              placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, series, sports...")}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-[#111522] border border-white/10 rounded-xl px-3.5 py-2 pl-8 pr-8 text-xs w-full focus:outline-none focus:border-amber-500/50 text-white placeholder-zinc-500"
+            />
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setDebouncedSearchQuery("");
+                }}
+                className="absolute right-2 p-1 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          {/* Right: Essential Action Icons (Install, Birthday Cake, Mobile Search, Notifications, Profile) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowMobileSearch((prev) => !prev)}
+              className="md:hidden min-h-[40px] min-w-[40px] bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-200 rounded-xl flex items-center justify-center cursor-pointer"
+              aria-label="Search catalog"
+              title="Search"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            <button 
+              id="header-install-app-btn"
+              type="button"
+              onClick={handleInstallApp}
+              className={`min-h-[40px] text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
+                isPwaStandalone
+                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+                  : "bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 border-emerald-200/70 text-black"
+              }`}
+              title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App"}
+            >
+              <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
+              <span className="hidden sm:inline">{isPwaStandalone ? "Installed" : "Install App"}</span>
+            </button>
+
+            {/* Small Birthday Celebration Icon Button next to Install App */}
+            <button
+              id="header-birthday-tribute-btn"
+              type="button"
+              onClick={() => setIsBirthdayModalOpen(true)}
+              className="min-h-[40px] min-w-[40px] bg-gradient-to-br from-rose-500/20 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              title="Happy Birthday Alphonsa Nthenya (Nov 25)"
+              aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
+            >
+              <Cake className="w-4 h-4" />
+            </button>
+
+            {/* Notification Bell */}
+            <button 
+              type="button"
+              onClick={() => setIsNotificationsOpen(true)}
+              className="min-h-[40px] min-w-[40px] bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-300 hover:text-white rounded-xl flex items-center justify-center cursor-pointer relative shrink-0"
+              title="System alerts"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4 text-zinc-300" />
+              {appNotifications.some(n => !n.isRead) && (
+                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
+              )}
+            </button>
+
+            {/* User Profile Dropdown (Houses Account, Settings, Data Saver, Updates, Share, Sell App, Sign Out) */}
+            {(appProfile || firebaseUser) && (
+              <div className="relative font-sans shrink-0">
                 <button
-                  id="header-birthday-tribute-btn"
+                  id="profile-dropdown-trigger"
                   type="button"
-                  onClick={() => setIsBirthdayModalOpen(true)}
-                  className="bg-gradient-to-br from-rose-500/20 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 p-1.5 rounded-xl flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shrink-0 shadow-md"
-                  title="Happy Birthday Alphonsa Nthenya (Nov 25)"
-                  aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
-                >
-                  <Cake className="w-4 h-4" />
-                </button>
-
-                {/* Quick UI Language Header Toggle */}
-                <LanguageHeaderToggle 
-                  currentLanguage={appLanguage} 
-                  onLanguageChange={(code) => setAppLanguage(code)} 
-                  onOpenSettingsModal={() => setIsSettingsModalOpen(true)} 
-                />
-
-                {/* Settings & Preferences Modal Trigger Button */}
-                <button 
-                  id="header-settings-toggle-btn"
-                  onClick={() => setIsSettingsModalOpen(true)}
-                  className="bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-300 hover:text-white p-1.5 rounded-xl flex items-center justify-center cursor-pointer transition-all active:scale-95"
-                  title={t("header_settings")}
-                >
-                  <Settings className="w-3.5 h-3.5 text-zinc-400 hover:text-amber-400" />
-                </button>
-
-                {/* Notification Bell */}
-                <button 
-                  onClick={() => setIsNotificationsOpen(true)}
-                  className="bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-300 hover:text-white p-1.5 rounded-xl flex items-center justify-center cursor-pointer transition-all relative active:scale-95"
-                  title="System alerts 🔔"
-                >
-                  <Bell className="w-3.5 h-3.5 text-zinc-400" />
-                  {appNotifications.some(n => !n.isRead) && (
-                    <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
-                  )}
-                </button>
-
-                {/* Direct Sign Out Button */}
-                {firebaseUser && (
-                  <button
-                    id="header-direct-sign-out-btn"
-                    onClick={handleSignOutApp}
-                    className="bg-red-950/30 hover:bg-red-900/40 text-red-300 hover:text-white border border-red-500/20 text-xs font-medium px-2.5 py-1.5 rounded-xl flex items-center space-x-1 cursor-pointer transition-all active:scale-95 shrink-0"
-                    title="Sign out of Movie Arena"
-                  >
-                    <LogOut className="w-3.5 h-3.5 text-red-400" />
-                    <span className="hidden sm:inline">{t("header_sign_out")}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* User Profile Dropdown Panel */}
-              {appProfile && (
-                <div className="relative font-sans shadow-2xl shrink-0">
-                  <button
-                    id="profile-dropdown-trigger"
                   onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
-                  className="flex items-center space-x-2 bg-gradient-to-r from-neutral-900 to-neutral-950 hover:from-neutral-850 hover:to-neutral-900 px-3.5 py-1.5 rounded-full border border-white/10 text-white text-xs font-semibold focus:outline-none transition-all active:scale-95 cursor-pointer"
-                  title="View your Arena AI account profile"
+                  className="min-h-[40px] flex items-center gap-1.5 bg-[#121622] hover:bg-[#1a1f30] px-2 sm:px-3 py-1 rounded-xl border border-white/10 text-white text-xs font-semibold cursor-pointer"
+                  title="Account, Settings & Menu"
+                  aria-label="Profile Menu"
                 >
-                  <div className="w-6 h-6 bg-red-600 rounded-full flex items-center justify-center text-white font-black text-xs uppercase shadow border border-red-500/20">
-                    {appProfile?.fullName ? appProfile.fullName.charAt(0) : "V"}
+                  <div className="w-6 h-6 bg-red-600 rounded-lg flex items-center justify-center text-white font-black text-xs uppercase shrink-0">
+                    {appProfile?.fullName ? appProfile.fullName.charAt(0) : (firebaseUser?.email ? firebaseUser.email.charAt(0) : "V")}
                   </div>
-                  <span className="max-w-[100px] truncate">{appProfile?.fullName || "VIP User"}</span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isProfileDropdownOpen ? "rotate-180" : ""}`} />
+                  <span className="hidden xl:inline max-w-[90px] truncate">{appProfile?.fullName || "Account"}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isProfileDropdownOpen ? "rotate-180" : ""}`} />
                 </button>
 
-                <AnimatePresence>
-                  {isProfileDropdownOpen && (
-                    <>
-                      {/* Overlay to dismiss dropdown */}
-                      <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs" onClick={() => setIsProfileDropdownOpen(false)}></div>
-                      <motion.div
-                        initial={{ opacity: 0, y: 10, scale: 0.95, rotateX: -5 }}
-                        animate={{ opacity: 1, y: 0, scale: 1, rotateX: 0 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.95, rotateX: -5 }}
-                        transition={{ type: "spring", stiffness: 450, damping: 30 }}
-                        style={{ perspective: 1000 }}
-                        className="absolute right-0 mt-3 w-80 bg-[#0d0e16]/98 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85)] shadow-rose-950/25 overflow-hidden z-50 ring-1 ring-white/10"
-                      >
-                        {/* Dropdown Header */}
-                        <div className="p-4 bg-gradient-to-b from-rose-950/40 via-red-950/20 to-transparent border-b border-white/10 flex items-center space-x-3">
-                          <div className="w-11 h-11 bg-gradient-to-tr from-red-600 to-rose-500 rounded-2xl flex items-center justify-center text-white font-black text-base uppercase shadow-lg shadow-red-600/30 border border-red-400/40 shrink-0">
-                            {appProfile?.fullName ? appProfile.fullName.charAt(0) : "V"}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h4 className="text-white text-sm font-black truncate uppercase tracking-tight font-sans">{appProfile?.fullName || "VIP Guest"}</h4>
-                            <p className="text-[11px] text-gray-400 truncate mt-0.5 font-sans">{appProfile?.email}</p>
-                            {appProfile?.role === "admin" && (
-                              <span className="inline-block mt-1 text-[8px] bg-red-600/25 text-red-300 px-2 py-0.5 font-mono font-black border border-red-500/30 rounded-full uppercase tracking-wider">Universal Controller</span>
-                            )}
-                            {appProfile?.role === "employee" && (
-                              <span className="inline-block mt-1 text-[8px] bg-emerald-600/25 text-emerald-300 px-2 py-0.5 font-mono font-black border border-emerald-500/30 rounded-full uppercase tracking-wider">Staff Premium Pass</span>
-                            )}
-                            {appProfile?.role === "customer" && (
-                              <span className="inline-block mt-1 text-[8px] bg-blue-600/25 text-blue-300 px-2 py-0.5 font-mono font-black border border-blue-500/30 rounded-full uppercase tracking-wider">Hub VIP Customer</span>
-                            )}
-                          </div>
+                {isProfileDropdownOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setIsProfileDropdownOpen(false)}></div>
+                    <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#0d1018] border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-50">
+                      <div className="p-3.5 bg-white/[0.03] border-b border-white/10 flex items-center gap-3">
+                        <div className="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center text-white font-black text-sm uppercase shrink-0">
+                          {appProfile?.fullName ? appProfile.fullName.charAt(0) : "V"}
                         </div>
-
-                      {/* Dropdown Body */}
-                      <div className="p-4 space-y-3.5 text-xs">
-                        {/* Member Points & Rewards */}
-                        {appProfile?.role !== "admin" && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] uppercase font-bold text-gray-400">Total VIP Reward Points</span>
-                              <span className="text-amber-400 font-bold font-mono text-xs">{appProfile?.points || 0} PTS</span>
-                            </div>
-                            <div className="w-full bg-neutral-900 rounded-full h-1.5 overflow-hidden border border-white/5">
-                              <div
-                                className="bg-amber-400 h-full rounded-full transition-all duration-500"
-                                style={{ width: `${Math.min(((appProfile?.points || 0) / 100) * 100, 100)}%` }}
-                              ></div>
-                            </div>
-                            <p className="text-[9px] text-gray-500 leading-tight">Recharge subscription, purchase tickets or stream Swahili audio feeds to claim continuous points.</p>
-                          </div>
-                        )}
-
-                        {/* Subscription Info */}
-                        <div className="bg-neutral-900/60 p-2.5 rounded-xl border border-white/5 space-y-1">
-                          <span className="text-[8px] text-gray-500 font-black uppercase tracking-widest block">Access Status</span>
-                          <div className="flex items-center space-x-1.5 text-white font-black text-[10px] uppercase">
-                            <Clock className="w-3.5 h-3.5 text-rose-500" />
-                            <span>
-                              {(() => {
-                                if (appProfile?.role === "admin") return "Universal Controller";
-                                if (appProfile?.role === "employee" && appProfile?.status === "active") return "Active Staff Premium Pass";
-                                if (appProfile?.premiumExpiry) {
-                                  if (new Date(appProfile.premiumExpiry).getTime() > Date.now()) return "Continuous Premium VIP";
-                                }
-                                if (appProfile?.trialExpiry) {
-                                  if (new Date(appProfile.trialExpiry).getTime() > Date.now()) return "Free VIP 14-Day Trial";
-                                }
-                                return "Trial Expired";
-                              })()}
-                            </span>
-                          </div>
-                          <p className="text-[9px] text-gray-400">
-                            {(() => {
-                              if (appProfile?.role === "admin") return "9999 days remaining";
-                              if (appProfile?.role === "employee" && appProfile?.status === "active") return "300 days remaining";
-                              const getDays = (dateStr: string) => {
-                                const diff = new Date(dateStr).getTime() - Date.now();
-                                return Math.ceil(diff / (1000 * 60 * 60 * 24));
-                              };
-                              if (appProfile?.premiumExpiry && new Date(appProfile.premiumExpiry).getTime() > Date.now()) {
-                                return `${getDays(appProfile.premiumExpiry)} days remaining`;
-                              }
-                              if (appProfile?.trialExpiry && new Date(appProfile.trialExpiry).getTime() > Date.now()) {
-                                return `${getDays(appProfile.trialExpiry)} trial days left`;
-                              }
-                              return "Renew to restore premium access";
-                            })()}
-                          </p>
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-white text-xs font-black truncate uppercase">{appProfile?.fullName || "VIP Member"}</h4>
+                          <p className="text-[11px] text-zinc-400 truncate">{appProfile?.email || firebaseUser?.email}</p>
                         </div>
-
-                        {/* Active Devices connected */}
-                        {appProfile?.activeDevices && appProfile.activeDevices.length > 0 && (
-                          <div className="space-y-1">
-                            <span className="text-[10px] uppercase font-bold text-gray-400">Connected Sessions ({appProfile.activeDevices.length}/3)</span>
-                            <div className="space-y-1 font-mono text-[9px] text-gray-500">
-                              {appProfile.activeDevices.slice(0, 3).map((device: string, idx: number) => (
-                                <div key={idx} className="flex items-center space-x-1 truncate max-w-full bg-white/5 p-1 rounded border border-white/5">
-                                  <span className="text-red-500 font-bold">●</span>
-                                  <span className="truncate">{device.substring(0, 32)}...</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
                       </div>
 
-                      {/* Manage Account & Sign In Action */}
-                      <div className="p-3 border-t border-white/5 bg-neutral-950/60 space-y-2">
+                      <div className="p-2.5 space-y-1.5 text-xs">
                         <button
-                          onClick={() => {
-                            setIsProfileDropdownOpen(false);
-                            setShowUserAccountModal(true);
-                          }}
-                          className="w-full py-2.5 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center space-x-2 transition-all shadow-lg shadow-red-950/50 active:scale-95 cursor-pointer"
+                          type="button"
+                          onClick={() => { setIsProfileDropdownOpen(false); setShowUserAccountModal(true); }}
+                          className="w-full py-2.5 px-3 bg-gradient-to-r from-red-600 to-amber-600 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <User className="w-4 h-4" />
-                          <span>Manage Account / Sign In 👤</span>
+                          <span>Manage Account</span>
                         </button>
 
                         <button
-                          onClick={() => {
-                            setIsProfileDropdownOpen(false);
-                            setIsSettingsModalOpen(true);
-                          }}
-                          className="w-full py-2 bg-neutral-900 hover:bg-neutral-800 text-gray-200 hover:text-white font-bold text-xs rounded-xl flex items-center justify-between px-3 transition-all border border-white/5 cursor-pointer"
+                          type="button"
+                          onClick={() => { setIsProfileDropdownOpen(false); setIsSettingsModalOpen(true); }}
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
-                          <div className="flex items-center space-x-2">
-                            <Globe className="w-3.5 h-3.5 text-cyan-400" />
-                            <span>{t("settings_title")}</span>
-                          </div>
-                          <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950 px-1.5 py-0.5 rounded border border-cyan-800">
-                            {appLanguage.toUpperCase()} ⚙️
+                          <span className="flex items-center gap-2"><Settings className="w-3.5 h-3.5 text-amber-400" /> {t("settings_title", "Settings & Language")}</span>
+                          <span className="text-[10px] font-mono text-zinc-400">{appLanguage.toUpperCase()}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => { toggleDataSaver(); }}
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2"><Wifi className="w-3.5 h-3.5 text-cyan-400" /> Data Saver Mode</span>
+                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isDataSaver ? "bg-amber-500/20 text-amber-300" : "bg-white/10 text-zinc-400"}`}>
+                            {isDataSaver ? "ON" : "OFF"}
                           </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => { setIsProfileDropdownOpen(false); setShowShareModal(true); }}
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> {t("header_share", "Share Movie Arena")}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => { setIsProfileDropdownOpen(false); handleCheckAppUpdates(); }}
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5 text-cyan-400" /> Check for Updates</span>
+                          {isAppUpdateAvailable && <span className="text-[10px] text-amber-400 font-bold">NEW</span>}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => { setIsProfileDropdownOpen(false); setIsAcquisitionModalOpen(true); }}
+                          className="w-full py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-semibold rounded-xl flex items-center gap-2 cursor-pointer"
+                        >
+                          <Briefcase className="w-3.5 h-3.5" />
+                          <span>Sell / Acquire App</span>
                         </button>
                       </div>
 
-                      {/* Dropdown Footer - Log Out */}
                       <button
                         id="dropdown-signout-btn"
+                        type="button"
                         onClick={handleSignOutApp}
-                        className="w-full py-3 bg-red-950/30 hover:bg-red-900/50 text-red-400 hover:text-white font-bold text-xs uppercase flex items-center justify-center space-x-1.5 transition-all cursor-pointer border-t border-white/10"
+                        className="w-full py-3 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white font-bold text-xs uppercase flex items-center justify-center gap-1.5 cursor-pointer border-t border-white/10"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        <span>Sign Out Account 🚪</span>
+                        <span>{t("header_sign_out", "Sign Out")}</span>
                       </button>
-                    </motion.div>
+                    </div>
                   </>
                 )}
-              </AnimatePresence>
-            </div>
-          )}
+              </div>
+            )}
           </div>
-          </div>
-
-          {/* Navigation Control Bar: 3D MODERNIZED ANIMATED DROPDOWN MENUS (Sections & Filters) */}
-          <div id="dual-dropdown-control-bar" className="w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2.5 border-t border-white/10 z-40 relative">
-            {/* Quick 1-Click Jump to Football Center (LIVE NOW) */}
-            <button
-              onClick={() => {
-                switchTabWithAnimation("football_center");
-                setSearchQuery("");
-                setIsMenuOpen(false);
-              }}
-              className={`px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shrink-0 cursor-pointer border ${
-                activeTab === "football_center"
-                  ? "bg-amber-500/15 text-amber-300 border-amber-500/50 shadow-sm"
-                  : "bg-[#0e111a] hover:bg-[#131724] text-zinc-300 hover:text-white border-white/10 hover:border-amber-500/30"
-              }`}
-              title="Watch Live Football & Sports Matches"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block animate-pulse"></span>
-              <span className="tracking-tight uppercase">⚽ Football Center</span>
-              <span className="text-[9px] bg-red-500/15 text-red-300 border border-red-500/20 px-1.5 py-0.2 rounded font-mono font-semibold">LIVE</span>
-            </button>
-
-            {/* Quick 1-Click Jump to Wildlife Sanctuary (NAT GEO & ANIMAL PLANET) */}
-            <button
-              onClick={() => {
-                switchTabWithAnimation("wildlife");
-                setSearchQuery("");
-                setIsMenuOpen(false);
-              }}
-              className={`px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shrink-0 cursor-pointer border ${
-                activeTab === "wildlife"
-                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm"
-                  : "bg-[#0e111a] hover:bg-[#131724] text-zinc-300 hover:text-white border-white/10 hover:border-emerald-500/30"
-              }`}
-              title="Watch Nat Geo Wild, Animal Planet & Nature Documentaries"
-            >
-              <Compass className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="tracking-tight uppercase">🦁 Wildlife Docs</span>
-              <span className="text-[9px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 px-1.5 py-0.2 rounded font-mono font-semibold">4K</span>
-            </button>
-
-            {/* 3D DROPDOWN MENU 1: SECTIONS DROPDOWN */}
-            <Modern3DDropdown
-              id="sections-dropdown-container"
-              label={`📁 ${t("sections_menu_label", "Sections Dropdown Menu")}`}
-              value={activeTab}
-              theme="amber"
-              triggerIcon={<Layers className="w-4 h-4 text-cyan-400" />}
-              onChange={(val) => {
-                if (val === "share") {
-                  setShowShareModal(true);
-                } else if (val === "embed") {
-                  setShowEmbedModal(true);
-                } else if (val === "voice_ai") {
-                  setIsVoiceCallOpen(true);
-                } else {
-                  switchTabWithAnimation(val);
-                  setSearchQuery("");
-                  setIsMenuOpen(false);
-                }
-              }}
-              options={[
-                { value: "movies", label: t("section_movies", "Full Blockbuster Movies"), icon: "🎬", badge: "Cinema", category: "Primary Arenas", description: "All movies & cinema releases" },
-                { value: "football_center", label: "Football Center & Live Sports ⚽", icon: "⚽", badge: "LIVE", category: "Primary Arenas", description: "Real-time football matches & multi-sport streams" },
-                { value: "tv", label: t("section_tv", "TV Shows & Series"), icon: "📺", badge: "Series", category: "Primary Arenas", description: "Episodes & multi-season TV multiplex" },
-                { value: "wildlife", label: "Wildlife Sanctuary 🦁", icon: "🦁", badge: "4K Nature", category: "Primary Arenas", description: "Nat Geo Wild, Animal Planet & documentaries" },
-
-                { value: "swahili", label: t("section_swahili", "Swahili Dubs & DJ Afro"), icon: "🇰🇪", badge: "Action", category: "Specialized Cinema", description: "DJ Afro & Swahili commentaries" },
-                { value: "arena_tv", label: t("section_arena_tv", "Cinema TV 24/7 Live"), icon: "👑", badge: "24/7", category: "Specialized Cinema", description: "Continuous streaming broadcast" },
-                { value: "anime", label: t("section_anime", "Anime Universe & Manga"), icon: "🥷", badge: "Sub/Dub", category: "Specialized Cinema", description: "Japanese anime series & movies" },
-                { value: "kdrama", label: t("section_kdrama", "Asian Drama: K-Drama & C-Drama"), icon: "🫰", badge: "Asian", category: "Specialized Cinema", description: "Korean & Chinese dramas, romances & wuxia" },
-                { value: "highschool", label: t("section_highschool", "High School & Teen Hub"), icon: "🎒", badge: "Teen", category: "Specialized Cinema", description: "Campus drama & high school films" },
-
-                { value: "j_kids", label: t("section_j_kids", "J Kids & Family Toons"), icon: "🧸", badge: "Family", category: "Family & Entertainment", description: "Kids favorite cartoons & shows" },
-                { value: "cartoons", label: t("section_cartoons", "Cartoons & Animations"), icon: "🎨", badge: "Toons", category: "Family & Entertainment", description: "Animated features & episodes" },
-                { value: "reality", label: t("section_reality", "Reality TV & Unscripted"), icon: "🏆", badge: "Shows", category: "Family & Entertainment", description: "Reality competitions & shows" },
-                { value: "short_films", label: t("section_short_films", "Short Films & Minis"), icon: "🎬", badge: "Shorts", category: "Family & Entertainment", description: "Award-winning short stories" },
-                { value: "music", label: t("section_music", "Music & Soundtracks"), icon: "🎵", badge: "Audio", category: "Family & Entertainment", description: "Official OSTs & audio tracks" },
-
-                { value: "history", label: t("section_history", "Watch History & Saved"), icon: "🍿", badge: "History", category: "My Cinema Hub & Tools", description: "Resume watching & favorites" },
-                { value: "downloads", label: t("section_downloads", "Offline Downloads Hub"), icon: "📥", badge: "Offline", category: "My Cinema Hub & Tools", description: "Saved offline video files" },
-                { value: "sync", label: t("section_sync", "Social Watch Room & Sync"), icon: "👥", badge: "Live", category: "My Cinema Hub & Tools", description: "Watch together in real-time" },
-                { value: "cast", label: t("section_cast", "Link with Smart TV"), icon: "📺", badge: "Cast", category: "My Cinema Hub & Tools", description: "Wireless TV sync & casting" },
-                { value: "coming_soon", label: t("section_coming_soon", "Coming Soon & Trailers"), icon: "📅", badge: "Trailers", category: "My Cinema Hub & Tools", description: "Upcoming cinema releases" },
-                { value: "voice_ai", label: "Super AI Voice Call 🎙️", icon: "🎙️", badge: "Gemini", category: "My Cinema Hub & Tools", description: "Talk directly with Super AI live" },
-                { value: "creator", label: t("section_creator", "Get to Know Creator"), icon: "❤️", badge: "Story", category: "My Cinema Hub & Tools", description: "Behind the scenes story" },
-                { value: "guide", label: t("section_guide", "Operation Guide"), icon: "📖", badge: "Help", category: "My Cinema Hub & Tools", description: "How to use all features" },
-                { value: "share", label: t("header_share", "Share Hub / Copy Link"), icon: "🔗", badge: "Share", category: "My Cinema Hub & Tools", description: "Share with friends & family" },
-                { value: "embed", label: t("header_exit_embed", "Embed App & Widget"), icon: "🌐", badge: "Widget", category: "My Cinema Hub & Tools", description: "Embed anywhere on the web" }
-              ]}
-            />
-
-            {/* 3D DROPDOWN MENU 2: FILTERS DROPDOWN */}
-            <Modern3DDropdown
-              id="filters-dropdown-container"
-              label={`🏷️ ${t("filters_menu_label", "Filters & Categories Menu")}`}
-              value={activeMovieSort === "latest" ? "latest" : activeMovieGenre}
-              theme="amber"
-              triggerIcon={<Filter className="w-4 h-4 text-amber-400" />}
-              onChange={(val) => {
-                if (activeTab !== "movies") {
-                  switchTabWithAnimation("movies");
-                }
-                if (val === "latest") {
-                  setActiveMovieSort("latest");
-                  setActiveMovieGenre("");
-                } else if (val === "") {
-                  setActiveMovieSort("");
-                  setActiveMovieGenre("");
-                } else {
-                  setActiveMovieGenre(val);
-                  setActiveMovieSort("");
-                }
-              }}
-              options={[
-                { value: "", label: t("filter_all", "All Movies / Popular"), icon: "🔥", badge: "Trending", category: "Catalog & Release", description: "Most popular worldwide hits" },
-                { value: "latest", label: t("filter_latest", "Latest 2025/2026 Hits"), icon: "⚡", badge: "New", category: "Catalog & Release", description: "Brand new cinema releases" },
-
-                { value: "marvel", label: "Marvel Cinematic Universe", icon: "🦸‍♂️", badge: "MCU", category: "Popular Universes", description: "Avengers, Spider-Man & MCU" },
-                { value: "dc", label: "DC Extended Universe", icon: "🦇", badge: "DCEU", category: "Popular Universes", description: "Batman, Superman & Justice League" },
-                { value: "warner", label: "Warner Bros Blockbusters", icon: "🎬", badge: "WB", category: "Popular Universes", description: "Top Warner Bros film catalogue" },
-                { value: "black_movies", label: "Black Movies & Stars", icon: "✨", badge: "Cinema", category: "Popular Universes", description: "Tyler Perry, Denzel, Jordan & Black Cinema" },
-
-                { value: "adventure", label: t("filter_action", "Action & Adventure"), icon: "⚔️", badge: "Action", category: "Genres & Themes", description: "High octane action thrillers" },
-                { value: "28|878", label: t("filter_scifi", "Sci-Fi & Futuristic"), icon: "🚀", badge: "Sci-Fi", category: "Genres & Themes", description: "Space exploration & future tech" },
-                { value: "35", label: t("filter_comedy", "Comedy & Standup"), icon: "😂", badge: "Comedy", category: "Genres & Themes", description: "Laughs, standup & parodies" },
-                { value: "18", label: "Drama & Suspense", icon: "🎭", badge: "Drama", category: "Genres & Themes", description: "Emotional stories & mysteries" },
-                { value: "27", label: t("filter_horror", "Horror & Supernatural"), icon: "👻", badge: "Scary", category: "Genres & Themes", description: "Hauntings, slashers & monsters" },
-                { value: "10749", label: t("filter_romance", "Romance & Love Stories"), icon: "❤️", badge: "Love", category: "Genres & Themes", description: "Romantic comedies & love dramas" },
-                { value: "53", label: t("filter_thriller", "Thriller & Mystery"), icon: "🔍", badge: "Thriller", category: "Genres & Themes", description: "Twists, heists & detective cases" },
-                { value: "kingdom", label: "Kingdom & Medieval", icon: "👑", badge: "Epic", category: "Genres & Themes", description: "Royal thrones & sword epics" },
-                { value: "zombie", label: "Zombie & Apocalypse", icon: "🧟‍♂️", badge: "Survival", category: "Genres & Themes", description: "Apocalypse & undead thrillers" },
-                { value: "highschool", label: "High School & Teen", icon: "🎒", badge: "Youth", category: "Genres & Themes", description: "Teen drama & campus comedies" },
-                { value: "erotic", label: "Erotic & Mature Romance", icon: "💋", badge: "18+", category: "Genres & Themes", description: "Sensual & passionate cinema" }
-              ]}
-            />
-          </div>
-
         </div>
+
+        {/* Mobile Expandable Search Input (Hidden by default to preserve vertical screen budget) */}
+        {showMobileSearch && (
+          <div className="md:hidden pb-2.5 pt-1 max-w-7xl mx-auto">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleInstantSearch(searchQuery);
+                setShowMobileSearch(false);
+              }}
+              className="relative flex items-center"
+            >
+              <input
+                type="text"
+                autoFocus
+                placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, series, sports...")}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="bg-[#111522] border border-amber-500/40 rounded-xl px-4 py-2.5 pl-9 pr-16 text-sm w-full focus:outline-none text-white placeholder-zinc-500"
+              />
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setDebouncedSearchQuery("");
+                  }}
+                  className="absolute right-10 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="absolute right-2 px-2.5 py-1 bg-amber-500 text-black font-black text-xs rounded-lg cursor-pointer"
+              >
+                Go
+              </button>
+            </form>
+          </div>
+        )}
       </header>
-
-      {/* Developer Helper Banner: Only shown to developer on ais-dev portal */}
-      {typeof window !== "undefined" && window.location.host.includes("ais-dev-") && (
-        <div id="dev-portal-banner" className="bg-gradient-to-r from-amber-600 via-rose-600 to-red-750 text-white px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-2xl border-b border-rose-500/30 z-30 relative font-sans text-xs animate-fadeIn">
-          <div className="flex items-start md:items-center space-x-2.5">
-            <span className="p-1 px-2 bg-black/40 rounded text-[9px] uppercase font-black font-mono animate-pulse shrink-0">Dev Portal Only</span>
-            <p className="font-medium text-[11px] leading-relaxed">
-              You are on the <strong className="underline decoration-yellow-300">Private Developer View</strong>. To share this movie app or watch-party sync links with your friends, copy and send this <strong className="text-yellow-100 font-bold uppercase underline">Public Shared Link</strong> instead:{" "}
-              <span className="bg-black/30 px-1.5 py-0.5 rounded font-mono text-[10px] break-all">https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app</span>
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              void safeCopyText("https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app");
-              showToast("Public shared app link copied to clipboard! Share it with friends now.", "success", "Link Copied");
-            }}
-            className="self-start md:self-auto px-4 py-2 bg-black hover:bg-neutral-900 border border-white/10 hover:border-yellow-400 rounded-lg text-[10px] font-black uppercase text-yellow-300 active:scale-95 transition-all shrink-0 cursor-pointer shadow-lg"
-          >
-            Copy Public Link 🔗
-          </button>
-        </div>
-      )}
 
       {/* In-App Mini-Browser Warning (WhatsApp / Instagram / Facebook / TikTok) */}
       {isInAppMiniBrowser && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-100">
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-100">
           <div className="flex items-start sm:items-center gap-2 text-left">
             <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              <strong className="text-amber-300">In-App Browser Detected:</strong> Video servers often show blank screens inside WhatsApp/Instagram/TikTok viewers. Tap menu (<strong className="text-white">•••</strong> or <strong className="text-white">⋮</strong>) and choose <strong className="text-white">Open in Chrome / Safari</strong>.
+              <strong className="text-amber-300">In-App Browser Detected:</strong> Tap menu (<strong className="text-white">•••</strong>) and choose <strong className="text-white">Open in Chrome / Safari</strong> for best playback.
             </span>
           </div>
           <button
             type="button"
             onClick={handleCopyLink}
-            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] rounded-lg cursor-pointer shrink-0 self-start sm:self-auto"
+            className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] rounded-lg cursor-pointer shrink-0 self-start sm:self-auto"
           >
-            {isLinkCopied ? "✓ Link Copied" : "Copy Link for Chrome/Safari"}
+            {isLinkCopied ? "✓ Copied" : "Copy Link"}
           </button>
-        </div>
-      )}
-
-      {/* Clear Prominent Install Movie Arena App Banner */}
-      {!isPwaStandalone && !installBannerDismissed && (
-        <div id="pwa-promo-install-bar" className="bg-gradient-to-r from-emerald-950/85 via-[#0b131e] to-teal-950/75 border-b border-emerald-500/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src="/movie_arena_192.png?v=5" alt="Movie Arena" className="w-9 h-9 rounded-xl border border-emerald-400/50 bg-black p-0.5 shrink-0" />
-            <div className="text-left min-w-0">
-              <p className="text-xs sm:text-sm font-black text-white truncate">Install Movie Arena App on Your Device</p>
-              <p className="text-[11px] text-emerald-200/90 truncate">1-tap home screen launch, full-screen cinema view &amp; offline access.</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={handleInstallApp}
-              className="flex-1 sm:flex-initial px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all border border-emerald-200/60"
-            >
-              <Smartphone className="w-4 h-4 shrink-0" />
-              <Download className="w-4 h-4 shrink-0" />
-              <span>Install App</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setInstallBannerDismissed(true);
-                safeSetStorage("arena_install_banner_dismissed", "1");
-              }}
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
-              title="Dismiss install bar"
-              aria-label="Dismiss install bar"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
       )}
 
       {/* Main Container Workspace Grid */}
       <main id="main-content-workspace" className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 pb-24 md:pb-8">
+        <Suspense fallback={<div className="py-16 flex flex-col items-center justify-center gap-3"><Loader2 className="w-7 h-7 animate-spin text-amber-400" /><span className="text-xs font-mono text-zinc-400">Loading Arena Hub...</span></div>}>
 
         {/* 🍿 CONTINUOUS WATCH HISTORY & CONTINUE WATCHING SHELF */}
         {watchHistory.length > 0 && ["movies", "tv", "animations", "music", "history", "coming_soon"].includes(activeTab) && (
@@ -10520,12 +10409,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                        ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400" 
                        : "bg-[#00a884]/10 border-[#00a884]/30 text-[#00a884]";
 
-                let imageUrl = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=200";
-                if (item.posterPath) {
-                  imageUrl = item.posterPath.startsWith("http") 
-                    ? item.posterPath 
-                    : `https://image.tmdb.org/t/p/w200${item.posterPath}`;
-                }
+                const imageUrl = resolvePosterUrl(item.thumbnail || item.posterPath, "w200");
 
                 return (
                   <div 
@@ -10533,25 +10417,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     onClick={() => handleResumeFromHistory(item)}
                     className="group relative w-36 sm:w-40 bg-[#07080c] border border-white/5 hover:border-teal-400/50 rounded-2xl overflow-hidden shadow-lg flex-shrink-0 cursor-pointer transition-all duration-300 transform hover:-translate-y-1 hover:shadow-teal-950/20 flex flex-col justify-between"
                   >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40" style={getPosterFallbackGradient(item.title)}>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleDeleteFromHistory(item.id);
                         }}
-                        className="absolute top-2 right-2 z-30 p-2 rounded-full bg-red-600/90 hover:bg-red-700 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center"
+                        className="absolute top-2 right-2 z-30 p-2 rounded-full bg-red-600/90 hover:bg-red-700 text-white border border-white/20 shadow-lg transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center"
                         title="Remove this item from history"
                       >
                         <Trash className="w-3.5 h-3.5 text-white" />
                       </button>
 
-                      <img 
-                        src={imageUrl} 
-                        alt={item.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
+                      {imageUrl ? (
+                        <img 
+                          src={imageUrl} 
+                          alt={item.title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs font-bold text-zinc-200">{item.title}</div>
+                      )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
                       
                       <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
@@ -13357,28 +13247,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                      {tvShows.map((show) => (
+                      {tvShows.map((show) => {
+                        const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
+                        return (
                         <div
                           key={`movie-fallback-tv-${show.id}`}
                           onClick={() => handleSelectTvShow(show)}
-                          className="group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                          className="poster-card-opt group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
-                          <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                            {show.poster_path ? (
+                          <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
+                            {posterUrl ? (
                               <img
-                                src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${show.poster_path}`}
+                                src={posterUrl}
                                 alt={show.name || show.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                                }}
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                                 {show.name || show.title}
                               </div>
                             )}
-                            <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
+                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
                               <span>TV</span>
                               <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                             </div>
@@ -13391,7 +13284,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </p>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
@@ -13407,25 +13301,27 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {movies.map((movie) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(movie.id));
+                    const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
 
                     return (
                       <div 
                         key={movie.id} 
                         onClick={() => handleSelectMovie(movie)}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {movie.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
+                          {posterUrl ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${movie.poster_path}`} 
+                              src={posterUrl} 
                               alt={movie.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                               {movie.title}
                             </div>
                           )}
@@ -13443,17 +13339,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: movie.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{movie.vote_average ? movie.vote_average.toFixed(1) : "8.1"}</span>
                           </div>
@@ -13499,7 +13395,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="space-y-4 pt-6 border-t border-cyan-500/20 text-left animate-fadeIn">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2">
-                    <Tv className="w-5 h-5 text-cyan-400 animate-pulse" />
+                    <Tv className="w-5 h-5 text-cyan-400" />
                     <h4 className="text-sm font-bold uppercase tracking-wider text-cyan-400 font-display">
                       📺 TV Series & Shows Matching "{searchQuery}" ({tvShows.length})
                     </h4>
@@ -13513,28 +13409,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                  {tvShows.slice(0, 10).map((show) => (
+                  {tvShows.slice(0, 10).map((show) => {
+                    const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
+                    return (
                     <div
                       key={`search-tv-also-${show.id}`}
                       onClick={() => handleSelectTvShow(show)}
-                      className="group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                      className="poster-card-opt group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                     >
-                      <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                        {show.poster_path ? (
+                      <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
+                        {posterUrl ? (
                           <img
-                            src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${show.poster_path}`}
+                            src={posterUrl}
                             alt={show.name || show.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                            }}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                          <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                             {show.name || show.title}
                           </div>
                         )}
-                        <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
+                        <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
                           <span>TV</span>
                           <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                         </div>
@@ -13547,7 +13446,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         </p>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -13800,20 +13700,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(item);
                           }
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-emerald-500 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-emerald-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {item.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Cartoon")}>
+                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${item.poster_path}`} 
+                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
                               alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-emerald-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-emerald-300">
                               {item.title || item.name || "Cartoon"}
                             </div>
                           )}
@@ -13831,17 +13732,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: item.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-emerald-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-emerald-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.5"}</span>
                           </div>
@@ -14042,20 +13943,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(anime);
                           }
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-pink-500 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-pink-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {anime.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(anime.title || anime.name || "Anime")}>
+                          {resolvePosterUrl(anime.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${anime.poster_path}`} 
+                              src={resolvePosterUrl(anime.poster_path, tmdbPosterSize) || ""} 
                               alt={anime.title || anime.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-pink-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-pink-300">
                               {anime.title || anime.name || "Anime"}
                             </div>
                           )}
@@ -14073,17 +13975,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: anime.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-pink-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-pink-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{anime.vote_average ? anime.vote_average.toFixed(1) : "8.8"}</span>
                           </div>
@@ -14260,20 +14162,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(item);
                           }
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-rose-500 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-rose-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {item.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Drama")}>
+                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${item.poster_path}`} 
+                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
                               alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-rose-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-rose-300">
                               {item.title || item.name || "Asian Drama"}
                             </div>
                           )}
@@ -14291,17 +14194,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: item.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-rose-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-rose-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.8"}</span>
                           </div>
@@ -14436,20 +14339,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           setActiveTab("tv");
                           handleSelectTvShow(item);
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {item.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Reality")}>
+                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${item.poster_path}`} 
+                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
                               alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-amber-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
                               {item.title || item.name || "Reality Show"}
                             </div>
                           )}
@@ -14467,17 +14371,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: item.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.2"}</span>
                           </div>
@@ -14603,20 +14507,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <div 
                         key={item.id} 
                         onClick={() => handleSelectMovie(item)}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-purple-500 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-purple-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {item.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Short Film")}>
+                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${item.poster_path}`} 
+                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
                               alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-purple-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-purple-300">
                               {item.title || item.name || "Short Film"}
                             </div>
                           )}
@@ -14634,17 +14539,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: item.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-purple-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-purple-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.6"}</span>
                           </div>
@@ -14837,20 +14742,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(item);
                           }
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-fuchsia-500 hover:scale-[1.03] hover:shadow-xl hover:shadow-fuchsia-500/10 active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-fuchsia-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-fuchsia-500/10 active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {item.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "High School")}>
+                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${item.poster_path}`} 
+                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
                               alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-fuchsia-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-fuchsia-300">
                               {item.title || item.name || "High School"}
                             </div>
                           )}
@@ -14868,17 +14774,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: item.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-fuchsia-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-fuchsia-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.5"}</span>
                           </div>
@@ -15017,12 +14923,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       }`}>
                         {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Live Tracking"}
                       </div>
-                      <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative">
-                        <img 
-                          src={item.thumbnail || (item.poster_path?.startsWith("http") ? item.poster_path : item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80")} 
-                          alt={item.title} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                        />
+                      <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(item.title)}>
+                        {resolvePosterUrl(item.thumbnail || item.poster_path, "w185") ? (
+                          <img 
+                            src={resolvePosterUrl(item.thumbnail || item.poster_path, "w185") || ""} 
+                            alt={item.title} 
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title}</div>
+                        )}
                       </div>
                       <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-cyan-400 transition-colors leading-tight">
                         {item.title}
@@ -15039,12 +14953,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* ACTOR SEARCH SPOTLIGHT */}
             {searchedActor && (
               <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-cyan-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-cyan-500/5 rounded-full blur-[100px] pointer-events-none"></div>
                 <div className="flex flex-col md:flex-row gap-6 items-start relative z-10">
-                  {searchedActor.profile_path ? (
+                  {resolvePosterUrl(searchedActor.profile_path, "w185") ? (
                     <img 
-                      src={`https://image.tmdb.org/t/p/w185${searchedActor.profile_path}`} 
+                      src={resolvePosterUrl(searchedActor.profile_path, "w185") || ""} 
                       alt={searchedActor.name} 
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                       className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0"
                     />
                   ) : (
@@ -15070,30 +14986,41 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 <div className="mt-4 border-t border-white/5 pt-4">
                   <div className="flex overflow-x-auto gap-3.5 pb-2 pt-1 scrollbar-thin scrollbar-thumb-neutral-800 scrollbar-track-transparent">
-                    {actorCredits.map((item) => (
-                      <div 
-                        key={`${item.media_type}-${item.id}`}
-                        className="flex-shrink-0 w-24 group relative cursor-pointer"
-                        onClick={() => {
-                          if (item.media_type === "tv") {
-                            handleSelectTvShow(item as any);
-                          } else {
-                            handleSelectMovie(item as any);
-                          }
-                        }}
-                      >
-                        <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-cyan-400/40 transition-all duration-300">
-                          <img 
-                            src={item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"} 
-                            alt={item.title || item.name} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                          />
+                    {actorCredits.map((item) => {
+                      const creditPoster = resolvePosterUrl(item.poster_path, "w185");
+                      return (
+                        <div 
+                          key={`${item.media_type}-${item.id}`}
+                          className="flex-shrink-0 w-24 group relative cursor-pointer"
+                          onClick={() => {
+                            if (item.media_type === "tv") {
+                              handleSelectTvShow(item as any);
+                            } else {
+                              handleSelectMovie(item as any);
+                            }
+                          }}
+                        >
+                          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-cyan-400/40 transition-all duration-300" style={getPosterFallbackGradient(item.title || item.name || "Series")}>
+                            {creditPoster ? (
+                              <img 
+                                src={creditPoster} 
+                                alt={item.title || item.name} 
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title || item.name}</div>
+                            )}
+                          </div>
+                          <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                            {item.title || item.name}
+                          </h5>
                         </div>
-                        <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-cyan-400 transition-colors leading-tight">
-                          {item.title || item.name}
-                        </h5>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -15247,28 +15174,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                      {movies.map((movie) => (
+                      {movies.map((movie) => {
+                        const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
+                        return (
                         <div
                           key={`tv-fallback-movie-${movie.id}`}
                           onClick={() => handleSelectMovie(movie)}
-                          className="group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                          className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
-                          <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                            {movie.poster_path ? (
+                          <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
+                            {posterUrl ? (
                               <img
-                                src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${movie.poster_path}`}
+                                src={posterUrl}
                                 alt={movie.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                                }}
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                                 {movie.title}
                               </div>
                             )}
-                            <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>MOVIE</span>
                               <span>★ {movie.vote_average ? movie.vote_average.toFixed(1) : "8.0"}</span>
                             </div>
@@ -15281,7 +15211,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </p>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
@@ -15297,6 +15228,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {tvShows.map((show) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(show.id));
+                    const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
 
                     return (
                       <div 
@@ -15304,20 +15236,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         onClick={() => {
                           handleSelectTvShow(show);
                         }}
-                        className="group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                          {show.poster_path ? (
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
+                          {posterUrl ? (
                             <img 
-                              src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${show.poster_path}`} 
+                              src={posterUrl} 
                               alt={show.name || show.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                              }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                               {show.name || show.title}
                             </div>
                           )}
@@ -15335,17 +15268,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 rating: show.vote_average
                               });
                             }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg backdrop-blur-md transition-all z-10 cursor-pointer ${
+                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
                               isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40 scale-105"
-                                : "bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10"
+                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
+                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
                             }`}
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{show.vote_average ? show.vote_average.toFixed(1) : "N/A"}</span>
                           </div>
@@ -15389,7 +15322,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="space-y-4 pt-6 border-t border-amber-500/20 text-left animate-fadeIn">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <Film className="w-5 h-5 text-amber-400 animate-pulse" />
+                        <Film className="w-5 h-5 text-amber-400" />
                         <h4 className="text-sm font-bold uppercase tracking-wider text-amber-400 font-display">
                           🎬 Blockbuster Movies Matching "{searchQuery}" ({movies.length})
                         </h4>
@@ -15403,28 +15336,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                      {movies.slice(0, 10).map((movie) => (
+                      {movies.slice(0, 10).map((movie) => {
+                        const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
+                        return (
                         <div
                           key={`search-movie-also-${movie.id}`}
                           onClick={() => handleSelectMovie(movie)}
-                          className="group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.03] hover:shadow-xl active:scale-95 transition-all duration-300 flex flex-col justify-between"
+                          className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
-                          <div className="relative aspect-[2/3] bg-neutral-900 group-hover:opacity-90 transition-all">
-                            {movie.poster_path ? (
+                          <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
+                            {posterUrl ? (
                               <img
-                                src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${movie.poster_path}`}
+                                src={posterUrl}
                                 alt={movie.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                                }}
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center bg-zinc-800 text-xs text-gray-400">
+                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
                                 {movie.title}
                               </div>
                             )}
-                            <div className="absolute top-2 right-2 bg-black/80 backdrop-blur-md px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>MOVIE</span>
                               <span>★ {movie.vote_average ? movie.vote_average.toFixed(1) : "8.0"}</span>
                             </div>
@@ -15437,7 +15373,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </p>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -15699,11 +15636,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] text-amber-300 font-mono">Clear offline list?</span>
                       <button
-                        onClick={() => {
+                        onClick={async () => {
                           setOfflineSavedMedia([]);
                           safeRemoveStorage("arena_offline_media");
+                          await clearOfflineMediaBlobs();
+                          setOfflineVaultIds(new Set());
                           setIsConfirmingClearOffline(false);
-                          showToast("Offline media library cleared.", "info");
+                          showToast("Offline media vault & records cleared.", "info");
                         }}
                         className="px-2 py-0.5 bg-red-600 hover:bg-red-500 text-white rounded text-[10px] font-bold cursor-pointer"
                       >
@@ -15732,21 +15671,25 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <Download className="w-8 h-8 text-emerald-400 mx-auto opacity-60" />
                   <p className="text-xs font-bold text-gray-300">No direct MP4 / audio downloads saved yet.</p>
                   <p className="text-[11px] text-gray-500 max-w-sm mx-auto">
-                    Direct downloads appear here when saved. Standard feature films below use .torrent files &amp; Magnet links for 1DM, ADM, or uTorrent.
+                    Use "Save Offline in App (0 Data)" on any direct MP4 title to store it for offline viewing, or use Webtor in-browser / .torrent for full films below.
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {offlineSavedMedia.map((item, idx) => (
+                  {offlineSavedMedia.map((item, idx) => {
+                    const isCachedLocally = offlineVaultIds.has(String(item.id));
+                    return (
                     <div 
-                      key={idx}
+                      key={item.id || idx}
                       className="p-4 bg-neutral-950/95 border border-white/10 hover:border-emerald-500/60 rounded-2xl flex flex-col justify-between space-y-4 transition-all group shadow-lg"
                     >
                       <div className="flex space-x-3.5">
-                        {item.poster_path ? (
+                        {resolvePosterUrl(item.poster_path, "w185") ? (
                           <img 
-                            src={item.poster_path.startsWith('http') ? item.poster_path : `https://image.tmdb.org/t/p/w185${item.poster_path}`} 
+                            src={resolvePosterUrl(item.poster_path, "w185") || ""} 
                             alt={item.title} 
+                            loading="lazy"
+                            decoding="async"
                             className="w-14 h-20 object-cover rounded-xl border border-white/10 shrink-0 group-hover:scale-105 transition-transform"
                             referrerPolicy="no-referrer"
                           />
@@ -15756,9 +15699,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           </div>
                         )}
                         <div className="space-y-1.5 min-w-0 flex-1">
-                          <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-emerald-950 text-emerald-400 rounded border border-emerald-500/30 inline-block">
-                            {item.quality}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-emerald-950 text-emerald-400 rounded border border-emerald-500/30 inline-block">
+                              {item.quality}
+                            </span>
+                            {isCachedLocally && (
+                              <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 bg-teal-500/20 text-teal-300 rounded border border-teal-500/30">
+                                0-DATA READY
+                              </span>
+                            )}
+                          </div>
                           <h5 className="text-xs font-bold text-white truncate group-hover:text-emerald-400 transition-colors">{item.title}</h5>
                           <div className="flex items-center space-x-2 text-[10px] text-gray-400 font-mono">
                             <span>{item.fileSize}</span>
@@ -15768,45 +15718,61 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
+                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/5">
                         <button
-                          onClick={() => {
-                            // Instant offline playback in cinema player
-                            setSelectedMovie({
-                              id: item.imdb_id || item.id || `offline-${idx}`,
-                              title: item.title,
-                              name: item.title,
-                              overview: "Saved Offline Full Movie ready for seamless playback without internet.",
-                              poster_path: item.poster_path || "",
-                              backdrop_path: item.poster_path || "",
-                              vote_average: 9.2,
-                              release_date: "Offline Ready",
-                              videoUrl: item.streamUrl || `/api/video/file-stream?title=${encodeURIComponent(item.title)}&imdb_id=${encodeURIComponent(item.imdb_id || '')}`,
-                              isOffline: true
-                            });
-                          }}
-                          className="py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md active:scale-95"
+                          onClick={() => handlePlayOfflineRecord(item)}
+                          className="col-span-2 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md active:scale-95"
                         >
                           <Play className="w-3.5 h-3.5 fill-white" />
-                          <span>Play Offline 🍿</span>
+                          <span>{isCachedLocally ? "Play Offline (0 Data)" : "Play Direct MP4"}</span>
                         </button>
                         <button
-                          onClick={() => {
+                          onClick={async () => {
+                            if (isCachedLocally) {
+                              const rec = await getOfflineMediaBlob(String(item.id));
+                              if (rec?.blob) {
+                                triggerInAppBlobDownload(rec.blob, item.title, rec.mimeType?.startsWith("audio/") ? "m4a" : "mp4");
+                                showToast(`Exported "${item.title}" to device downloads!`, "success");
+                                return;
+                              }
+                            }
                             handleDirectInAppDownload(
                               item.streamUrl || `/api/video/file-stream?title=${encodeURIComponent(item.title)}&imdb_id=${encodeURIComponent(item.imdb_id || '')}`,
                               item.title,
                               "mp4",
-                              { poster_path: item.poster_path, media_type: item.media_type, id: item.id, imdb_id: item.imdb_id }
+                              { poster_path: item.poster_path, media_type: item.media_type, id: item.id, imdb_id: item.imdb_id },
+                              isCachedLocally ? "device" : "in_app"
                             );
                           }}
-                          className="py-2 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-1.5"
+                          className="py-2 bg-white/5 hover:bg-white/10 text-gray-200 hover:text-white border border-white/10 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1"
+                          title={isCachedLocally ? "Save copy to Files app" : "Cache inside app for offline"}
                         >
                           <Download className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Save Again 📥</span>
+                          <span>{isCachedLocally ? "Export" : "Cache"}</span>
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await deleteOfflineMediaBlob(String(item.id));
+                            setOfflineVaultIds((prev) => {
+                              const next = new Set(prev);
+                              next.delete(String(item.id));
+                              return next;
+                            });
+                            setOfflineSavedMedia((prev) => {
+                              const updated = prev.filter((p) => String(p.id) !== String(item.id));
+                              try { localStorage.setItem("arena_offline_media", JSON.stringify(updated)); } catch {}
+                              return updated;
+                            });
+                            showToast(`Removed "${item.title}" from offline vault.`, "info");
+                          }}
+                          className="col-span-3 py-1.5 text-[10px] font-mono text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Remove from Offline Vault
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>
@@ -16786,12 +16752,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                            ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-400" 
                            : "bg-teal-500/15 border-teal-500/30 text-teal-400";
 
-                    let imageUrl = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=300";
-                    if (item.posterPath) {
-                      imageUrl = item.posterPath.startsWith("http") 
-                        ? item.posterPath 
-                        : `https://image.tmdb.org/t/p/w300${item.posterPath}`;
-                    }
+                    const imageUrl = resolvePosterUrl(item.posterPath, "w300");
 
                     return (
                       <div 
@@ -16799,7 +16760,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         onClick={() => handleResumeFromHistory(item)}
                         className="group bg-[#080a10] border border-white/10 hover:border-teal-400/60 rounded-2xl overflow-hidden shadow-xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/60">
+                        <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/60" style={getPosterFallbackGradient(item.title)}>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -16811,13 +16772,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <Trash className="w-3.5 h-3.5" />
                           </button>
 
-                          <img 
-                            src={imageUrl} 
-                            alt={item.title}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
+                          {imageUrl ? (
+                            <img 
+                              src={imageUrl} 
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs font-bold text-zinc-200">{item.title}</div>
+                          )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
                           
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
@@ -17002,13 +16969,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <X className="w-3.5 h-3.5" />
                           </button>
 
-                          <img 
-                            src={item.thumbnail || (item.poster_path?.startsWith("http") ? item.poster_path : item.poster_path ? `https://image.tmdb.org/t/p/w300${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80")} 
-                            alt={item.title || item.name}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
+                          {resolvePosterUrl(item.thumbnail || item.poster_path, "w300") ? (
+                            <img 
+                              src={resolvePosterUrl(item.thumbnail || item.poster_path, "w300") || ""} 
+                              alt={item.title || item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs font-bold text-zinc-200">{item.title || item.name}</div>
+                          )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
                           
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
@@ -17099,12 +17072,20 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         className="p-3.5 bg-white/5 hover:bg-white/10 border border-white/5 hover:border-amber-500/30 rounded-2xl flex items-center justify-between gap-4 transition-all"
                       >
                         <div className="flex items-center space-x-3.5 min-w-0">
-                          <div className="w-10 h-14 bg-black rounded-lg overflow-hidden shrink-0 border border-white/10">
-                            <img 
-                              src={item.posterPath ? (item.posterPath.startsWith("http") ? item.posterPath : `https://image.tmdb.org/t/p/w92${item.posterPath}`) : "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=200"}
-                              alt={item.title}
-                              className="w-full h-full object-cover"
-                            />
+                          <div className="w-10 h-14 bg-black rounded-lg overflow-hidden shrink-0 border border-white/10 flex items-center justify-center" style={getPosterFallbackGradient(item.title)}>
+                            {resolvePosterUrl(item.posterPath, "w92") ? (
+                              <img 
+                                src={resolvePosterUrl(item.posterPath, "w92") || ""}
+                                alt={item.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                              />
+                            ) : (
+                              <span className="text-[10px]">🎬</span>
+                            )}
                           </div>
 
                           <div className="min-w-0 text-left">
@@ -17592,12 +17573,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400" 
                           : "bg-teal-500/10 border-teal-500/30 text-teal-400";
 
-                    let imageUrl = "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=350";
-                    if (item.posterPath) {
-                      imageUrl = item.posterPath.startsWith("http") 
-                        ? item.posterPath 
-                        : `https://image.tmdb.org/t/p/w300${item.posterPath}`;
-                    }
+                    const imageUrl = resolvePosterUrl(item.posterPath, "w300");
 
                     return (
                       <div 
@@ -17605,26 +17581,32 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         className="bg-neutral-950 border-2 border-white/5 hover:border-teal-500/30 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between group shadow-lg text-left"
                       >
                         {/* Artwork section */}
-                        <div className="relative aspect-[16/10] bg-neutral-900 overflow-hidden">
+                        <div className="relative aspect-[16/10] bg-neutral-900 overflow-hidden" style={getPosterFallbackGradient(item.title)}>
                           {/* Delete Individual Item Button */}
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               handleDeleteFromHistory(item.id);
                             }}
-                            className="absolute top-2.5 right-2.5 z-30 p-2 rounded-full bg-red-600/90 hover:bg-red-700 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center"
+                            className="absolute top-2.5 right-2.5 z-30 p-2 rounded-full bg-red-600/90 hover:bg-red-700 text-white border border-white/20 shadow-lg transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center"
                             title="Remove this item from history"
                           >
                             <Trash className="w-3.5 h-3.5 text-white" />
                           </button>
 
-                          <img 
-                            src={imageUrl} 
-                            alt={item.title} 
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-500 opacity-80"
-                            referrerPolicy="no-referrer"
-                          />
+                          {imageUrl ? (
+                            <img 
+                              src={imageUrl} 
+                              alt={item.title} 
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-500 opacity-80"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs font-bold text-zinc-200">{item.title}</div>
+                          )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent"></div>
                           
                           {/* Left type badge */}
@@ -18280,6 +18262,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           </div>
         )}
 
+        </Suspense>
       </main>
 
       {/* SINGLE MOVIE DETAILS MODAL SCREEN */}
@@ -18358,17 +18341,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* Compact Header Cover Area with Aspect-Ratio */}
             <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0">
               <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c10] via-[#0a0c10]/40 to-transparent z-10"></div>
-              {selectedMovie.backdrop_path ? (
+              {resolveBackdropUrl(selectedMovie.backdrop_path, isDataSaver ? "w300" : "w780") ? (
                 <img 
-                  src={`https://image.tmdb.org/t/p/${isDataSaver ? "w300" : "w780"}${selectedMovie.backdrop_path}`} 
+                  src={resolveBackdropUrl(selectedMovie.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
                   alt={selectedMovie.title}
                   className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
                 />
-              ) : selectedMovie.poster_path ? (
+              ) : resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) ? (
                 <img 
-                  src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${selectedMovie.poster_path}`} 
+                  src={resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) || ""} 
                   alt={selectedMovie.title}
                   className="w-full h-full object-cover blur-sm opacity-50"
+                  referrerPolicy="no-referrer"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-500">
@@ -18463,10 +18448,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     ]).slice(0, 10).map((actor: any, idx: number) => (
                       <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-cyan-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
                         <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-cyan-500/30 group-hover:border-cyan-400 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
-                          {actor.profile_path ? (
+                          {resolvePosterUrl(actor.profile_path, "w185") ? (
                             <img
-                              src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`}
+                              src={resolvePosterUrl(actor.profile_path, "w185") || ""}
                               alt={actor.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                               onError={(e) => {
                                 (e.target as HTMLElement).style.display = 'none';
@@ -18593,7 +18581,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         handleOpenMediaDownload({
                           title: selectedMovie.title || selectedMovie.name,
                           media_type: 'movie',
-                          imdb_id: selectedMovie.imdb_id,
+                          imdb_id: selectedMovie.imdb_id || (movieDetails?.id === selectedMovie?.id ? movieDetails?.imdb_id : undefined),
                           tmdb_id: selectedMovie.id,
                           poster_path: selectedMovie.poster_path,
                           video_url: selectedMovie.videoUrl
@@ -18704,36 +18692,46 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest">
                   💬 Community Hub Reviews
                 </h5>
-                <ReviewsHub 
-                  movieId={String(selectedMovie.id)} 
-                  movieTitle={selectedMovie.title} 
-                  currentUserProfile={appProfile} 
-                />
+                <Suspense fallback={null}>
+                  <ReviewsHub 
+                    movieId={String(selectedMovie.id)} 
+                    movieTitle={selectedMovie.title} 
+                    currentUserProfile={appProfile} 
+                  />
+                </Suspense>
               </div>
 
               {/* Similar Genre Recommendations */}
               {recommendations && recommendations.length > 0 && (
                 <div className="pt-6 border-t border-white/5 space-y-4">
                   <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest flex items-center space-x-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
                     <span>🍿 Match Mix (Similar Genre Recommendations)</span>
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {recommendations.slice(0, 4).map((rec) => (
+                    {recommendations.slice(0, 4).map((rec) => {
+                      const recPoster = resolvePosterUrl(rec.poster_path, "w185");
+                      return (
                       <div 
                         key={rec.id}
                         className="bg-[#0b0c10] border border-white/5 hover:border-cyan-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
                           handleSelectMovie(rec as any);
-                          // Keep modal open but load new movie details
                         }}
                       >
-                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative">
-                          <img 
-                            src={rec.poster_path ? `https://image.tmdb.org/t/p/w185${rec.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"} 
-                            alt={rec.title} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
-                          />
+                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(rec.title || rec.name || "Movie")}>
+                          {recPoster ? (
+                            <img 
+                              src={recPoster} 
+                              alt={rec.title} 
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.title || rec.name}</div>
+                          )}
                         </div>
                         <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-cyan-400 transition-colors">
                           {rec.title || rec.name}
@@ -18742,7 +18740,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           ★ {rec.vote_average ? rec.vote_average.toFixed(1) : "7.9"}
                         </p>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -18831,17 +18830,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* Compact Header Cover Area with Aspect-Ratio */}
             <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0">
               <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c10] via-[#0a0c10]/40 to-transparent z-10"></div>
-              {selectedTvShow.backdrop_path ? (
+              {resolveBackdropUrl(selectedTvShow.backdrop_path, isDataSaver ? "w300" : "w780") ? (
                 <img 
-                  src={`https://image.tmdb.org/t/p/${isDataSaver ? "w300" : "w780"}${selectedTvShow.backdrop_path}`} 
+                  src={resolveBackdropUrl(selectedTvShow.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
                   alt={selectedTvShow.name || selectedTvShow.title}
                   className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
                 />
-              ) : selectedTvShow.poster_path ? (
+              ) : resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) ? (
                 <img 
-                  src={`https://image.tmdb.org/t/p/${tmdbPosterSize}${selectedTvShow.poster_path}`} 
+                  src={resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) || ""} 
                   alt={selectedTvShow.name || selectedTvShow.title}
                   className="w-full h-full object-cover blur-sm opacity-50"
+                  referrerPolicy="no-referrer"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-400">
@@ -18927,10 +18928,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     ]).slice(0, 10).map((actor: any, idx: number) => (
                       <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-cyan-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
                         <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-cyan-500/30 group-hover:border-cyan-400 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
-                          {actor.profile_path ? (
+                          {resolvePosterUrl(actor.profile_path, "w185") ? (
                             <img
-                              src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`}
+                              src={resolvePosterUrl(actor.profile_path, "w185") || ""}
                               alt={actor.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                               onError={(e) => {
                                 (e.target as HTMLElement).style.display = 'none';
@@ -19128,7 +19132,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     handleOpenMediaDownload({
                       title: selectedTvShow.name || selectedTvShow.title,
                       media_type: "tv",
-                      imdb_id: selectedTvShow.imdb_id,
+                      imdb_id: selectedTvShow.imdb_id || tvDetails?.external_ids?.imdb_id || tvDetails?.imdb_id,
                       tmdb_id: selectedTvShow.id,
                       poster_path: selectedTvShow.poster_path,
                       season: season,
@@ -19278,36 +19282,46 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest">
                   💬 Community Hub Reviews
                 </h5>
-                <ReviewsHub 
-                  movieId={String(selectedTvShow.id)} 
-                  movieTitle={selectedTvShow.name || selectedTvShow.title || "Selected series"} 
-                  currentUserProfile={appProfile} 
-                />
+                <Suspense fallback={null}>
+                  <ReviewsHub 
+                    movieId={String(selectedTvShow.id)} 
+                    movieTitle={selectedTvShow.name || selectedTvShow.title || "Selected series"} 
+                    currentUserProfile={appProfile} 
+                  />
+                </Suspense>
               </div>
 
               {/* Similar Genre Recommendations */}
               {recommendations && recommendations.length > 0 && (
                 <div className="pt-6 border-t border-white/5 space-y-4">
                   <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest flex items-center space-x-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
                     <span>🍿 Match Mix (Similar Genre Recommendations)</span>
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {recommendations.slice(0, 4).map((rec) => (
+                    {recommendations.slice(0, 4).map((rec) => {
+                      const recPoster = resolvePosterUrl(rec.poster_path, "w185");
+                      return (
                       <div 
                         key={rec.id}
                         className="bg-[#0b0c10] border border-white/5 hover:border-cyan-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
                           handleSelectTvShow(rec as any);
-                          // Keep modal open but load new TV show details
                         }}
                       >
-                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative">
-                          <img 
-                            src={rec.poster_path ? `https://image.tmdb.org/t/p/w185${rec.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"} 
-                            alt={rec.name || rec.title} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
-                          />
+                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(rec.name || rec.title || "Series")}>
+                          {recPoster ? (
+                            <img 
+                              src={recPoster} 
+                              alt={rec.name || rec.title} 
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.name || rec.title}</div>
+                          )}
                         </div>
                         <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-cyan-400 transition-colors">
                           {rec.name || rec.title}
@@ -19316,7 +19330,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           ★ {rec.vote_average ? rec.vote_average.toFixed(1) : "7.9"}
                         </p>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -20185,9 +20200,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Selected Media Item Preview Card */}
             <div className="flex items-center space-x-3 p-3 bg-neutral-900/90 rounded-2xl border border-white/10">
-              {activeDownloadMedia.poster_path ? (
+              {resolvePosterUrl(activeDownloadMedia.poster_path, "w185") ? (
                 <img
-                  src={activeDownloadMedia.poster_path.startsWith('http') ? activeDownloadMedia.poster_path : `https://image.tmdb.org/t/p/w185${activeDownloadMedia.poster_path}`}
+                  src={resolvePosterUrl(activeDownloadMedia.poster_path, "w185") || ""}
                   alt={activeDownloadMedia.title}
                   className="w-12 h-16 object-cover rounded-xl border border-white/10 shrink-0 shadow-md"
                   referrerPolicy="no-referrer"
@@ -20238,20 +20253,56 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
             )}
 
+            {/* Category Filter Tabs */}
+            {!isMediaDownloadLoading && mediaDownloadOptions.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { id: "all" as const, label: `All (${mediaDownloadOptions.length})` },
+                  { id: "direct" as const, label: `Direct MP4 (${mediaDownloadOptions.filter((o) => o.type === "direct_mp4").length})` },
+                  { id: "torrent" as const, label: `In-Browser / P2P (${mediaDownloadOptions.filter((o) => o.type === "torrent_file").length})` },
+                  { id: "portal" as const, label: `Stream Nodes (${mediaDownloadOptions.filter((o) => o.type === "external_link").length})` },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDownloadActiveTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors border ${
+                      downloadActiveTab === tab.id
+                        ? "bg-emerald-500 text-black border-emerald-400"
+                        : "bg-white/5 text-gray-300 border-white/10 hover:bg-white/10"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Download Options List */}
             <div className="space-y-2.5 max-h-[45vh] overflow-y-auto pr-1">
               {isMediaDownloadLoading ? (
                 <div className="py-10 flex flex-col items-center justify-center space-y-2 text-gray-400">
                   <Loader2 className="w-7 h-7 animate-spin text-emerald-400" />
-                  <span className="text-xs font-mono">Searching verified mirrors &amp; magnets...</span>
+                  <span className="text-xs font-mono">Searching direct MP4s, Webtor &amp; verified mirrors...</span>
                 </div>
-              ) : mediaDownloadOptions.length === 0 ? (
-                <div className="p-5 text-center bg-neutral-900/60 border border-white/10 rounded-2xl space-y-2">
-                  <p className="text-xs font-bold text-gray-300">No download files indexed for this release yet.</p>
-                  <p className="text-[11px] text-gray-500">You can stream it immediately online in HD using the button below.</p>
-                </div>
-              ) : (
-                mediaDownloadOptions.map((opt, idx) => (
+              ) : (() => {
+                const visibleOptions = mediaDownloadOptions.filter((opt) => {
+                  if (downloadActiveTab === "direct") return opt.type === "direct_mp4";
+                  if (downloadActiveTab === "torrent") return opt.type === "torrent_file";
+                  if (downloadActiveTab === "portal") return opt.type === "external_link";
+                  return true;
+                });
+
+                if (visibleOptions.length === 0) {
+                  return (
+                    <div className="p-5 text-center bg-neutral-900/60 border border-white/10 rounded-2xl space-y-2">
+                      <p className="text-xs font-bold text-gray-300">No download files found in this category yet.</p>
+                      <p className="text-[11px] text-gray-500">Try another filter tab above or stream online in HD right below.</p>
+                    </div>
+                  );
+                }
+
+                return visibleOptions.map((opt, idx) => (
                   <div key={idx} className="p-3 bg-neutral-900/80 border border-white/10 hover:border-emerald-500/40 rounded-2xl space-y-2 transition-all">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -20267,55 +20318,90 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </div>
 
                     {opt.type === "direct_mp4" && (
-                      <button
-                        onClick={() => handleDirectInAppDownload(
-                          opt.url,
-                          activeDownloadMedia.title,
-                          "mp4",
-                          {
-                            poster_path: activeDownloadMedia.poster_path,
-                            media_type: activeDownloadMedia.media_type,
-                            id: String(activeDownloadMedia.id || activeDownloadMedia.tmdb_id || ""),
-                            imdb_id: activeDownloadMedia.imdb_id,
-                            quality: opt.quality
-                          }
-                        )}
-                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Save MP4 Directly to Device</span>
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => handleDirectInAppDownload(
+                            opt.url,
+                            activeDownloadMedia.title,
+                            "mp4",
+                            {
+                              poster_path: activeDownloadMedia.poster_path,
+                              media_type: activeDownloadMedia.media_type,
+                              id: String(activeDownloadMedia.id || activeDownloadMedia.tmdb_id || ""),
+                              imdb_id: activeDownloadMedia.imdb_id,
+                              quality: opt.quality
+                            },
+                            "in_app"
+                          )}
+                          className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-md"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Save Offline in App (0 Data)</span>
+                        </button>
+                        <button
+                          onClick={() => handleDirectInAppDownload(
+                            opt.url,
+                            activeDownloadMedia.title,
+                            "mp4",
+                            {
+                              poster_path: activeDownloadMedia.poster_path,
+                              media_type: activeDownloadMedia.media_type,
+                              id: String(activeDownloadMedia.id || activeDownloadMedia.tmdb_id || ""),
+                              imdb_id: activeDownloadMedia.imdb_id,
+                              quality: opt.quality
+                            },
+                            "device"
+                          )}
+                          className="w-full py-2.5 px-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all border border-white/10"
+                        >
+                          <Download className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Save MP4 to Files</span>
+                        </button>
+                      </div>
                     )}
 
                     {opt.type === "torrent_file" && (
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <a
-                          href={sanitizeExternalUrl(opt.url, { allowRelative: true }) || "#"}
-                          download
-                          className="py-2 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
-                        >
-                          📥 .Torrent
-                        </a>
-                        <a
-                          href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
-                          className="py-2 px-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
-                        >
-                          🧲 1DM / Magnet
-                        </a>
-                        <button
-                          onClick={async () => {
-                            if (opt.magnet) {
-                              const ok = await safeCopyText(opt.magnet);
-                              if (ok) {
-                                setCopiedLinkIndex(idx);
-                                setTimeout(() => setCopiedLinkIndex(null), 1500);
+                      <div className="space-y-1.5">
+                        {opt.webPlayerUrl && sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false }) && (
+                          <a
+                            href={sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>Save / Watch Directly in Browser (No App Needed)</span>
+                          </a>
+                        )}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <a
+                            href={sanitizeExternalUrl(opt.url, { allowRelative: true }) || "#"}
+                            download
+                            className="py-2 px-2 bg-white/10 hover:bg-emerald-600/80 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                          >
+                            .Torrent
+                          </a>
+                          <a
+                            href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
+                            className="py-2 px-2 bg-purple-600/80 hover:bg-purple-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                          >
+                            1DM / Magnet
+                          </a>
+                          <button
+                            onClick={async () => {
+                              if (opt.magnet) {
+                                const ok = await safeCopyText(opt.magnet);
+                                if (ok) {
+                                  setCopiedLinkIndex(idx);
+                                  setTimeout(() => setCopiedLinkIndex(null), 1500);
+                                }
                               }
-                            }
-                          }}
-                          className="py-2 px-2 bg-white/10 hover:bg-white/20 text-gray-200 rounded-xl text-[11px] font-bold text-center cursor-pointer transition-all"
-                        >
-                          {copiedLinkIndex === idx ? "✓ Copied" : "📋 Copy"}
-                        </button>
+                            }}
+                            className="py-2 px-2 bg-white/10 hover:bg-white/20 text-gray-200 rounded-xl text-[11px] font-bold text-center cursor-pointer transition-all"
+                          >
+                            {copiedLinkIndex === idx ? "✓ Copied" : "Copy Link"}
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -20326,12 +20412,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         rel="noopener noreferrer"
                         className="block w-full py-2 bg-cyan-600/80 hover:bg-cyan-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
                       >
-                        ⚡ Open Stream Node (1DM / ADM)
+                        Open Stream Node (1DM / ADM)
                       </a>
                     )}
                   </div>
-                ))
-              )}
+                ));
+              })()}
             </div>
 
             {/* Watch Online Action */}
@@ -20364,9 +20450,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         </div>
       )}
 
-      {/* 🚀 STANDALONE IN-APP DIRECT DOWNLOAD TELEMETRY HUD */}
+      {/* STANDALONE IN-APP DIRECT DOWNLOAD PROGRESS & CANCEL HUD */}
       {isDownloadingState === "downloading-file" && !activeDownloadSong && (
-        <div className="fixed inset-0 z-[700] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[700] bg-black/85 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
           <div className="bg-[#0b0d13] border border-emerald-500/40 rounded-3xl w-full max-w-md p-6 space-y-5 shadow-2xl relative overflow-hidden">
             <div className="flex flex-col items-center justify-center space-y-4">
               <div className="relative w-20 h-20 flex items-center justify-center">
@@ -20377,7 +20463,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="text-center space-y-2 w-full">
                 <h4 className="text-sm font-black text-white truncate px-2">{downloadItemTitle || "Media File"}</h4>
                 <p className="text-[11px] text-emerald-400 font-mono font-semibold">
-                  {downloadTimeRemainingStr} • {downloadDownloadedSize}
+                  {downloadTimeRemainingStr} • {downloadDownloadedSize} {downloadSpeedMBps ? `(${downloadSpeedMBps})` : ""}
                 </p>
 
                 <div className="w-full h-2.5 bg-neutral-900 rounded-full overflow-hidden border border-emerald-500/40 p-0.5">
@@ -20387,6 +20473,65 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   />
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={handleCancelActiveDownload}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-red-600/80 text-zinc-200 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                Cancel Download
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BUILT-IN OFFLINE & DIRECT MP4 PLAYER OVERLAY */}
+      {offlinePlayerItem && (
+        <div
+          className="fixed inset-0 z-[720] bg-black/95 flex items-center justify-center p-4"
+          onClick={handleCloseOfflinePlayer}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl bg-[#0b0d14] border border-emerald-500/40 rounded-3xl overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+              <div className="min-w-0 pr-3">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold uppercase">
+                    {offlinePlayerItem.isCachedLocally ? "OFFLINE VAULT • 0 DATA" : "DIRECT STREAM"}
+                  </span>
+                </div>
+                <h4 className="text-sm sm:text-base font-black text-white truncate mt-1">{offlinePlayerItem.title}</h4>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseOfflinePlayer}
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                aria-label="Close offline player"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-black flex items-center justify-center p-2 sm:p-4">
+              {offlinePlayerItem.isAudio ? (
+                <audio
+                  src={offlinePlayerItem.src}
+                  controls
+                  autoPlay
+                  className="w-full my-8"
+                />
+              ) : (
+                <video
+                  src={offlinePlayerItem.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full max-h-[70vh] rounded-xl bg-black"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -20530,68 +20675,183 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         </div>
       </footer>
 
-      {/* 📱 MOVIE ARENA MOBILE BOTTOM DOCK (Clean, High-Touch, 0-Lag Mobile Navigation for Phones) */}
+      {/* Clean 4-Tab Mobile Bottom Navigation Dock */}
       <nav 
         id="movie-arena-mobile-bottom-nav" 
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#08090f]/95 backdrop-blur-xl border-t border-white/10 px-2 py-1.5 flex items-center justify-around safe-area-bottom shadow-[0_-10px_25px_rgba(0,0,0,0.8)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#090b12]/98 border-t border-white/10 grid grid-cols-4 pb-safe shadow-[0_-8px_20px_rgba(0,0,0,0.85)]"
         aria-label="Mobile Navigation"
       >
         <button
-          onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all cursor-pointer ${
-            activeTab === "movies" ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+          type="button"
+          onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            activeTab === "movies" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Film className="w-4 h-4 mb-0.5" />
-          <span className="text-[10px] tracking-tight">Movies</span>
+          <Film className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Movies</span>
         </button>
 
         <button
-          onClick={() => { switchTabWithAnimation("football_center"); setSearchQuery(""); }}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all cursor-pointer relative ${
-            activeTab === "football_center" ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+          type="button"
+          onClick={() => { switchTabWithAnimation("football_center"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            activeTab === "football_center" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Trophy className="w-4 h-4 mb-0.5" />
-          <span className="text-[10px] tracking-tight flex items-center gap-1">
-            Sports
-            <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>
-          </span>
+          <Trophy className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Sports</span>
         </button>
 
         <button
-          onClick={() => { switchTabWithAnimation("tv"); setSearchQuery(""); }}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all cursor-pointer ${
-            activeTab === "tv" ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+          type="button"
+          onClick={() => setIsExploreDrawerOpen(true)}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            isExploreDrawerOpen || !["movies", "football_center", "history"].includes(activeTab) ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Tv className="w-4 h-4 mb-0.5" />
-          <span className="text-[10px] tracking-tight">TV Shows</span>
+          <Layers className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Explore</span>
         </button>
 
         <button
-          onClick={() => { switchTabWithAnimation("wildlife"); setSearchQuery(""); }}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all cursor-pointer ${
-            activeTab === "wildlife" ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+          type="button"
+          onClick={() => { switchTabWithAnimation("history"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            activeTab === "history" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Compass className="w-4 h-4 mb-0.5" />
-          <span className="text-[10px] tracking-tight">Wildlife</span>
-        </button>
-
-        <button
-          onClick={() => {
-            const el = document.getElementById("dual-dropdown-control-bar");
-            if (el) {
-              el.scrollIntoView({ behavior: "smooth" });
-            }
-          }}
-          className="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-zinc-400 hover:text-white transition-all cursor-pointer"
-        >
-          <Layers className="w-4 h-4 mb-0.5 text-zinc-300" />
-          <span className="text-[10px] tracking-tight">Sections</span>
+          <Bookmark className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Library</span>
         </button>
       </nav>
+
+      {/* Slide-Up Explore All Hubs Drawer */}
+      {isExploreDrawerOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/75 flex items-end md:items-center justify-center p-0 md:p-6 animate-fadeIn"
+          onClick={() => setIsExploreDrawerOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-2xl max-h-[85vh] bg-[#0b0e17] border-t md:border border-white/15 rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col shadow-2xl"
+          >
+            <div className="pt-3 pb-3 px-5 border-b border-white/10 flex flex-col items-center gap-2 shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-white/20 md:hidden" />
+              <div className="w-full flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-black text-white uppercase tracking-wide font-display">Explore Movie Arena</h3>
+                  <p className="text-xs text-zinc-400">Tap any section to jump directly inside</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsExploreDrawerOpen(false)}
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
+                  aria-label="Close explore drawer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-left">
+              {[
+                {
+                  group: "Watch & Live",
+                  items: [
+                    { id: "movies", label: "Full Movies", icon: "🎬" },
+                    { id: "tv", label: "TV Shows & Series", icon: "📺" },
+                    { id: "football_center", label: "Football Center Live", icon: "⚽" },
+                    { id: "wildlife", label: "Wildlife Docs 4K", icon: "🦁" },
+                    { id: "coming_soon", label: "Coming Soon", icon: "📅" }
+                  ]
+                },
+                {
+                  group: "Specialized & Kids",
+                  items: [
+                    { id: "swahili", label: "Swahili DJ Dubs", icon: "🇰🇪" },
+                    { id: "anime", label: "Anime Universe", icon: "🥷" },
+                    { id: "kdrama", label: "K-Drama & C-Drama", icon: "🫰" },
+                    { id: "cartoons", label: "Cartoons & Toons", icon: "🎨" },
+                    { id: "j_kids", label: "J Kids Channel", icon: "🧸" },
+                    { id: "arena_tv", label: "Arena TV 24/7", icon: "👑" },
+                    { id: "highschool", label: "High School & Teen", icon: "🎒" },
+                    { id: "reality", label: "Reality TV", icon: "🏆" },
+                    { id: "short_films", label: "Short Films", icon: "🎞️" }
+                  ]
+                },
+                {
+                  group: "Music, Social & Library",
+                  items: [
+                    { id: "music", label: "Music & OSTs", icon: "🎵" },
+                    { id: "sync", label: "Watch Party Room", icon: "👥" },
+                    { id: "cast", label: "Link Smart TV", icon: "📡" },
+                    { id: "history", label: "History & Saved", icon: "🍿" },
+                    { id: "downloads", label: "Offline Downloads", icon: "📥" },
+                    { id: "guide", label: "App Guide", icon: "📖" },
+                    { id: "creator", label: "Meet Creator", icon: "❤️" }
+                  ]
+                }
+              ].map((section) => (
+                <div key={section.group} className="space-y-2">
+                  <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">{section.group}</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {section.items.map((hub) => {
+                      const isCurrent = activeTab === hub.id;
+                      return (
+                        <button
+                          key={hub.id}
+                          type="button"
+                          onClick={() => {
+                            switchTabWithAnimation(hub.id);
+                            setSearchQuery("");
+                            setIsExploreDrawerOpen(false);
+                          }}
+                          className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 text-xs font-bold cursor-pointer transition-colors ${
+                            isCurrent
+                              ? "bg-amber-500 text-black border-amber-400"
+                              : "bg-[#121622] hover:bg-[#1a1f30] text-zinc-200 border-white/10"
+                          }`}
+                        >
+                          <span className="text-base shrink-0">{hub.icon}</span>
+                          <span className="truncate">{hub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              <div className="pt-2 border-t border-white/10 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setIsExploreDrawerOpen(false); setIsVoiceCallOpen(true); }}
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                >
+                  <Mic className="w-4 h-4 text-cyan-400" />
+                  <span>Arena AI Voice</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsExploreDrawerOpen(false); setIsSettingsModalOpen(true); }}
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                >
+                  <Settings className="w-4 h-4 text-amber-400" />
+                  <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsExploreDrawerOpen(false); setShowShareModal(true); }}
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4 text-emerald-400" />
+                  <span>Share App</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )}
 
@@ -20913,10 +21173,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       )}
 
       {/* Embed App Modal */}
-      <EmbedAppModal isOpen={showEmbedModal} onClose={() => setShowEmbedModal(false)} />
+      {showEmbedModal && (
+        <Suspense fallback={null}>
+          <EmbedAppModal isOpen={showEmbedModal} onClose={() => setShowEmbedModal(false)} />
+        </Suspense>
+      )}
 
-      {/* 🍿 FLOATING POPCORN AI ASSISTANT (Bottom Left Overlay - Fully Responsive) */}
-      <div className="fixed bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-50 flex flex-col items-start space-y-3 font-sans max-w-[calc(100vw-32px)] sm:max-w-none">
+      {/* 🍿 FLOATING POPCORN AI ASSISTANT (Bottom Left Overlay - Cleared above Mobile Bottom Dock) */}
+      <div className="fixed bottom-20 md:bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-40 flex flex-col items-start space-y-3 font-sans max-w-[calc(100vw-32px)] sm:max-w-none pointer-events-none [&>*]:pointer-events-auto">
         {isPopcornOpen && (
           <div className="w-full sm:w-[380px] md:w-[420px] h-[500px] max-h-[calc(100vh-130px)] sm:max-h-[520px] bg-neutral-950/95 border border-pink-500/30 rounded-3xl p-4 flex flex-col justify-between shadow-[0_15px_50px_rgba(244,63,94,0.25)] backdrop-blur-2xl animate-slideUp text-left z-50 min-h-0">
             {/* Header panel */}
@@ -21341,26 +21605,30 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       </div>
 
       {/* 🎙️ ARENA AI / SUPER AI DIRECT VOICE CALL CONVERSATION MODAL (MASTER MODE ENABLED) */}
-      <SuperAiVoiceModal
-        isOpen={isVoiceCallOpen}
-        onClose={() => setIsVoiceCallOpen(false)}
-        isSuperAiMode={isSuperAiMode && isCeo}
-        setIsSuperAiMode={setIsSuperAiMode}
-        isCeo={isCeo}
-        executiveToken={executiveToken}
-        onRequestExecutiveUnlock={requestExecutiveUnlock}
-        onPlayMovie={(query) => handlePopcornPlay({ title: query })}
-        onSwitchServer={(srv) => {
-          updateEmbedServer(srv);
-        }}
-        onOpenTab={(tab) => setActiveTab(tab as any)}
-        onDebugServers={handleDebugServers}
-        onFixStream={handleAutoFixCurrentStream}
-        onToggleFeature={handleToggleFeature}
-        onAddChannel={handleAddChannel}
-        onRemoveChannel={handleRemoveChannel}
-        siteFeatures={siteFeatures}
-      />
+      {isVoiceCallOpen && (
+        <Suspense fallback={null}>
+          <SuperAiVoiceModal
+            isOpen={isVoiceCallOpen}
+            onClose={() => setIsVoiceCallOpen(false)}
+            isSuperAiMode={isSuperAiMode && isCeo}
+            setIsSuperAiMode={setIsSuperAiMode}
+            isCeo={isCeo}
+            executiveToken={executiveToken}
+            onRequestExecutiveUnlock={requestExecutiveUnlock}
+            onPlayMovie={(query) => handlePopcornPlay({ title: query })}
+            onSwitchServer={(srv) => {
+              updateEmbedServer(srv);
+            }}
+            onOpenTab={(tab) => setActiveTab(tab as any)}
+            onDebugServers={handleDebugServers}
+            onFixStream={handleAutoFixCurrentStream}
+            onToggleFeature={handleToggleFeature}
+            onAddChannel={handleAddChannel}
+            onRemoveChannel={handleRemoveChannel}
+            siteFeatures={siteFeatures}
+          />
+        </Suspense>
+      )}
 
       {/* 📡 REAL-TIME NETWORK OFFLINE OVERLAY SCREEN */}
       {isNetworkOffline && (
@@ -21423,114 +21691,130 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       )}
 
       {/* 👤 USER ACCOUNT & AUTH MODAL */}
-      <UserAccountModal
-        isOpen={showUserAccountModal}
-        onClose={() => setShowUserAccountModal(false)}
-        appProfile={appProfile}
-        setAppProfile={setAppProfile}
-        watchHistory={watchHistory}
-        trackedProgrammes={trackedProgrammes}
-        onPlayTvEpisode={handlePlayTvEpisode}
-        onPlayMovie={handleSelectMovie}
-        currentEmbedServer={currentEmbedServer}
-        onChangeEmbedServer={setCurrentEmbedServer}
-      />
+      {showUserAccountModal && (
+        <Suspense fallback={null}>
+          <UserAccountModal
+            isOpen={showUserAccountModal}
+            onClose={() => setShowUserAccountModal(false)}
+            appProfile={appProfile}
+            setAppProfile={setAppProfile}
+            watchHistory={watchHistory}
+            trackedProgrammes={trackedProgrammes}
+            onPlayTvEpisode={handlePlayTvEpisode}
+            onPlayMovie={handleSelectMovie}
+            currentEmbedServer={currentEmbedServer}
+            onChangeEmbedServer={setCurrentEmbedServer}
+          />
+        </Suspense>
+      )}
 
       {/* 🛡️ PLAY STORE COMPLIANCE & LEGAL MODAL */}
-      <PlayStoreComplianceModal
-        isOpen={isPlayStoreComplianceModalOpen}
-        onClose={() => setIsPlayStoreComplianceModalOpen(false)}
-        initialTab={playStoreComplianceTab}
-        currentUser={auth.currentUser}
-        appProfile={appProfile}
-        onAccountDeleted={() => {
-          setFirebaseUser(null);
-          setAppProfile(null);
-          setShowUserAccountModal(false);
-        }}
-      />
+      {isPlayStoreComplianceModalOpen && (
+        <Suspense fallback={null}>
+          <PlayStoreComplianceModal
+            isOpen={isPlayStoreComplianceModalOpen}
+            onClose={() => setIsPlayStoreComplianceModalOpen(false)}
+            initialTab={playStoreComplianceTab}
+            currentUser={auth.currentUser}
+            appProfile={appProfile}
+            onAccountDeleted={() => {
+              setFirebaseUser(null);
+              setAppProfile(null);
+              setShowUserAccountModal(false);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ⚙️ APP SETTINGS & UI LANGUAGE PREFERENCES MODAL */}
-      <AppSettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        onOpenAcquisitionModal={() => setIsAcquisitionModalOpen(true)}
-        currentLanguage={appLanguage}
-        onLanguageChange={(code) => {
-          setAppLanguage(code);
-          safeSetStorage("arena_ui_language", code);
-        }}
-        currentServer={currentEmbedServer}
-        onServerChange={(srv) => updateEmbedServer(srv)}
-        isIntroEnabled={introAutoPlayEnabled}
-        onIntroToggle={(enabled) => setIntroAutoPlayEnabled(enabled)}
-        isAmbientGlowActive={isAmbientGlowActive}
-        onAmbientGlowToggle={(active) => setIsAmbientGlowActive(active)}
-        appTheme={appTheme}
-        onThemeChange={(theme) => {
-          setAppTheme(theme);
-          safeSetStorage("arena_app_theme", theme);
-        }}
-        autoPlayNext={autoPlayNext}
-        onAutoPlayNextToggle={(val) => {
-          setAutoPlayNext(val);
-          safeSetStorage("arena_autoplay_next", val ? "true" : "false");
-        }}
-        streamingQuality={streamingQuality}
-        onStreamingQualityChange={(q) => {
-          setStreamingQuality(q);
-          safeSetStorage("arena_streaming_quality", q);
-        }}
-        defaultSubtitleLang={defaultSubtitleLang}
-        onDefaultSubtitleLangChange={(lang) => {
-          setDefaultSubtitleLang(lang);
-          safeSetStorage("arena_default_sub", lang);
-        }}
-        bufferStrategy={bufferStrategy}
-        onBufferStrategyChange={(strat) => {
-          setBufferStrategy(strat);
-          safeSetStorage("arena_buffer_strategy", strat);
-        }}
-        isDataSaver={isDataSaver}
-        onDataSaverToggle={(enabled) => setDataSaverState(enabled)}
-        soundEffectsEnabled={soundEffectsEnabled}
-        onSoundEffectsToggle={(enabled) => {
-          setSoundEffectsEnabled(enabled);
-          safeSetStorage("arena_sound_effects", enabled ? "true" : "false");
-        }}
-        layoutDensity={layoutDensity}
-        onLayoutDensityChange={(density) => {
-          setLayoutDensity(density);
-          safeSetStorage("arena_layout_density", density);
-        }}
-        lowPowerMode={lowPowerMode}
-        onLowPowerModeToggle={(enabled) => {
-          setLowPowerMode(enabled);
-          safeSetStorage("arena_low_power", enabled ? "true" : "false");
-        }}
-        autoFailoverEnabled={autoFailoverEnabled}
-        onAutoFailoverToggle={(val) => {
-          setAutoFailoverEnabled(val);
-          safeSetStorage("arena_auto_failover", val ? "true" : "false");
-        }}
-        popcornAiDefault={popcornAiDefault}
-        onPopcornAiDefaultToggle={(val) => {
-          setPopcornAiDefault(val);
-          safeSetStorage("arena_popcorn_default", val ? "true" : "false");
-        }}
-        popcornAiLang={popcornAiLang}
-        onPopcornAiLangChange={(lang) => {
-          setPopcornAiLang(lang);
-          safeSetStorage("arena_popcorn_lang", lang);
-        }}
-      />
+      {isSettingsModalOpen && (
+        <Suspense fallback={null}>
+          <AppSettingsModal
+            isOpen={isSettingsModalOpen}
+            onClose={() => setIsSettingsModalOpen(false)}
+            onOpenAcquisitionModal={() => setIsAcquisitionModalOpen(true)}
+            currentLanguage={appLanguage}
+            onLanguageChange={(code) => {
+              setAppLanguage(code);
+              safeSetStorage("arena_ui_language", code);
+            }}
+            currentServer={currentEmbedServer}
+            onServerChange={(srv) => updateEmbedServer(srv)}
+            isIntroEnabled={introAutoPlayEnabled}
+            onIntroToggle={(enabled) => setIntroAutoPlayEnabled(enabled)}
+            isAmbientGlowActive={isAmbientGlowActive}
+            onAmbientGlowToggle={(active) => setIsAmbientGlowActive(active)}
+            appTheme={appTheme}
+            onThemeChange={(theme) => {
+              setAppTheme(theme);
+              safeSetStorage("arena_app_theme", theme);
+            }}
+            autoPlayNext={autoPlayNext}
+            onAutoPlayNextToggle={(val) => {
+              setAutoPlayNext(val);
+              safeSetStorage("arena_autoplay_next", val ? "true" : "false");
+            }}
+            streamingQuality={streamingQuality}
+            onStreamingQualityChange={(q) => {
+              setStreamingQuality(q);
+              safeSetStorage("arena_streaming_quality", q);
+            }}
+            defaultSubtitleLang={defaultSubtitleLang}
+            onDefaultSubtitleLangChange={(lang) => {
+              setDefaultSubtitleLang(lang);
+              safeSetStorage("arena_default_sub", lang);
+            }}
+            bufferStrategy={bufferStrategy}
+            onBufferStrategyChange={(strat) => {
+              setBufferStrategy(strat);
+              safeSetStorage("arena_buffer_strategy", strat);
+            }}
+            isDataSaver={isDataSaver}
+            onDataSaverToggle={(enabled) => setDataSaverState(enabled)}
+            soundEffectsEnabled={soundEffectsEnabled}
+            onSoundEffectsToggle={(enabled) => {
+              setSoundEffectsEnabled(enabled);
+              safeSetStorage("arena_sound_effects", enabled ? "true" : "false");
+            }}
+            layoutDensity={layoutDensity}
+            onLayoutDensityChange={(density) => {
+              setLayoutDensity(density);
+              safeSetStorage("arena_layout_density", density);
+            }}
+            lowPowerMode={lowPowerMode}
+            onLowPowerModeToggle={(enabled) => {
+              setLowPowerMode(enabled);
+              safeSetStorage("arena_low_power", enabled ? "true" : "false");
+            }}
+            autoFailoverEnabled={autoFailoverEnabled}
+            onAutoFailoverToggle={(val) => {
+              setAutoFailoverEnabled(val);
+              safeSetStorage("arena_auto_failover", val ? "true" : "false");
+            }}
+            popcornAiDefault={popcornAiDefault}
+            onPopcornAiDefaultToggle={(val) => {
+              setPopcornAiDefault(val);
+              safeSetStorage("arena_popcorn_default", val ? "true" : "false");
+            }}
+            popcornAiLang={popcornAiLang}
+            onPopcornAiLangChange={(lang) => {
+              setPopcornAiLang(lang);
+              safeSetStorage("arena_popcorn_lang", lang);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 💼 MOVIE ARENA COMMERCIAL ASSET & APP ACQUISITION MODAL */}
-      <AppAcquisitionModal
-        isOpen={isAcquisitionModalOpen}
-        onClose={() => setIsAcquisitionModalOpen(false)}
-        ownerEmail="mutinditechnologies@gmail.com"
-      />
+      {isAcquisitionModalOpen && (
+        <Suspense fallback={null}>
+          <AppAcquisitionModal
+            isOpen={isAcquisitionModalOpen}
+            onClose={() => setIsAcquisitionModalOpen(false)}
+            ownerEmail="mutinditechnologies@gmail.com"
+          />
+        </Suspense>
+      )}
 
       {/* Non-blocking Floating Toast Notifications */}
       {activeToasts.length > 0 && (

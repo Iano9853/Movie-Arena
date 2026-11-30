@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { resolvePosterUrl } from "../lib/mediaImage";
 import { 
   User as UserIcon, 
   Lock, 
@@ -864,10 +865,13 @@ export default function UserAccountModal({
                       className="bg-neutral-950 border border-white/5 hover:border-amber-500/60 rounded-xl overflow-hidden cursor-pointer group transition-all"
                     >
                       <div className="relative aspect-[16/9] bg-neutral-900">
-                        {item.poster_path ? (
+                        {resolvePosterUrl(item.poster_path, "w300") ? (
                           <img
-                            src={`https://image.tmdb.org/t/p/w300${item.poster_path}`}
+                            src={resolvePosterUrl(item.poster_path, "w300")!}
                             alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                           />
                         ) : (
@@ -929,10 +933,13 @@ export default function UserAccountModal({
                     >
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="w-10 h-10 rounded-lg bg-neutral-900 overflow-hidden shrink-0 border border-white/10">
-                          {item.posterPath ? (
+                          {resolvePosterUrl(item.posterPath, "w200") ? (
                             <img
-                              src={`https://image.tmdb.org/t/p/w200${item.posterPath}`}
+                              src={resolvePosterUrl(item.posterPath, "w200")!}
                               alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           ) : (
