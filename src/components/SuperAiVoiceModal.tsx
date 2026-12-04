@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import { auth } from "../lib/firebase";
+import { getValidIdToken } from "../lib/safeWeb";
 
 interface SuperAiVoiceModalProps {
   isOpen: boolean;
@@ -458,8 +459,14 @@ export default function SuperAiVoiceModal({
         return;
       }
 
-      // Query Gemini Voice Chat API
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      // Query Gemini Voice Chat API (wait for auth hydration to avoid early 401s)
+      const idToken = await getValidIdToken(auth);
+      if (!idToken && !executiveToken) {
+        const guestReply = "Please sign in with your Movie Arena account to activate live cloud voice AI.";
+        setAiSpokenText(guestReply);
+        setTurns(prev => [...prev, { role: "assistant", text: guestReply, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }]);
+        return;
+      }
       const res = await fetch("/api/ai/voice-chat", {
         method: "POST",
         headers: { 

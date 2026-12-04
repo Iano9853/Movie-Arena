@@ -14,7 +14,7 @@ import {
 import { db, auth } from "../lib/firebase";
 import { logFirestoreError, OperationType } from "../lib/firebaseErrors";
 import { STREAMING_SERVERS, normalizeServerId, buildCanonicalEmbedUrl } from "../lib/streamingServers";
-import { safeGetStorage, safeSetStorage, safeCopyText, getAppOrigin } from "../lib/safeWeb";
+import { safeGetStorage, safeSetStorage, safeCopyText, getAppOrigin, getValidIdToken } from "../lib/safeWeb";
 import AdShieldCinemaHUD from "./AdShieldCinemaHUD";
 
 interface Movie {
@@ -596,7 +596,7 @@ export default function SocialSyncRoom({ onPlayMovie, moviesList, initialRoomId 
 
     const syncRestRoom = async () => {
       try {
-        const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+        const idToken = await getValidIdToken(auth);
         if (!idToken) return;
         await fetch(`/api/social/rooms/${code}`, {
           method: "POST",
@@ -704,7 +704,7 @@ export default function SocialSyncRoom({ onPlayMovie, moviesList, initialRoomId 
 
       // 1. Try fastest API room mirror first
       try {
-        const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+        const idToken = await getValidIdToken(auth);
         if (idToken) {
           const apiRes = await fetch(`/api/social/rooms/${cleanCode}`, {
             headers: { Authorization: `Bearer ${idToken}` }

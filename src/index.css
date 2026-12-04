@@ -155,3 +155,30 @@ html.light-theme .border-white\/20 {
   }
 }
 
+/* Mobile responsiveness & GPU smoothness optimizations */
+button, a, [role="button"] {
+  touch-action: manipulation;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  html, body {
+    overscroll-behavior-y: contain;
+  }
+  [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .animate-ping,
+  .animate-ambient-glow {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ambient-glow {
+    animation: none !important;
+  }
+}

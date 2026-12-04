@@ -608,6 +608,30 @@ async function safeFetchExternal(
   throw new Error("Too many external redirects");
 }
 
+async function safeFetchExternalStream(
+  urlStr: string,
+  init: RequestInit = {},
+  connectTimeoutMs: number = 15000,
+  maxRedirects: number = 4
+): Promise<{ response: Response; finalUrl: string }> {
+  const controller = new AbortController();
+  const parentSignal = init.signal;
+  const onParentAbort = () => controller.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) controller.abort();
+    else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), connectTimeoutMs);
+  try {
+    const result = await safeFetchExternal(urlStr, { ...init, signal: controller.signal }, maxRedirects);
+    clearTimeout(timer);
+    return result;
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+}
+
 // Real-time synchronization store for TV CASTING and Watch Parties
 interface SyncRoomState {
   roomCode: string;
@@ -773,381 +797,392 @@ async function callNvidiaMinimax(messages: any[], systemPrompt: string, response
   }
 }
 
-// Cache or helper for fallbacks
+// Verified oEmbed-checked Kenyan Swahili & DJ Commentary catalog (zero 404/pop-song placeholders)
 const LOCAL_COMMENTARY_MOVIES = [
   {
-    id: "dj-afro-1",
-    title: "DJ Afro - Karate Ghost (Full Commentary Movie)",
+    id: "dj-afro-fighting-fish",
+    title: "DJ Afro - The Fighting Fish (Brawl) Action Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=500&auto=format&fit=crop&q=60",
-    description: "Action horror featuring full commentary by Kenya's legendary movie translator DJ Afro Amigos. High energy, comedy-packed action.",
-    youtubeId: "vB0X_C9fQWw",
+    thumbnail: "https://i.ytimg.com/vi/kuJe9TjAGf8/hqdefault.jpg",
+    description: "High-impact martial arts and street brawl action fully narrated in Swahili by Kenya's legendary DJ Afro Amigos.",
+    youtubeId: "kuJe9TjAGf8",
     category: "Action",
-    views: "145K",
+    views: "245K",
     duration: "1h 42m"
   },
   {
-    id: "dj-afro-2",
-    title: "DJ Afro - Drunken Master Special Commentary",
+    id: "dj-afro-guardians-moscow",
+    title: "DJ Afro - Guardians of Moscow Full Action Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1552168324-d612d779495f?w=500&auto=format&fit=crop&q=60",
-    description: "Classic martial arts masterfully translated and loaded with witty local Swahili and English punchlines.",
-    youtubeId: "J8C-8D4Iu7g",
-    category: "Comedy",
-    views: "98K",
-    duration: "1h 35m"
-  },
-  {
-    id: "dj-smith-1",
-    title: "DJ Smith - Extraction 2 Swahili Translate",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500&auto=format&fit=crop&q=60",
-    description: "Intense tactical combat sequence annotated and translated with DJ Smith's engaging commentary voiceover.",
-    youtubeId: "uCka0u9g5aQ",
+    thumbnail: "https://i.ytimg.com/vi/0omMo7DNQ1s/hqdefault.jpg",
+    description: "Explosive tactical action movie translated into lively Kiswahili and Sheng commentary by DJ Afro.",
+    youtubeId: "0omMo7DNQ1s",
     category: "Action",
-    views: "82K",
-    duration: "2h 05m"
-  },
-  {
-    id: "dj-migo-1",
-    title: "DJ Migo - Apocalypto Full Translated Movie",
-    dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1485846234645-a62644f84728?w=500&auto=format&fit=crop&q=60",
-    description: "Epic historical thriller narrated with high suspense style by the one and only DJ Migo.",
-    youtubeId: "Ym6pG_sM7jQ",
-    category: "Thriller",
-    views: "112K",
-    duration: "2h 19m"
-  },
-  {
-    id: "dj-afro-3",
-    title: "DJ Afro - Special Force Commander Swahili",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Gun battles and high stakes tactical operations dynamically narrated in typical Afro high-gear style.",
-    youtubeId: "n42XpTidN9I",
-    category: "Military",
-    views: "154K",
-    duration: "1h 50m"
-  },
-  {
-    id: "dj-afro-avengers",
-    title: "DJ Afro - Avengers Endgame Swahili Translated",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=500&auto=format&fit=crop&q=60",
-    description: "Marvel's superhero endgame masterpiece translated into Swahili with hilarious DJ Afro voice-over commentary.",
-    youtubeId: "b8A88G8XpAc",
-    category: "Sci-Fi",
-    views: "230K",
-    duration: "2h 15m"
-  },
-  {
-    id: "dj-afro-avatar",
-    title: "DJ Afro - Avatar Pandora Swahili Translation",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=500&auto=format&fit=crop&q=60",
-    description: "The alien forest tribe of Pandora decoded in native Swahili word loops. Packed with high visual graphics and commentary humor.",
-    youtubeId: "T-8N3V74w6Q",
-    category: "Adventure",
-    views: "190K",
-    duration: "2h 40m"
-  },
-  {
-    id: "dj-afro-fastx",
-    title: "DJ Afro - Fast X Swahili Full Action Movie",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1511919884226-fd3cad34687c?w=500&auto=format&fit=crop&q=60",
-    description: "High speed car stunts and Rome sequences fully detailed and narrated with classical Amigos style loops.",
-    youtubeId: "kJQP7kiw5Fk",
-    category: "Action",
-    views: "310K",
-    duration: "1h 55m"
-  },
-  {
-    id: "dj-smith-johnwick",
-    title: "DJ Smith - John Wick Chapter 4 Swahili",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Baba Yaga's ultimate high table battles in Paris fully explained, translated and annotated with tactical terminology.",
-    youtubeId: "OPf0YbXqDm0",
-    category: "Action",
-    views: "172K",
-    duration: "2h 30m"
-  },
-  {
-    id: "dj-migo-gladiator",
-    title: "DJ Migo - Gladiator Roman Empire Swahili",
-    dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1552168324-d612d779495f?w=500&auto=format&fit=crop&q=60",
-    description: "Epic sword fight and colosseum games described perfectly by DJ Migo. Rich historic narratives.",
-    youtubeId: "09R8_2nJtjg",
-    category: "History",
-    views: "148K",
-    duration: "2h 10m"
-  },
-  {
-    id: "dj-afro-undisputed",
-    title: "DJ Afro - Undisputed (Yuri Boyka Full Fight)",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1517466787929-bc90951d0974?w=500&auto=format&fit=crop&q=60",
-    description: "Fierce prison ring fight sequences featuring Yuri Boyka. Masterfully annotated with DJ Afro's high frequency boxing sound effects.",
-    youtubeId: "JGwWNGJdvx8",
-    category: "Action",
-    views: "215K",
+    views: "198K",
     duration: "1h 48m"
   },
   {
-    id: "dj-migo-prey",
-    title: "DJ Migo - Prey Alien Predator Swap Swahili",
-    dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1498038432885-c6f3f1b912ee?w=500&auto=format&fit=crop&q=60",
-    description: "Comanche tribe survival against a high-tech space hunter. Narrative tension kept high by DJ Migo.",
-    youtubeId: "fKopy74weus",
-    category: "Sci-Fi",
-    views: "93K",
+    id: "dj-afro-last-mission",
+    title: "DJ Afro - Last Mission (Jason Statham) Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/bPi9rdS_Cdg/hqdefault.jpg",
+    description: "Fast-paced espionage and hand-to-hand combat narrated with classic DJ Afro punchlines.",
+    youtubeId: "bPi9rdS_Cdg",
+    category: "Action",
+    views: "310K",
     duration: "1h 52m"
   },
   {
-    id: "dj-afro-transporter",
-    title: "DJ Afro - Transporter Jason Statham Swahili",
+    id: "dj-afro-army-of-one",
+    title: "DJ Afro - Army of One (Dolph Lundgren) Military Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500&auto=format&fit=crop&q=60",
-    description: "Package sorting and martial arts fighting by Frank Martin. Hilariously detailed inside the Amigos theater.",
-    youtubeId: "uCka0u9g5aQ",
+    thumbnail: "https://i.ytimg.com/vi/jW1moFK9AZ8/hqdefault.jpg",
+    description: "One-man military rescue mission decoded with hilarious DJ Afro sound effects and Swahili commentary.",
+    youtubeId: "jW1moFK9AZ8",
     category: "Action",
-    views: "124K",
-    duration: "1h 38m"
+    views: "176K",
+    duration: "1h 36m"
   },
   {
-    id: "dj-afro-rambo",
-    title: "DJ Afro - Rambo First Blood Swahili Special",
+    id: "dj-afro-arnold-action",
+    title: "DJ Afro - Arnold Schwarzenegger Classic Action Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=60",
-    description: "Sylvester Stallone's classic jungle warfare commentary. Perfect local Swahili dialects and rapid voiceovers.",
-    youtubeId: "Ym6pG_sM7jQ",
+    thumbnail: "https://i.ytimg.com/vi/eLEWtETBjEo/hqdefault.jpg",
+    description: "Heavy gunfire, one-liners, and explosive action scenes translated into Kiswahili by DJ Afro.",
+    youtubeId: "eLEWtETBjEo",
     category: "Action",
-    views: "185K",
+    views: "225K",
     duration: "1h 45m"
   },
   {
-    id: "dj-smith-commando",
-    title: "DJ Smith - Commando Classic Arnold Swahili",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&auto=format&fit=crop&q=60",
-    description: "One man army raid on island soldiers. DJ Smith breaks down the weapons cache configuration with professional layout commentary.",
-    youtubeId: "n42XpTidN9I",
-    category: "Military",
-    views: "205K",
-    duration: "1h 32m"
-  },
-  {
-    id: "dj-migo-troy",
-    title: "DJ Migo - Troy Spartan War Translation",
-    dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1485846234645-a62644f84728?w=500&auto=format&fit=crop&q=60",
-    description: "Achilles' epic warrior stance and Troy's wooden horse breach masterfully narrated by Migo.",
-    youtubeId: "vB0X_C9fQWw",
-    category: "History",
-    views: "167K",
-    duration: "2h 35m"
-  },
-  {
-    id: "dj-afro-ghostrider",
-    title: "DJ Afro - Ghost Rider Spirit of Vengeance",
+    id: "dj-afro-bahubali-2",
+    title: "DJ Afro - Bahubali 2 (Kihindi Swahili Commentary)",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=500&auto=format&fit=crop&q=60",
-    description: "Marvel's flaming skull biker translated. Packed with high speed sound loops and spiritual action breakdown.",
-    youtubeId: "J8C-8D4Iu7g",
-    category: "Fantasy",
-    views: "142K",
-    duration: "1h 50m"
-  },
-  {
-    id: "dj-smith-sniper",
-    title: "DJ Smith - Sniper Ultimate Marksman Swahili",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Surgical tactical shooting in high mountains. DJ Smith breaks down wind compensation and bullet flight patterns.",
-    youtubeId: "uCka0u9g5aQ",
-    category: "Military",
-    views: "118K",
-    duration: "1h 56m"
-  },
-  {
-    id: "dj-afro-dilwale",
-    title: "DJ Afro - Dilwale (Kihindi Swahili Commentary)",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1518676599625-58292f75960d?w=500&auto=format&fit=crop&q=60",
-    description: "Shah Rukh Khan and Kajol in classic high drama Bollywood action translated into hilarious native Swahili dialogue by DJ Afro.",
-    youtubeId: "b8A88G8XpAc",
+    thumbnail: "https://i.ytimg.com/vi/35EWYCU-Uhg/hqdefault.jpg",
+    description: "Epic Indian kingdom warfare and royal palace battles masterfully translated into Kiswahili.",
+    youtubeId: "35EWYCU-Uhg",
     category: "Kihindi",
-    views: "340K",
-    duration: "2h 35m"
+    views: "412K",
+    duration: "2h 28m"
   },
   {
-    id: "dj-smith-bahubali",
-    title: "DJ Smith - Bahubali The Beginning (Kihindi Swahili)",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=500&auto=format&fit=crop&q=60",
-    description: "Ancient Indian kingdom warfare and epic Mahishmati palace battles translated with precision tactics by DJ Smith.",
-    youtubeId: "09R8_2nJtjg",
+    id: "dj-afro-ghajini",
+    title: "DJ Afro - Ghajini (Kihindi Action Thriller Swahili)",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/2_ohefhc1mc/hqdefault.jpg",
+    description: "Bollywood blockbuster thriller packed with intense revenge twists and DJ Afro Amigos narration.",
+    youtubeId: "2_ohefhc1mc",
     category: "Kihindi",
     views: "290K",
-    duration: "2h 40m"
+    duration: "2h 18m"
   },
   {
-    id: "dj-young-k3g",
-    title: "DJ Young - Kabhi Khushi Kabhie Gham (Kihindi Romance)",
-    dj: "DJ Young",
-    thumbnail: "https://images.unsplash.com/photo-1522673607200-164d1b6ce486?w=500&auto=format&fit=crop&q=60",
-    description: "Family romance and emotional music translated into soothing Swahili with humor and romantic tunes by DJ Young.",
-    youtubeId: "vB0X_C9fQWw",
-    category: "Romance",
-    views: "210K",
-    duration: "3h 10m"
-  },
-  {
-    id: "dj-afro-titanic",
-    title: "DJ Afro - Titanic Romance Swahili Special",
+    id: "dj-afro-chaava",
+    title: "DJ Afro - Chaava Kihindi Warrior Special Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1518676599625-58292f75960d?w=500&auto=format&fit=crop&q=60",
-    description: "Jack and Rose's legendary love story on the high seas translated into funny Swahili wordplay by DJ Afro.",
-    youtubeId: "T-8N3V74w6Q",
-    category: "Romance",
-    views: "195K",
-    duration: "3h 05m"
+    thumbnail: "https://i.ytimg.com/vi/f60C741o9-I/hqdefault.jpg",
+    description: "Fearless warrior drama and sword battles from India narrated with booming Swahili commentary.",
+    youtubeId: "f60C741o9-I",
+    category: "Kihindi",
+    views: "340K",
+    duration: "2h 15m"
   },
   {
-    id: "dj-mack-rushhour",
-    title: "DJ Mack - Rush Hour 3 (Action Comedy Swahili)",
-    dj: "DJ Mack",
-    thumbnail: "https://images.unsplash.com/photo-1552168324-d612d779495f?w=500&auto=format&fit=crop&q=60",
-    description: "Jackie Chan and Chris Tucker's Paris adventure narrated with rapid comedy commentary and karate banter by DJ Mack.",
-    youtubeId: "J8C-8D4Iu7g",
-    category: "Comedy",
-    views: "180K",
-    duration: "1h 31m"
-  },
-  {
-    id: "dj-afro-kungfuhustle",
-    title: "DJ Afro - Kung Fu Hustle (Karate Action Swahili)",
+    id: "dj-afro-kihindi-special",
+    title: "DJ Afro - Latest Kihindi Blockbuster Swahili",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1517466787929-bc90951d0974?w=500&auto=format&fit=crop&q=60",
-    description: "Axe gang vs Pig Sty Alley martial arts masters. Unbeatable kung fu slapstick translated by DJ Afro.",
-    youtubeId: "n42XpTidN9I",
-    category: "Karate",
-    views: "420K",
-    duration: "1h 39m"
+    thumbnail: "https://i.ytimg.com/vi/gu0ioCIFOrc/hqdefault.jpg",
+    description: "Heart-pounding Bollywood drama, stunts, and comedy loops translated by DJ Afro.",
+    youtubeId: "gu0ioCIFOrc",
+    category: "Kihindi",
+    views: "265K",
+    duration: "2h 05m"
   },
   {
-    id: "dj-smith-ipman4",
-    title: "DJ Smith - Ip Man 4 (Karate Swahili Commentary)",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Donnie Yen's Wing Chun grandmaster battles US Marines in San Francisco. Tactical martial arts breakdown by DJ Smith.",
-    youtubeId: "uCka0u9g5aQ",
-    category: "Karate",
-    views: "260K",
-    duration: "1h 47m"
-  },
-  {
-    id: "dj-afro-anaconda",
-    title: "DJ Afro - Anaconda Horror Jungle Swahili",
+    id: "dj-afro-student-year",
+    title: "DJ Afro - Student of the Year (Campus Kihindi Swahili)",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Giant Amazon snake hunt transformed into thrilling horror comedy by DJ Afro's iconic screams and commentary.",
-    youtubeId: "fKopy74weus",
-    category: "Horror",
-    views: "310K",
-    duration: "1h 29m"
-  },
-  {
-    id: "dj-afro-highschool-1",
-    title: "DJ Afro - High School Musical Drama Swahili",
-    dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=500&auto=format&fit=crop&q=60",
-    description: "Teen romance, campus drama and basketball championships translated into high-energy Swahili commentary by DJ Afro.",
-    youtubeId: "b8A88G8XpAc",
+    thumbnail: "https://i.ytimg.com/vi/hodiCTvSj8k/hqdefault.jpg",
+    description: "Campus rivalry, sports competitions, and high school comedy action in Swahili with DJ Afro.",
+    youtubeId: "hodiCTvSj8k",
     category: "High School",
-    views: "245K",
-    duration: "1h 48m"
-  },
-  {
-    id: "dj-smith-mean-girls",
-    title: "DJ Smith - Mean Girls High School Comedy Swahili",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=500&auto=format&fit=crop&q=60",
-    description: "The ultimate teen cliques and campus drama translated with sharp witty commentary and punchlines by DJ Smith.",
-    youtubeId: "09R8_2nJtjg",
-    category: "High School",
-    views: "198K",
-    duration: "1h 37m"
-  },
-  {
-    id: "dj-migo-karate-kid",
-    title: "DJ Migo - The Karate Kid High School Swahili",
-    dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=500&auto=format&fit=crop&q=60",
-    description: "New student battles high school bullies with Mr. Han's martial arts lessons. Narrated in intense Swahili flow by DJ Migo.",
-    youtubeId: "vB0X_C9fQWw",
-    category: "High School",
-    views: "310K",
+    views: "278K",
     duration: "2h 10m"
   },
   {
-    id: "dj-afro-cobra-kai",
-    title: "DJ Afro - Cobra Kai High School Tournaments Swahili",
+    id: "dj-afro-drunken-master",
+    title: "DJ Afro - Jackie Chan Drunken Master (Karate Swahili)",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&auto=format&fit=crop&q=60",
-    description: "Rival karate dojos clash across the high school campus and tournament mats. Classic hilarious Afro commentary.",
-    youtubeId: "n42XpTidN9I",
-    category: "High School",
-    views: "275K",
-    duration: "1h 55m"
+    thumbnail: "https://i.ytimg.com/vi/W892qeAlHEA/hqdefault.jpg",
+    description: "Legendary kung fu comedy starring Jackie Chan with uproarious Kiswahili commentary by DJ Afro.",
+    youtubeId: "W892qeAlHEA",
+    category: "Karate",
+    views: "390K",
+    duration: "1h 44m"
   },
   {
-    id: "dj-afro-crows-zero",
-    title: "DJ Afro - Crows Zero High School Delinquents Swahili",
+    id: "dj-afro-shaolin-temple",
+    title: "DJ Afro - The Shaolin Temple (Kung Fu Kingdom Swahili)",
     dj: "DJ Afro",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&auto=format&fit=crop&q=60",
-    description: "Suzuran all-boys high school turf wars and fight for the top throne translated by DJ Afro with supreme intensity.",
-    youtubeId: "mJJ83K1v0Jg",
-    category: "High School",
-    views: "420K",
-    duration: "2h 11m"
-  },
-  {
-    id: "dj-smith-21-jump",
-    title: "DJ Smith - 21 Jump Street Undercover High School Swahili",
-    dj: "DJ Smith",
-    thumbnail: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=500&auto=format&fit=crop&q=60",
-    description: "Two rookie cops go undercover as high school students to bust campus syndicates. Non-stop comedy translated by DJ Smith.",
-    youtubeId: "isOGD_7hniY",
-    category: "High School",
-    views: "340K",
-    duration: "1h 49m"
-  },
-  {
-    id: "dj-young-sky-high",
-    title: "DJ Young - Sky High Superhero Academy Swahili",
-    dj: "DJ Young",
-    thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&auto=format&fit=crop&q=60",
-    description: "Floating high school for teenage superheroes and sidekicks. Pure family entertainment narrated by DJ Young in Swahili.",
-    youtubeId: "Y8hVbJq_LqI",
-    category: "High School",
-    views: "185K",
+    thumbnail: "https://i.ytimg.com/vi/7RKasutPcB0/hqdefault.jpg",
+    description: "Classic Shaolin monastery martial arts mastery narrated move-by-move by DJ Afro.",
+    youtubeId: "7RKasutPcB0",
+    category: "Karate",
+    views: "320K",
     duration: "1h 40m"
   },
   {
-    id: "dj-migo-jumanji",
-    title: "DJ Migo - Jumanji The Next Level (Adventure Swahili)",
+    id: "dj-afro-dragon-style",
+    title: "DJ Afro - Dragon Style Kung Fu Action Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/J63474uW-qo/hqdefault.jpg",
+    description: "Rapid martial arts choreography and temple showdowns fully translated into Swahili.",
+    youtubeId: "J63474uW-qo",
+    category: "Karate",
+    views: "194K",
+    duration: "1h 38m"
+  },
+  {
+    id: "dj-afro-kungfu-boys",
+    title: "DJ Afro - Kung Fu Boys Martial Arts Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/6nZToIaZ568/hqdefault.jpg",
+    description: "Youthful kung fu heroes battle rival dojos in full hilarious DJ Afro Swahili translation.",
+    youtubeId: "6nZToIaZ568",
+    category: "Karate",
+    views: "215K",
+    duration: "1h 35m"
+  },
+  {
+    id: "dj-afro-new-shaolin",
+    title: "DJ Afro - New Shaolin Kung Fu HD Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/fvGd6Akgmbg/hqdefault.jpg",
+    description: "Chinese kung fu warriors defend their clan with razor-sharp stunts and Swahili commentary.",
+    youtubeId: "fvGd6Akgmbg",
+    category: "Karate",
+    views: "185K",
+    duration: "1h 46m"
+  },
+  {
+    id: "dj-smith-black-mask",
+    title: "DJ Smith - Black Mask (Jet Li) Action Swahili",
+    dj: "DJ Smith",
+    thumbnail: "https://i.ytimg.com/vi/g_WEYx4K4MQ/hqdefault.jpg",
+    description: "Jet Li unleashes superhuman martial arts against underground syndicates, translated by DJ Smith.",
+    youtubeId: "g_WEYx4K4MQ",
+    category: "Action",
+    views: "240K",
+    duration: "1h 38m"
+  },
+  {
+    id: "dj-smith-action-2024",
+    title: "DJ Smith - Special Strike Action Swahili Movie",
+    dj: "DJ Smith",
+    thumbnail: "https://i.ytimg.com/vi/-Yq-pBrYgzo/hqdefault.jpg",
+    description: "Intense tactical gunfights and survival showdowns annotated with DJ Smith commentary.",
+    youtubeId: "-Yq-pBrYgzo",
+    category: "Action",
+    views: "162K",
+    duration: "1h 49m"
+  },
+  {
+    id: "dj-smith-isle-of-man",
+    title: "DJ Smith - Isle of Man High Stakes Action Swahili",
+    dj: "DJ Smith",
+    thumbnail: "https://i.ytimg.com/vi/Si1dIo2BILE/hqdefault.jpg",
+    description: "Crime thriller packed with tactical chases and signature DJ Smith narration.",
+    youtubeId: "Si1dIo2BILE",
+    category: "Action",
+    views: "134K",
+    duration: "1h 45m"
+  },
+  {
+    id: "dj-migo-chase-umber",
+    title: "DJ Migo - Chase of the Umber Full Action Swahili",
     dj: "DJ Migo",
-    thumbnail: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=500&auto=format&fit=crop&q=60",
-    description: "Dwayne Johnson and Kevin Hart in video game jungle survival mode. High energy adventure commentary by DJ Migo.",
-    youtubeId: "kJQP7kiw5Fk",
+    thumbnail: "https://i.ytimg.com/vi/H5Aae5OFsc4/hqdefault.jpg",
+    description: "Relentless pursuit thriller narrated with dramatic Swahili flair by DJ Migo.",
+    youtubeId: "H5Aae5OFsc4",
     category: "Adventure",
-    views: "220K",
-    duration: "2h 03m"
+    views: "155K",
+    duration: "1h 52m"
+  },
+  {
+    id: "dj-migo-secret-police",
+    title: "DJ Migo - Secret Police Undercover Swahili",
+    dj: "DJ Migo",
+    thumbnail: "https://i.ytimg.com/vi/mCFsrqspnb8/hqdefault.jpg",
+    description: "Deep undercover operations and martial arts interrogations translated by DJ Migo.",
+    youtubeId: "mCFsrqspnb8",
+    category: "Action",
+    views: "128K",
+    duration: "1h 41m"
+  },
+  {
+    id: "dj-afro-evil-dead",
+    title: "DJ Afro - Horror Night Survival (Imetafsiriwa)",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/gb5FBPQYe-A/hqdefault.jpg",
+    description: "Spooky survival horror turns hilarious with DJ Afro's signature screams and commentary.",
+    youtubeId: "gb5FBPQYe-A",
+    category: "Horror",
+    views: "288K",
+    duration: "1h 32m"
+  },
+  {
+    id: "dj-afro-walking-dead",
+    title: "DJ Afro - Zombie Outbreak Full Horror Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/qwRIeB2F9Ig/hqdefault.jpg",
+    description: "Survivors fight through a zombie apocalypse with nonstop Kenyan Swahili narration.",
+    youtubeId: "qwRIeB2F9Ig",
+    category: "Horror",
+    views: "305K",
+    duration: "1h 54m"
+  },
+  {
+    id: "dj-afro-damned-dawn",
+    title: "DJ Afro - Damned By Dawn Horror Action Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/RC6qxcJ7SNU/hqdefault.jpg",
+    description: "Supernatural horror action thriller packed with suspense and DJ Afro humor.",
+    youtubeId: "RC6qxcJ7SNU",
+    category: "Horror",
+    views: "174K",
+    duration: "1h 36m"
+  },
+  {
+    id: "dj-afro-wrong-turn",
+    title: "DJ Afro - Wrong Turn Survival Horror Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/SwaGLYEpULg/hqdefault.jpg",
+    description: "Backwoods survival thriller narrated with comedic relief in Kiswahili by DJ Afro.",
+    youtubeId: "SwaGLYEpULg",
+    category: "Horror",
+    views: "260K",
+    duration: "1h 33m"
+  },
+  {
+    id: "dj-afro-true-love",
+    title: "DJ Afro - True Love Story (Kihindi Romance Swahili)",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/swiOb_tKnKU/hqdefault.jpg",
+    description: "Emotional romantic drama from India translated with warm humor and classic Swahili lines.",
+    youtubeId: "swiOb_tKnKU",
+    category: "Romance",
+    views: "235K",
+    duration: "2h 12m"
+  },
+  {
+    id: "dj-afro-romance-action",
+    title: "DJ Afro - Romance Action Special Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/8uscWRKEB5k/hqdefault.jpg",
+    description: "Passion collides with high-stakes action stunts in this Swahili-narrated feature.",
+    youtubeId: "8uscWRKEB5k",
+    category: "Romance",
+    views: "189K",
+    duration: "1h 48m"
+  },
+  {
+    id: "dj-afro-mad-buddies",
+    title: "DJ Afro - Mad Buddies Hilarious Comedy Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/cpRqLEmBAZc/hqdefault.jpg",
+    description: "Two rivals forced on a wild cross-country trip narrated with nonstop Swahili laughter.",
+    youtubeId: "cpRqLEmBAZc",
+    category: "Comedy",
+    views: "350K",
+    duration: "1h 38m"
+  },
+  {
+    id: "dj-afro-crazy-trip",
+    title: "DJ Afro - The Crazy Trip Comedy Action Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/dppusIOIApo/hqdefault.jpg",
+    description: "Slapstick stunts and wild comic adventures in classic DJ Afro Swahili translation.",
+    youtubeId: "dppusIOIApo",
+    category: "Comedy",
+    views: "212K",
+    duration: "1h 35m"
+  },
+  {
+    id: "dj-afro-chinese-comedy",
+    title: "DJ Afro - Chinese Kung Fu Comedy Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/1bVC3nsyuU4/hqdefault.jpg",
+    description: "Martial arts mishaps and comic duels translated cleanly into Swahili by DJ Afro.",
+    youtubeId: "1bVC3nsyuU4",
+    category: "Comedy",
+    views: "248K",
+    duration: "1h 41m"
+  },
+  {
+    id: "dj-afro-dangerous-island",
+    title: "DJ Afro - The Dangerous Island Adventure Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/jsf_urs9C3U/hqdefault.jpg",
+    description: "Uncharted jungle island survival and treasure action narrated by DJ Afro.",
+    youtubeId: "jsf_urs9C3U",
+    category: "Adventure",
+    views: "190K",
+    duration: "1h 44m"
+  },
+  {
+    id: "dj-afro-spiderman-day",
+    title: "DJ Afro - Superhero City Battle Action Swahili",
+    dj: "DJ Afro",
+    thumbnail: "https://i.ytimg.com/vi/x4pXDYriTEo/hqdefault.jpg",
+    description: "High-flying superhero adventure translated into energetic Kenyan Swahili commentary.",
+    youtubeId: "x4pXDYriTEo",
+    category: "Adventure",
+    views: "275K",
+    duration: "2h 04m"
+  },
+  {
+    id: "dj-mack-elite-squad",
+    title: "DJ Mack - Elite Squad Kiswahili Full Action",
+    dj: "DJ Mack",
+    thumbnail: "https://i.ytimg.com/vi/XFMX6X-XG1s/hqdefault.jpg",
+    description: "Special operations force raids narrated in sharp Swahili by DJ Mack.",
+    youtubeId: "XFMX6X-XG1s",
+    category: "Action",
+    views: "165K",
+    duration: "1h 52m"
+  },
+  {
+    id: "dj-mack-sniper",
+    title: "DJ Mack - Sniper Precision Strike Kiswahili",
+    dj: "DJ Mack",
+    thumbnail: "https://i.ytimg.com/vi/DO9JWipWFMw/hqdefault.jpg",
+    description: "Long-range tactical combat and military suspense translated into Kiswahili by DJ Mack.",
+    youtubeId: "DO9JWipWFMw",
+    category: "Action",
+    views: "148K",
+    duration: "1h 45m"
+  },
+  {
+    id: "dj-mack-dog-soldiers",
+    title: "DJ Mack Mashine - Dog Soldiers Horror Kiswahili",
+    dj: "DJ Mack",
+    thumbnail: "https://i.ytimg.com/vi/3oJYdxwHfmU/hqdefault.jpg",
+    description: "Soldiers trapped against supernatural beasts in intense Swahili horror commentary.",
+    youtubeId: "3oJYdxwHfmU",
+    category: "Horror",
+    views: "192K",
+    duration: "1h 45m"
+  },
+  {
+    id: "dj-young-kiswahili-special",
+    title: "DJ Young - High Octane Action Special Kiswahili",
+    dj: "DJ Young",
+    thumbnail: "https://i.ytimg.com/vi/b4F3Xdid11c/hqdefault.jpg",
+    description: "Nonstop street action and thrilling combat translated into Kiswahili by DJ Young.",
+    youtubeId: "b4F3Xdid11c",
+    category: "Action",
+    views: "140K",
+    duration: "1h 39m"
   }
 ];
 
@@ -4949,6 +4984,7 @@ app.get("/api/movies/details/:id", async (req, res) => {
     if (!isTMDBConfigured()) {
       const fb = await getFallbackDetails(id, "movie");
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
+      return res.status(404).json({ error: "Title details unavailable", media_type: "movie" });
     }
     const response = await fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
     const data = await response.json();
@@ -4958,15 +4994,16 @@ app.get("/api/movies/details/:id", async (req, res) => {
       const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
       if (tvRes.ok) {
         const tvData = await tvRes.json();
-        if (tvData && (tvData.name || tvData.title)) {
+        if (tvData && (tvData.name || tvData.title) && tvData.status_code !== 34) {
           return res.json({ configured: true, media_type: "tv", ...tvData });
         }
       }
       const fb = await getFallbackDetails(id, "movie");
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
+      return res.status(404).json({ error: "Title not found", status_code: 34 });
     }
     
-    return res.json({ configured: true, media_type: "movie", ...data });
+    return res.json({ configured: true, ...data, media_type: "movie" });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
     const fb = await getFallbackDetails(id, "movie");
@@ -4982,6 +5019,7 @@ app.get("/api/tv/details/:id", async (req, res) => {
     if (!isTMDBConfigured()) {
       const fb = await getFallbackDetails(id, "tv");
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
+      return res.status(404).json({ error: "Title details unavailable" });
     }
     const response = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
     const data = await response.json();
@@ -5457,14 +5495,17 @@ app.get("/api/music/search", async (req, res) => {
       const formattedSongs = items.map((item: any) => {
         const titleLower = (item.snippet.title || "").toLowerCase();
         const itemIsMix = isMix || titleLower.includes("mix") || titleLower.includes("mixtape") || titleLower.includes("dj") || titleLower.includes("hours") || titleLower.includes("album") || titleLower.includes("session") || titleLower.includes("live") || titleLower.includes("collection") || titleLower.includes("full");
-        
-        return {
+        const song = {
           id: item.id.videoId,
           title: item.snippet.title,
           artist: item.snippet.channelTitle,
           thumbnail: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url,
           duration: itemIsMix ? "2:00:00" : "3:45"
         };
+        if (song.id) {
+          musicMetaCache.set(song.id, { title: song.title, artist: song.artist, ts: Date.now() });
+        }
+        return song;
       });
       
       return res.json({ configured: true, results: formattedSongs, method: "official_api" });
@@ -5481,43 +5522,42 @@ app.get("/api/music/search", async (req, res) => {
       const formattedSongs = scrapedResults.map((item: any) => {
         const titleLower = (item.title || "").toLowerCase();
         const itemIsMix = isMix || titleLower.includes("mix") || titleLower.includes("mixtape") || titleLower.includes("dj") || titleLower.includes("hours") || titleLower.includes("album") || titleLower.includes("session") || titleLower.includes("live") || titleLower.includes("collection") || titleLower.includes("full");
-        
-        return {
+        const song = {
           id: item.id,
           title: item.title,
           artist: item.channel || "YouTube Audio",
           thumbnail: item.thumbnail,
           duration: item.duration && item.duration !== "Full Length" ? item.duration : (itemIsMix ? "2:00:00" : "4:15")
         };
+        if (song.id) {
+          musicMetaCache.set(song.id, { title: song.title, artist: song.artist, ts: Date.now() });
+        }
+        return song;
       });
       return res.json({ configured: true, results: formattedSongs, method: "live_scraper" });
     }
 
-    // Static fallback if scraper completely fails
-    const mockSongs = [
-      { id: "vB0X_C9fQWw", title: "DJ Afro - Swahili Action Nonstop Mix 2026", artist: "DJ Afro Amigos", duration: "1:42:00", thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&auto=format&fit=crop&q=60" },
-      { id: "J8C-8D4Iu7g", title: "DJ Smith - Best of AfroBeats and Nonstop Party Mix", artist: "DJ Smith", duration: "1:15:00", thumbnail: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=60" },
-      { id: "uCka0u9g5aQ", title: "DJ Migo - Swahili Commentary Soundtracks Mix", artist: "DJ Migo", duration: "2:05:00", thumbnail: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&auto=format&fit=crop&q=60" },
-      { id: "kJQP7kiw5Fk", title: "Luis Fonsi - Despacito ft. Daddy Yankee", artist: "Luis Fonsi", duration: "4:41", thumbnail: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=60" },
-      { id: "OPf0YbXqDm0", title: "Mark Ronson - Uptown Funk ft. Bruno Mars", artist: "Bruno Mars", duration: "4:30", thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&auto=format&fit=crop&q=60" },
-      { id: "09R8_2nJtjg", title: "Maroon 5 - Sugar", artist: "Maroon 5", duration: "5:01", thumbnail: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&auto=format&fit=crop&q=60" },
-      { id: "JGwWNGJdvx8", title: "Ed Sheeran - Shape of You", artist: "Ed Sheeran", duration: "4:23", thumbnail: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=300&auto=format&fit=crop&q=60" },
-      { id: "fKopy74weus", title: "Imagine Dragons - Thunder", artist: "Imagine Dragons", duration: "3:24", thumbnail: "https://images.unsplash.com/photo-1498038432885-c6f3f1b912ee?w=300&auto=format&fit=crop&q=60" },
-      { id: "vKopy78wtus", title: "Sauti Sol - Melanin ft. Patoranking", artist: "Sauti Sol", duration: "4:35", thumbnail: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=300&auto=format&fit=crop&q=60" },
-      { id: "bB0X_C9fQWw", title: "Burna Boy - Last Last (Official Audio)", artist: "Burna Boy", duration: "2:52", thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&auto=format&fit=crop&q=60" }
+    // Verified static fallback only if live scraper fails completely
+    const verifiedFallbackSongs = [
+      { id: "kJQP7kiw5Fk", title: "Luis Fonsi - Despacito ft. Daddy Yankee", artist: "Luis Fonsi", duration: "4:41", thumbnail: "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg" },
+      { id: "OPf0YbXqDm0", title: "Mark Ronson - Uptown Funk ft. Bruno Mars", artist: "Bruno Mars", duration: "4:30", thumbnail: "https://i.ytimg.com/vi/OPf0YbXqDm0/hqdefault.jpg" },
+      { id: "09R8_2nJtjg", title: "Maroon 5 - Sugar", artist: "Maroon 5", duration: "5:01", thumbnail: "https://i.ytimg.com/vi/09R8_2nJtjg/hqdefault.jpg" },
+      { id: "JGwWNGJdvx8", title: "Ed Sheeran - Shape of You", artist: "Ed Sheeran", duration: "4:23", thumbnail: "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg" },
+      { id: "fKopy74weus", title: "Imagine Dragons - Thunder", artist: "Imagine Dragons", duration: "3:24", thumbnail: "https://i.ytimg.com/vi/fKopy74weus/hqdefault.jpg" }
     ];
-    
+    verifiedFallbackSongs.forEach((s) => musicMetaCache.set(s.id, { title: s.title, artist: s.artist, ts: Date.now() }));
+
     const queryStr = ((query || "") as string).toLowerCase().trim();
-    const filteredSongs = mockSongs.filter(s => 
-      s.title.toLowerCase().includes(queryStr) || 
+    const filteredSongs = verifiedFallbackSongs.filter(s =>
+      s.title.toLowerCase().includes(queryStr) ||
       s.artist.toLowerCase().includes(queryStr)
     );
-    const resultsResponse = filteredSongs.length > 0 ? filteredSongs : mockSongs;
-    
+    const resultsResponse = filteredSongs.length > 0 ? filteredSongs : verifiedFallbackSongs;
+
     return res.json({
       configured: false,
       results: resultsResponse,
-      method: "mock_fallback"
+      method: "verified_fallback"
     });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
@@ -5766,13 +5806,23 @@ app.get("/api/local-movies", async (req, res) => {
         }
       });
 
-      // If results are still low on initial load, fallback to default static library
+      // If results are still low on initial load, fallback to verified curated library
       if (results.length < 8 && page === 1) {
         LOCAL_COMMENTARY_MOVIES.forEach(addMovie);
       }
     }
 
-    return res.json({ results, page, total: results.length });
+    // Fast batched YouTube oEmbed check to drop any 404 / non-embeddable videos before returning
+    const topBatch = results.slice(0, 36);
+    const verifiedFlags = await Promise.all(
+      topBatch.map((m) => isYoutubeVideoEmbeddable(String(m.youtubeId || m.id || "")))
+    );
+    const verifiedResults = [
+      ...topBatch.filter((_, idx) => verifiedFlags[idx]),
+      ...results.slice(36)
+    ];
+
+    return res.json({ results: verifiedResults, page, total: verifiedResults.length });
   } catch (error: any) {
     console.error("[Movie Fallback Error]:", error?.message || error);
     return res.json({ results: LOCAL_COMMENTARY_MOVIES, page: 1 });
@@ -5909,9 +5959,8 @@ async function fetchInvidiousSearch(query: string): Promise<any[]> {
   const mirrors = [
     { url: (q: string) => `https://invidious.nerdvpn.de/api/v1/search?q=${encodeURIComponent(q)}&type=video`, type: "invidious" },
     { url: (q: string) => `https://inv.nadeko.net/api/v1/search?q=${encodeURIComponent(q)}&type=video`, type: "invidious" },
-    { url: (q: string) => `https://api.piped.privacy.com.de/search?q=${encodeURIComponent(q)}&filter=videos`, type: "piped" },
-    { url: (q: string) => `https://pipedapi.kavin.rocks/search?q=${encodeURIComponent(q)}&filter=videos`, type: "piped" },
-    { url: (q: string) => `https://yewtu.be/api/v1/search?q=${encodeURIComponent(q)}&type=video`, type: "invidious" }
+    { url: (q: string) => `https://api.piped.private.coffee/search?q=${encodeURIComponent(q)}&filter=videos`, type: "piped" },
+    { url: (q: string) => `https://pipedapi.kavin.rocks/search?q=${encodeURIComponent(q)}&filter=videos`, type: "piped" }
   ];
 
   for (const mirror of mirrors) {
@@ -6416,6 +6465,8 @@ interface CachedAudioResolution {
   contentType: string;
   ext: string;
   title?: string;
+  sourceType?: "direct" | "sc_hls_fmp4";
+  provider?: string;
   ts: number;
 }
 
@@ -6429,21 +6480,55 @@ interface CachedInnertubeStreams {
 
 const musicAudioUrlCache = new Map<string, CachedAudioResolution>();
 const innertubeStreamCache = new Map<string, CachedInnertubeStreams>();
+const musicMetaCache = new Map<string, { title: string; artist?: string; ts: number }>();
+const oembedEmbeddableCache = new Map<string, { ok: boolean; title?: string; author?: string; ts: number }>();
 
-const FAST_INVIDIOUS_SEEDS = [
-  "https://invidious.nerdvpn.de",
-  "https://yewtu.be",
-  "https://inv.nadeko.net",
-  "https://invidious.privacydev.net"
-];
+async function getYoutubeOEmbedInfo(videoId: string): Promise<{ ok: boolean; title?: string; author?: string }> {
+  if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+    return { ok: false };
+  }
+  const cached = oembedEmbeddableCache.get(videoId);
+  if (cached && Date.now() - cached.ts < 6 * 60 * 60 * 1000) {
+    return { ok: cached.ok, title: cached.title, author: cached.author };
+  }
+  try {
+    const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`, {
+      signal: AbortSignal.timeout(2200),
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+    });
+    if (r.ok) {
+      const data: any = await r.json().catch(() => null);
+      const entry = {
+        ok: Boolean(data?.title),
+        title: data?.title ? String(data.title) : undefined,
+        author: data?.author_name ? String(data.author_name) : undefined,
+        ts: Date.now()
+      };
+      oembedEmbeddableCache.set(videoId, entry);
+      if (entry.title) {
+        musicMetaCache.set(videoId, { title: entry.title, artist: entry.author, ts: Date.now() });
+      }
+      return entry;
+    }
+    if (r.status === 404 || r.status === 401 || r.status === 403) {
+      oembedEmbeddableCache.set(videoId, { ok: false, ts: Date.now() });
+      return { ok: false };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: true };
+  }
+}
 
-const FAST_PIPED_SEEDS = [
-  "https://pipedapi.kavin.rocks",
-  "https://pipedapi.adminforge.de",
-  "https://pipedapi.tokhmi.xyz"
-];
+async function isYoutubeVideoEmbeddable(videoId: string): Promise<boolean> {
+  const info = await getYoutubeOEmbedInfo(videoId);
+  return info.ok;
+}
 
-const YTS_API_MIRRORS = ["https://yts.lt", "https://yts.am"];
+const FAST_INVIDIOUS_SEEDS: string[] = [];
+const FAST_PIPED_SEEDS: string[] = [];
+
+const YTS_API_MIRRORS = ["https://yts.lt", "https://yts.am", "https://yts.mx"];
 
 async function fetchYtsMovie(queryTerm: string): Promise<any | null> {
   for (const base of YTS_API_MIRRORS) {
@@ -6490,7 +6575,7 @@ async function resolveYouTubeInnertube(videoId: string): Promise<CachedInnertube
           }
         }
       }),
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(2500)
     });
     if (!r.ok) return null;
     const data: any = await r.json();
@@ -6503,7 +6588,6 @@ async function resolveYouTubeInnertube(videoId: string): Promise<CachedInnertube
     const audioFormats = adaptive
       .filter((f: any) => typeof f?.url === "string" && String(f?.mimeType || "").toLowerCase().includes("audio"))
       .sort((a: any, b: any) => {
-        // Prefer m4a/mp4 audio when comparable bitrate for broader browser/iOS compatibility, else highest bitrate
         const aIsMp4 = String(a?.mimeType || "").includes("mp4") ? 1 : 0;
         const bIsMp4 = String(b?.mimeType || "").includes("mp4") ? 1 : 0;
         if (aIsMp4 !== bIsMp4) return bIsMp4 - aIsMp4;
@@ -6576,13 +6660,268 @@ async function pipeWebStreamToExpress(upstreamRes: Response, req: express.Reques
   }
 }
 
-async function resolveFastAudioSource(videoId: string): Promise<CachedAudioResolution | null> {
+let cachedScClientId: { id: string; ts: number } | null = null;
+async function getSoundCloudClientId(): Promise<string> {
+  if (cachedScClientId && Date.now() - cachedScClientId.ts < 6 * 60 * 60 * 1000) {
+    return cachedScClientId.id;
+  }
+  try {
+    const html = await fetch("https://soundcloud.com", {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+      signal: AbortSignal.timeout(3500)
+    }).then((r) => r.text());
+    const scriptMatches = [...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js/g)].map((m) => m[0]);
+    for (const scriptUrl of scriptMatches.slice(-3).reverse()) {
+      try {
+        const js = await fetch(scriptUrl, { signal: AbortSignal.timeout(3000) }).then((r) => r.text());
+        const idMatch = js.match(/client_id\s*[:=]\s*"([a-zA-Z0-9]{20,40})"/);
+        if (idMatch?.[1]) {
+          cachedScClientId = { id: idMatch[1], ts: Date.now() };
+          return idMatch[1];
+        }
+      } catch {}
+    }
+  } catch {}
+  return cachedScClientId?.id || "";
+}
+
+function normalizeMusicQuery(rawTitle: string, rawArtist: string = ""): string {
+  const cleanedTitle = String(rawTitle || "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\((official|lyric|lyrics|audio|video|music video|visualizer|hd|4k|hq|explicit|clean|live)[^)]*\)/gi, " ")
+    .replace(/\b(official music video|official video|official audio|lyrics video|lyric video|full audio|hd|4k|1080p)\b/gi, " ")
+    .replace(/[^\p{L}\p{N}\s\-']/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const cleanedArtist = String(rawArtist || "")
+    .replace(/\b(vevo|official|topic|records|music|channel)\b/gi, "")
+    .replace(/vevo$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleanedTitle) return cleanedArtist;
+  const ignoreArtist = !cleanedArtist || cleanedArtist.toLowerCase() === "youtube audio" || cleanedArtist.toLowerCase() === "unknown";
+  const compactTitle = cleanedTitle.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const compactArtist = cleanedArtist.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!ignoreArtist && compactArtist && !compactTitle.includes(compactArtist) && !cleanedTitle.includes(" - ")) {
+    return `${cleanedArtist} ${cleanedTitle}`.trim();
+  }
+  return cleanedTitle.replace(/\s+-\s+/g, " ").trim();
+}
+
+function scoreMusicMatch(query: string, candidateText: string): number {
+  const stopWords = new Set(["official", "video", "audio", "music", "lyrics", "song", "ft", "feat", "the", "and", "with", "remix", "hd", "mp3"]);
+  const tokenize = (s: string) =>
+    String(s || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !stopWords.has(w));
+  const qTokens = Array.from(new Set(tokenize(query)));
+  const cSet = new Set(tokenize(candidateText));
+  if (qTokens.length === 0 || cSet.size === 0) return 0;
+  let hits = 0;
+  for (const t of qTokens) {
+    if (cSet.has(t)) hits++;
+  }
+  return hits / qTokens.length;
+}
+
+const scAudioBufferCache = new Map<string, { buffer: Buffer; ts: number }>();
+
+function cacheScBuffer(key: string, buffer: Buffer) {
+  if (buffer.length > 20 * 1024 * 1024) return;
+  if (scAudioBufferCache.size >= 6) {
+    const oldestKey = scAudioBufferCache.keys().next().value;
+    if (oldestKey) scAudioBufferCache.delete(oldestKey);
+  }
+  scAudioBufferCache.set(key, { buffer, ts: Date.now() });
+}
+
+async function resolveAudioFromCloudCatalogs(searchQuery: string): Promise<CachedAudioResolution | null> {
+  if (!searchQuery || searchQuery.length < 2) return null;
+
+  const candidates: Array<CachedAudioResolution & { score: number }> = [];
+
+  const tasks = [
+    // 1. JioSaavn (320kbps M4A direct CDN URLs)
+    (async () => {
+      try {
+        const res = await fetch(`https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(searchQuery)}&limit=5`, {
+          signal: AbortSignal.timeout(3500),
+          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+        });
+        if (!res.ok) return;
+        const json: any = await res.json();
+        const songs = Array.isArray(json?.data?.results) ? json.data.results : [];
+        for (const s of songs) {
+          const artists = Array.isArray(s?.artists?.primary) ? s.artists.primary.map((a: any) => a?.name).filter(Boolean).join(" ") : "";
+          const score = scoreMusicMatch(searchQuery, `${s?.name || ""} ${artists}`);
+          const dlList = Array.isArray(s?.downloadUrl) ? s.downloadUrl : [];
+          const bestDl = dlList[dlList.length - 1]?.url || dlList[0]?.url;
+          if (bestDl && score >= 0.45) {
+            candidates.push({
+              url: String(bestDl),
+              contentType: "audio/mp4",
+              ext: "m4a",
+              title: s?.name ? `${s.name}${artists ? " - " + artists : ""}` : searchQuery,
+              sourceType: "direct",
+              provider: "jiosaavn",
+              score: score + 0.12,
+              ts: Date.now()
+            });
+            break;
+          }
+        }
+      } catch {}
+    })(),
+
+    // 2. SoundCloud (full unencrypted tracks: progressive MP3 or HLS AAC fMP4)
+    (async () => {
+      try {
+        const clientId = await getSoundCloudClientId();
+        if (!clientId) return;
+        const res = await fetch(
+          `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchQuery)}&client_id=${encodeURIComponent(clientId)}&limit=8`,
+          { signal: AbortSignal.timeout(3800), headers: { "User-Agent": "Mozilla/5.0" } }
+        );
+        if (!res.ok) return;
+        const json: any = await res.json();
+        const tracks = Array.isArray(json?.collection) ? json.collection : [];
+        let bestTrack: { track: any; score: number; transcoding: any; isProg: boolean } | null = null;
+        for (const t of tracks) {
+          if (!t?.streamable || t?.policy === "SNIP" || (Number(t?.duration) || 0) < 40000) continue;
+          const trans = Array.isArray(t?.media?.transcodings) ? t.media.transcodings : [];
+          const prog = trans.find((x: any) => x?.format?.protocol === "progressive" && !x?.snipped);
+          const hlsAac = trans.find(
+            (x: any) =>
+              x?.format?.protocol === "hls" &&
+              !x?.snipped &&
+              !String(x?.format?.mime_type || "").includes("encrypted") &&
+              String(x?.format?.mime_type || "").includes("audio/mp4")
+          );
+          const chosen = prog || hlsAac;
+          if (!chosen?.url) continue;
+          const score = scoreMusicMatch(searchQuery, `${t?.title || ""} ${t?.user?.username || ""}`);
+          if (score >= 0.4 && (!bestTrack || score > bestTrack.score)) {
+            bestTrack = { track: t, score, transcoding: chosen, isProg: Boolean(prog) };
+          }
+        }
+        if (bestTrack) {
+          const trRes = await fetch(`${bestTrack.transcoding.url}?client_id=${encodeURIComponent(clientId)}`, {
+            signal: AbortSignal.timeout(3000)
+          });
+          if (!trRes.ok) return;
+          const trJson: any = await trRes.json();
+          if (trJson?.url) {
+            candidates.push({
+              url: String(trJson.url),
+              contentType: bestTrack.isProg ? "audio/mpeg" : "audio/mp4",
+              ext: bestTrack.isProg ? "mp3" : "m4a",
+              title: String(bestTrack.track.title || searchQuery),
+              sourceType: bestTrack.isProg ? "direct" : "sc_hls_fmp4",
+              provider: "soundcloud",
+              score: bestTrack.score + (bestTrack.isProg ? 0.18 : 0.08),
+              ts: Date.now()
+            });
+          }
+        }
+      } catch {}
+    })(),
+
+    // 3. Audius Open Decentralized Full-Track Audio
+    (async () => {
+      try {
+        const res = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(searchQuery)}&limit=5`, {
+          signal: AbortSignal.timeout(3500),
+          headers: { "User-Agent": "Mozilla/5.0" }
+        });
+        if (!res.ok) return;
+        const json: any = await res.json();
+        const tracks = Array.isArray(json?.data) ? json.data : [];
+        for (const t of tracks) {
+          if (!t?.id || (Number(t?.duration) || 0) < 40) continue;
+          const score = scoreMusicMatch(searchQuery, `${t?.title || ""} ${t?.user?.name || ""}`);
+          if (score >= 0.45) {
+            candidates.push({
+              url: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(String(t.id))}/stream`,
+              contentType: "audio/mpeg",
+              ext: "mp3",
+              title: String(t.title || searchQuery),
+              sourceType: "direct",
+              provider: "audius",
+              score: score + 0.1,
+              ts: Date.now()
+            });
+            break;
+          }
+        }
+      } catch {}
+    })()
+  ];
+
+  await Promise.allSettled(tasks);
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0];
+    return {
+      url: best.url,
+      contentType: best.contentType,
+      ext: best.ext,
+      title: best.title,
+      sourceType: best.sourceType,
+      provider: best.provider,
+      ts: Date.now()
+    };
+  }
+
+  // Fallback to Deezer studio MP3 preview if no full-length open match passed threshold
+  try {
+    const dr = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(searchQuery)}&limit=3`, {
+      signal: AbortSignal.timeout(3000)
+    });
+    if (dr.ok) {
+      const dj: any = await dr.json();
+      const hit = (dj?.data || []).find((d: any) => typeof d?.preview === "string" && d.preview.startsWith("http"));
+      if (hit?.preview) {
+        return {
+          url: String(hit.preview),
+          contentType: "audio/mpeg",
+          ext: "mp3",
+          title: hit?.title ? `${hit.title}${hit?.artist?.name ? " - " + hit.artist.name : ""}` : searchQuery,
+          sourceType: "direct",
+          provider: "deezer_preview",
+          ts: Date.now()
+        };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function resolveFastAudioSource(videoId: string, titleHint: string = "", artistHint: string = ""): Promise<CachedAudioResolution | null> {
   const cached = musicAudioUrlCache.get(videoId);
   if (cached && Date.now() - cached.ts < 20 * 60 * 1000) {
     return cached;
   }
 
-  // 1. Primary fast path: YouTube Innertube ANDROID_VR (direct playable audio URL)
+  // 1. Direct prefixed IDs if passed directly
+  if (videoId.startsWith("audius:")) {
+    const rawId = videoId.slice(7);
+    const resolved: CachedAudioResolution = {
+      url: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(rawId)}/stream`,
+      contentType: "audio/mpeg",
+      ext: "mp3",
+      title: titleHint || rawId,
+      sourceType: "direct",
+      provider: "audius",
+      ts: Date.now()
+    };
+    musicAudioUrlCache.set(videoId, resolved);
+    return resolved;
+  }
+
+  // 2. Quick YouTube Innertube ANDROID_VR attempt (fast 2.5s timeout; skipped smoothly on cloud LOGIN_REQUIRED)
   const yt = await resolveYouTubeInnertube(videoId);
   if (yt?.audioUrl) {
     const mime = yt.audioMime || "audio/mp4";
@@ -6590,131 +6929,228 @@ async function resolveFastAudioSource(videoId: string): Promise<CachedAudioResol
       url: yt.audioUrl,
       contentType: mime,
       ext: mime.includes("webm") ? "webm" : "m4a",
-      title: yt.title,
+      title: yt.title || titleHint,
+      sourceType: "direct",
+      provider: "youtube_innertube",
       ts: Date.now()
     };
     musicAudioUrlCache.set(videoId, resolved);
     return resolved;
   }
 
-  // 2. Fallback race: Piped & Invidious mirrors
-  const resolvers: Promise<CachedAudioResolution>[] = [
-    ...FAST_PIPED_SEEDS.map(async (inst) => {
-      const r = await fetch(`${inst}/streams/${encodeURIComponent(videoId)}`, {
-        signal: AbortSignal.timeout(3000),
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-      });
-      if (!r.ok) throw new Error(`Piped ${r.status}`);
-      const data: any = await r.json();
-      const audioStreams = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
-      const sorted = audioStreams
-        .filter((s: any) => typeof s?.url === "string" && s.url.startsWith("http"))
-        .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
-      if (!sorted.length) throw new Error("No piped audio");
-      const mime = sorted[0].mimeType || "audio/mp4";
-      return {
-        url: sorted[0].url,
-        contentType: mime,
-        ext: mime.includes("webm") ? "webm" : "m4a",
-        title: data?.title,
-        ts: Date.now()
-      };
-    }),
+  // 3. Resolve exact song title from query/cache/oEmbed, then search JioSaavn + SoundCloud + Audius + Deezer
+  let resolvedTitle = titleHint.trim();
+  let resolvedArtist = artistHint.trim();
+  if (!resolvedTitle) {
+    const meta = musicMetaCache.get(videoId);
+    if (meta?.title) {
+      resolvedTitle = meta.title;
+      resolvedArtist = resolvedArtist || meta.artist || "";
+    } else {
+      const oembed = await getYoutubeOEmbedInfo(videoId);
+      if (oembed.title) {
+        resolvedTitle = oembed.title;
+        resolvedArtist = resolvedArtist || oembed.author || "";
+      }
+    }
+  }
 
-    ...FAST_INVIDIOUS_SEEDS.map(async (inst) => {
-      const r = await fetch(`${inst}/api/v1/videos/${encodeURIComponent(videoId)}`, {
-        signal: AbortSignal.timeout(3000),
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-      });
-      if (!r.ok) throw new Error(`Inv ${r.status}`);
-      const data: any = await r.json();
-      const formats = [...(data?.adaptiveFormats || []), ...(data?.formatStreams || [])];
-      const audioFormats = formats
-        .filter((f: any) => {
-          const typeText = String(f?.type || f?.mimeType || f?.container || "").toLowerCase();
-          return (typeText.includes("audio") || typeText.includes("mp4a") || f?.audioQuality) && typeof f?.url === "string";
-        })
-        .sort((a: any, b: any) => (parseInt(b.bitrate) || 0) - (parseInt(a.bitrate) || 0));
-      if (!audioFormats.length) throw new Error("No invidious audio");
-      let url = audioFormats[0].url as string;
-      if (url.startsWith("/")) url = `${inst}${url}`;
-      const mime = audioFormats[0].type || "audio/mp4";
-      return {
-        url,
-        contentType: mime,
-        ext: mime.includes("webm") ? "webm" : "m4a",
-        title: data?.title,
-        ts: Date.now()
-      };
-    })
-  ];
+  const normalizedQuery = normalizeMusicQuery(resolvedTitle, resolvedArtist);
+  if (normalizedQuery) {
+    const cloudResolved = await resolveAudioFromCloudCatalogs(normalizedQuery);
+    if (cloudResolved) {
+      musicAudioUrlCache.set(videoId, cloudResolved);
+      return cloudResolved;
+    }
+  }
 
+  return null;
+}
+
+async function streamSoundCloudFmp4ToExpress(
+  m3u8Url: string,
+  cacheKey: string,
+  req: express.Request,
+  res: express.Response,
+  downloadFilename?: string
+): Promise<boolean> {
   try {
-    const resolved = await Promise.any(resolvers);
-    musicAudioUrlCache.set(videoId, resolved);
-    return resolved;
-  } catch {
-    return null;
+    const cachedEntry = scAudioBufferCache.get(cacheKey);
+    const serveBuffer = (buf: Buffer) => {
+      const rangeHeader = String(req.headers.range || "");
+      res.setHeader("Content-Type", "audio/mp4");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      if (downloadFilename) {
+        const clean = downloadFilename.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "Movie_Arena_Track";
+        res.setHeader("Content-Disposition", `attachment; filename="${clean}.m4a"`);
+      }
+      if (rangeHeader.startsWith("bytes=")) {
+        const [startStr, endStr] = rangeHeader.replace("bytes=", "").split("-");
+        const start = Math.max(0, parseInt(startStr || "0", 10) || 0);
+        const end = endStr ? Math.min(buf.length - 1, parseInt(endStr, 10)) : buf.length - 1;
+        if (start <= end && start < buf.length) {
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${buf.length}`);
+          res.setHeader("Content-Length", String(end - start + 1));
+          res.send(buf.subarray(start, end + 1));
+          return;
+        }
+      }
+      res.setHeader("Content-Length", String(buf.length));
+      res.send(buf);
+    };
+
+    if (cachedEntry && Date.now() - cachedEntry.ts < 20 * 60 * 1000) {
+      serveBuffer(cachedEntry.buffer);
+      return true;
+    }
+
+    const safePlaylistUrl = await assertSafeExternalUrl(m3u8Url);
+    if (!safePlaylistUrl) return false;
+    const { response: plRes } = await safeFetchExternalStream(safePlaylistUrl.href, {
+      headers: { "User-Agent": "Mozilla/5.0" }
+    }, 6000);
+    if (!plRes.ok) return false;
+    const m3u8Text = await plRes.text();
+
+    const mapMatch = m3u8Text.match(/#EXT-X-MAP:URI="([^"]+)"/);
+    const segmentUrls = m3u8Text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    if (segmentUrls.length === 0) return false;
+
+    const initUrl = mapMatch?.[1] || "";
+    const rangeHeader = String(req.headers.range || "");
+
+    // Fast pre-flight / probe response (e.g., Range: bytes=0-1023 from downloader or browser audio metadata probe)
+    const probeMatch = rangeHeader.match(/^bytes=0-(\d+)$/);
+    if (probeMatch) {
+      const requestedEnd = parseInt(probeMatch[1], 10);
+      if (!isNaN(requestedEnd) && requestedEnd <= 65535) {
+        const headChunks: Buffer[] = [];
+        if (initUrl && await assertSafeExternalUrl(initUrl)) {
+          const ir = await fetch(initUrl, { signal: AbortSignal.timeout(4000) });
+          if (ir.ok) headChunks.push(Buffer.from(await ir.arrayBuffer()));
+        }
+        if (await assertSafeExternalUrl(segmentUrls[0])) {
+          const sr0 = await fetch(segmentUrls[0], { signal: AbortSignal.timeout(4000) });
+          if (sr0.ok) headChunks.push(Buffer.from(await sr0.arrayBuffer()));
+        }
+        const headBuf = Buffer.concat(headChunks);
+        if (headBuf.length > 0) {
+          const sliceEnd = Math.min(requestedEnd, headBuf.length - 1);
+          const estTotal = Math.max(headBuf.length, headBuf.length * segmentUrls.length);
+          res.status(206);
+          res.setHeader("Content-Type", "audio/mp4");
+          res.setHeader("Accept-Ranges", "bytes");
+          res.setHeader("Access-Control-Allow-Origin", "*");
+          res.setHeader("Content-Range", `bytes 0-${sliceEnd}/${estTotal}`);
+          res.setHeader("Content-Length", String(sliceEnd + 1));
+          res.send(headBuf.subarray(0, sliceEnd + 1));
+          return true;
+        }
+      }
+    }
+
+    // Standard full track (<= 85 segments): fetch in fast concurrent batches and cache in bounded LRU for instant seeks
+    if (segmentUrls.length <= 85) {
+      const allUrls = initUrl ? [initUrl, ...segmentUrls] : [...segmentUrls];
+      const parts: Buffer[] = new Array(allUrls.length);
+      const concurrency = 6;
+      for (let i = 0; i < allUrls.length; i += concurrency) {
+        const slice = allUrls.slice(i, i + concurrency);
+        await Promise.all(
+          slice.map(async (segUrl, offset) => {
+            if (!await assertSafeExternalUrl(segUrl)) throw new Error("Unsafe segment URL");
+            const r = await fetch(segUrl, { signal: AbortSignal.timeout(8000) });
+            if (!r.ok) throw new Error(`Seg ${r.status}`);
+            parts[i + offset] = Buffer.from(await r.arrayBuffer());
+          })
+        );
+      }
+      const fullBuffer = Buffer.concat(parts);
+      if (fullBuffer.length === 0) return false;
+      cacheScBuffer(cacheKey, fullBuffer);
+      serveBuffer(fullBuffer);
+      return true;
+    }
+
+    // Long DJ Mix (> 85 segments): stream chunks sequentially straight to client response
+    res.status(200);
+    res.setHeader("Content-Type", "audio/mp4");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    if (downloadFilename) {
+      const clean = downloadFilename.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "Movie_Arena_Mix";
+      res.setHeader("Content-Disposition", `attachment; filename="${clean}.m4a"`);
+    }
+    let clientClosed = false;
+    req.on("close", () => { clientClosed = true; });
+    const streamUrls = initUrl ? [initUrl, ...segmentUrls] : [...segmentUrls];
+    for (const segUrl of streamUrls) {
+      if (clientClosed) break;
+      if (!await assertSafeExternalUrl(segUrl)) break;
+      const r = await fetch(segUrl, { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) break;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!clientClosed) res.write(buf);
+    }
+    if (!clientClosed) res.end();
+    return true;
+  } catch (err: any) {
+    console.warn("[SoundCloud fMP4 Stream Error]:", err?.message || err);
+    return false;
   }
 }
 
-// Fast parallel-resolved audio streaming endpoint supporting Range seeks & direct file download
+// Fast multi-source audio streaming endpoint supporting Range seeks & direct file download
 app.get("/api/music/stream", async (req, res) => {
   const id = (req.query.id || "").toString().trim();
   const isDownload = req.query.download === "1" || req.query.download === "true";
   const requestedTitle = (req.query.title || "").toString().trim();
+  const requestedArtist = (req.query.artist || "").toString().trim();
   if (!id) {
     return res.status(400).json({ error: "Missing song video id" });
   }
 
   try {
-    const resolved = await resolveFastAudioSource(id);
+    const resolved = await resolveFastAudioSource(id, requestedTitle, requestedArtist);
     if (resolved?.url) {
-      const safeSource = await assertSafeExternalUrl(resolved.url);
-      if (safeSource) {
-        const headers: Record<string, string> = {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Accept": "*/*"
-        };
-        if (req.headers.range) {
-          headers["Range"] = req.headers.range as string;
-        }
-        const { response: streamRes } = await safeFetchExternal(safeSource.href, {
-          headers,
-          signal: AbortSignal.timeout(12000)
-        });
-        if ((streamRes.ok || streamRes.status === 206) && streamRes.body) {
-          const downloadName = isDownload ? (requestedTitle || resolved.title || `Track_${id}`) : undefined;
-          await pipeWebStreamToExpress(streamRes, req, res, resolved.contentType || "audio/mp4", downloadName);
-          return;
+      const downloadName = isDownload ? (requestedTitle || resolved.title || `Track_${id}`) : undefined;
+
+      if (resolved.sourceType === "sc_hls_fmp4") {
+        const streamed = await streamSoundCloudFmp4ToExpress(resolved.url, id, req, res, downloadName);
+        if (streamed) return;
+      } else {
+        const safeSource = await assertSafeExternalUrl(resolved.url);
+        if (safeSource) {
+          const headers: Record<string, string> = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "*/*"
+          };
+          if (req.headers.range) {
+            headers["Range"] = req.headers.range as string;
+          }
+          const disconnectCtrl = new AbortController();
+          req.on("close", () => { try { disconnectCtrl.abort(); } catch {} });
+          const { response: streamRes } = await safeFetchExternalStream(safeSource.href, {
+            headers,
+            signal: disconnectCtrl.signal
+          }, 12000);
+          if ((streamRes.ok || streamRes.status === 206) && streamRes.body) {
+            await pipeWebStreamToExpress(streamRes, req, res, resolved.contentType || "audio/mp4", downloadName);
+            return;
+          }
         }
       }
-      // Invalidate stale cached stream URL if upstream rejected it
       musicAudioUrlCache.delete(id);
       innertubeStreamCache.delete(id);
     }
 
-    // Parallel fallback race on Invidious /latest_version?itag=140
-    const directRes = await Promise.any(
-      FAST_INVIDIOUS_SEEDS.map(async (inst) => {
-        const reqHeaders: Record<string, string> = {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-        };
-        if (req.headers.range) reqHeaders["Range"] = req.headers.range as string;
-        const r = await fetch(`${inst}/latest_version?id=${encodeURIComponent(id)}&itag=140`, {
-          headers: reqHeaders,
-          signal: AbortSignal.timeout(3000)
-        });
-        const ct = String(r.headers.get("content-type") || "").toLowerCase();
-        if (!(r.ok || r.status === 206) || !r.body || r.headers.get("content-length") === "0" || ct.includes("text/html")) {
-          throw new Error(`latest_version ${r.status}`);
-        }
-        return r;
-      })
-    );
-
-    const downloadName = isDownload ? (requestedTitle || `Track_${id}`) : undefined;
-    await pipeWebStreamToExpress(directRes, req, res, "audio/mp4", downloadName);
+    if (!res.headersSent) {
+      res.status(502).json({ error: "Audio source temporarily unavailable for this track. Try Server 1 (YouTube Video) or another song." });
+    }
   } catch (err: any) {
     console.warn("[Music Stream Backend] Could not stream ID:", id, err?.message || err);
     if (!res.headersSent) {
@@ -6723,10 +7159,11 @@ app.get("/api/music/stream", async (req, res) => {
   }
 });
 
-// Song Download Endpoint (fast resolution + clean sanitized title + signed proxy tunnel)
+// Song Download Endpoint (multi-source audio resolution + signed proxy or direct segmented stream)
 app.get("/api/music/download", async (req, res) => {
   const id = (req.query.id || "").toString().trim();
   const requestedTitle = (req.query.title || "").toString().trim();
+  const requestedArtist = (req.query.artist || "").toString().trim();
   if (!id) {
     return res.status(400).json({ error: "Missing song video ID" });
   }
@@ -6735,16 +7172,30 @@ app.get("/api/music/download", async (req, res) => {
     raw.replace(/[^a-zA-Z0-9_\-\s]/g, "").replace(/\s+/g, " ").trim() || `MovieArena_Track_${id}`;
 
   try {
-    const resolved = await resolveFastAudioSource(id);
+    const resolved = await resolveFastAudioSource(id, requestedTitle, requestedArtist);
     const cleanTitle = sanitizeTitle(requestedTitle || resolved?.title || `MovieArena_Track_${id}`);
+    const streamFallback = `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}${requestedArtist ? `&artist=${encodeURIComponent(requestedArtist)}` : ""}`;
 
     if (resolved?.url) {
+      if (resolved.sourceType === "sc_hls_fmp4") {
+        return res.json({
+          success: true,
+          downloadUrl: streamFallback,
+          fallbackUrl: streamFallback,
+          title: cleanTitle,
+          ext: "m4a",
+          provider: resolved.provider || "soundcloud",
+          msg: "Direct segmented M4A audio download prepared."
+        });
+      }
       const proxyPath = signProxyUrl(resolved.url, cleanTitle, resolved.ext || "m4a", 3600000);
       return res.json({
         success: true,
         downloadUrl: proxyPath,
-        fallbackUrl: `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}`,
+        fallbackUrl: streamFallback,
         title: cleanTitle,
+        ext: resolved.ext || "m4a",
+        provider: resolved.provider || "direct",
         msg: "Direct secure audio download prepared."
       });
     }
@@ -6765,7 +7216,7 @@ app.get("/api/music/download", async (req, res) => {
             return res.json({
               success: true,
               downloadUrl: data.link,
-              fallbackUrl: `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}`,
+              fallbackUrl: streamFallback,
               title: sanitizeTitle(data.title || cleanTitle),
               duration: data.duration_m || "3:00",
               msg: "Direct high-speed download prepared."
@@ -6775,21 +7226,20 @@ app.get("/api/music/download", async (req, res) => {
       } catch {}
     }
 
-    const directStreamDownload = `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}`;
     return res.json({
       success: true,
-      downloadUrl: directStreamDownload,
-      fallbackUrl: directStreamDownload,
+      downloadUrl: streamFallback,
+      fallbackUrl: streamFallback,
       title: cleanTitle,
       msg: "Prepared direct server audio stream download."
     });
   } catch {
     const cleanTitle = sanitizeTitle(requestedTitle || `MovieArena_Track_${id}`);
-    const directStreamDownload = `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}`;
+    const streamFallback = `/api/music/stream?id=${encodeURIComponent(id)}&download=1&title=${encodeURIComponent(cleanTitle)}${requestedArtist ? `&artist=${encodeURIComponent(requestedArtist)}` : ""}`;
     return res.json({
       success: true,
-      downloadUrl: directStreamDownload,
-      fallbackUrl: directStreamDownload,
+      downloadUrl: streamFallback,
+      fallbackUrl: streamFallback,
       title: cleanTitle,
       msg: "Prepared direct audio download fallback."
     });
@@ -6868,10 +7318,12 @@ app.get("/api/audio/stream", async (req, res) => {
       fetchHeaders["Range"] = rangeHeader;
     }
 
-    const { response: audioRes } = await safeFetchExternal(safeAudioUrl.href, {
+    const disconnectCtrl = new AbortController();
+    req.on("close", () => { try { disconnectCtrl.abort(); } catch {} });
+    const { response: audioRes } = await safeFetchExternalStream(safeAudioUrl.href, {
       headers: fetchHeaders,
-      signal: AbortSignal.timeout(12000)
-    });
+      signal: disconnectCtrl.signal
+    }, 12000);
 
     if (!audioRes.ok && audioRes.status !== 206) {
       return res.status(audioRes.status).send("Failed to stream upstream audio source");
@@ -6935,12 +7387,26 @@ app.get("/api/music/proxy", async (req, res) => {
   const cleanFilename = rawName.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "download";
   const fileExt = (ext?.toString() || "mp4").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6) || "mp4";
 
-  let fetchUrl = decodeURIComponent(url.toString());
+  // Express already URL-decodes req.query.url once; avoid double-decoding %3A/%2C inside signed URLs
+  let fetchUrl = url.toString();
   const expiresNum = Number(expires);
 
   // Security: Enforce HMAC-signed temporary link expiration (1-hour validity window)
-  const isValidSignature = typeof sig === "string" && verifyProxySignature(fetchUrl, cleanFilename, fileExt, expiresNum, sig);
+  let isValidSignature = typeof sig === "string" && verifyProxySignature(fetchUrl, cleanFilename, fileExt, expiresNum, sig);
+  if (!isValidSignature && typeof sig === "string") {
+    try {
+      const decodedOnce = decodeURIComponent(fetchUrl);
+      if (decodedOnce !== fetchUrl && verifyProxySignature(decodedOnce, cleanFilename, fileExt, expiresNum, sig)) {
+        fetchUrl = decodedOnce;
+        isValidSignature = true;
+      }
+    } catch {}
+  }
+
   if (!expires || !sig || !isValidSignature) {
+    if (req.headers.range || req.headers.accept?.includes("application/json")) {
+      return res.status(403).json({ error: "Download link expired. Please prepare a fresh download link." });
+    }
     return res.status(403).type("text/html").send(`
       <!DOCTYPE html>
       <html>
@@ -6958,19 +7424,29 @@ app.get("/api/music/proxy", async (req, res) => {
   try {
     const safeFetchUrl = await assertSafeExternalUrl(fetchUrl);
     if (!safeFetchUrl) {
-      return res.status(403).send("Access Denied: Disallowed download destination.");
+      return res.status(403).json({ error: "Access Denied: Disallowed download destination." });
     }
     console.log(`[Proxy] Direct fetch download request for file URL`);
 
-    const { response, finalUrl } = await safeFetchExternal(safeFetchUrl.href, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        "Accept": "*/*"
-      },
-      signal: AbortSignal.timeout(15000)
-    });
+    const disconnectCtrl = new AbortController();
+    req.on("close", () => { try { disconnectCtrl.abort(); } catch {} });
+    const reqHeaders: Record<string, string> = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "Accept": "*/*"
+    };
+    if (req.headers.range) {
+      reqHeaders["Range"] = String(req.headers.range);
+    }
 
-    if (!response.ok) {
+    const { response, finalUrl } = await safeFetchExternalStream(safeFetchUrl.href, {
+      headers: reqHeaders,
+      signal: disconnectCtrl.signal
+    }, 15000);
+
+    if (!response.ok && response.status !== 206) {
+      if (req.headers.range || req.headers.accept?.includes("application/json")) {
+        return res.status(502).json({ error: `Upstream download mirror returned ${response.status}. Switching to direct server stream.` });
+      }
       const safeNameHtml = escapeHtml(cleanFilename);
       const safeUrlHtml = escapeHtml(finalUrl);
       const safeExtHtml = escapeHtml(fileExt.toUpperCase());
@@ -6993,8 +7469,8 @@ app.get("/api/music/proxy", async (req, res) => {
         <body>
           <div class="card">
             <h2>🎬 Movie Arena Downloader</h2>
-            <p>Your video download stream node for <strong>${safeNameHtml}</strong> is initialized!</p>
-            <p>Tap the button below to start your direct video file save:</p>
+            <p>Your download stream node for <strong>${safeNameHtml}</strong> is initialized!</p>
+            <p>Tap the button below to start your direct file save:</p>
             <a href="${safeUrlHtml}" class="btn" target="_blank" rel="noopener noreferrer">📥 START DIRECT FILE DOWNLOAD (${safeExtHtml})</a>
           </div>
         </body>
@@ -7002,9 +7478,12 @@ app.get("/api/music/proxy", async (req, res) => {
       `);
     }
 
-    const contentType = response.headers.get("content-type") || (fileExt === "mp4" ? "video/mp4" : "audio/mpeg");
+    const contentType = response.headers.get("content-type") || (fileExt === "mp4" ? "video/mp4" : "audio/mp4");
     
     if (contentType.includes("text/html")) {
+      if (req.headers.range || req.headers.accept?.includes("application/json")) {
+        return res.status(502).json({ error: "Direct file stream unavailable on primary node. Switching to fallback stream." });
+      }
       const safeNameHtml = escapeHtml(cleanFilename);
       const safeUrlHtml = escapeHtml(fetchUrl);
       const safeExtHtml = escapeHtml(fileExt);
@@ -7033,12 +7512,18 @@ app.get("/api/music/proxy", async (req, res) => {
     }
 
     const contentLength = response.headers.get("content-length");
+    const contentRange = response.headers.get("content-range");
     
     res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Type", contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${cleanFilename}.${fileExt}"`);
     if (contentLength) {
       res.setHeader("Content-Length", contentLength);
+    }
+    if (contentRange) {
+      res.setHeader("Content-Range", contentRange);
+      res.status(206);
     }
     
     if (response.body) {
@@ -7046,6 +7531,7 @@ app.get("/api/music/proxy", async (req, res) => {
         const { Readable } = await import("stream");
         // @ts-ignore
         const readable = Readable.fromWeb(response.body);
+        req.on("close", () => { try { readable.destroy(); } catch {} });
         return readable.pipe(res);
       } catch (e) {
         const buffer = await response.arrayBuffer();
@@ -7056,7 +7542,10 @@ app.get("/api/music/proxy", async (req, res) => {
       return res.send(Buffer.from(buffer));
     }
   } catch (error: any) {
-    console.error("[Proxy] Serving HTML fallback due to fetch error:", error.message);
+    console.error("[Proxy] Error fetching target:", error.message);
+    if (req.headers.range || req.headers.accept?.includes("application/json")) {
+      return res.status(502).json({ error: "Download proxy error. Trying direct fallback." });
+    }
     const safeFallbackHref = isSafePublicUrl(fetchUrl) ? escapeHtml(fetchUrl) : "/";
     return res.type("text/html").send(`
       <!DOCTYPE html>
@@ -7226,9 +7715,204 @@ app.get("/api/video/direct-download-page", async (req, res) => {
   `);
 });
 
+// Helper to remux a validated Dailymotion HLS stream cleanly into a playable MP4 download stream
+async function resolveDailymotionVariantUrl(dmId: string): Promise<{ variantUrl: string; title: string; duration: number } | null> {
+  if (!/^[a-zA-Z0-9]{4,16}$/.test(dmId)) return null;
+  try {
+    const metaRes = await fetch(`https://www.dailymotion.com/player/metadata/video/${encodeURIComponent(dmId)}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!metaRes.ok) return null;
+    const meta: any = await metaRes.json();
+    const masterUrl = String(meta?.qualities?.auto?.[0]?.url || "").trim();
+    if (!masterUrl) return null;
+    const safeMaster = await assertSafeExternalUrl(masterUrl);
+    if (!safeMaster) return null;
+
+    const { response: mRes } = await safeFetchExternalStream(safeMaster.href, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+    }, 5000);
+    if (!mRes.ok) return null;
+    const masterText = await mRes.text();
+
+    // Pick best variant up to 720p for fast reliable download
+    const lines = masterText.split(/\r?\n/);
+    const variants: Array<{ bw: number; height: number; url: string }> = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.startsWith("#EXT-X-STREAM-INF")) {
+        const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+        const resMatch = line.match(/RESOLUTION=\d+x(\d+)/i);
+        const nextLine = (lines[i + 1] || "").trim();
+        if (nextLine && !nextLine.startsWith("#")) {
+          variants.push({
+            bw: Number(bwMatch?.[1] || 0),
+            height: Number(resMatch?.[1] || 0),
+            url: new URL(nextLine, safeMaster.href).href
+          });
+        }
+      }
+    }
+    variants.sort((a, b) => a.bw - b.bw);
+    const chosen = variants.find((v) => v.height >= 480 && v.height <= 720) || variants[variants.length - 1];
+    const targetUrl = chosen?.url || safeMaster.href;
+    const safeVariant = await assertSafeExternalUrl(targetUrl);
+    if (!safeVariant) return null;
+
+    return {
+      variantUrl: safeVariant.href,
+      title: String(meta?.title || dmId),
+      duration: Number(meta?.duration || 0)
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function streamDailymotionHlsToMp4(
+  dmId: string,
+  req: express.Request,
+  res: express.Response,
+  fileName: string
+): Promise<boolean> {
+  const info = await resolveDailymotionVariantUrl(dmId);
+  if (!info?.variantUrl) return false;
+
+  const { spawn } = await import("child_process");
+  const rangeHeader = String(req.headers.range || "");
+  const isProbeRange = /^bytes=0-\d+$/i.test(rangeHeader);
+
+  if (isProbeRange) {
+    // Fast pre-flight verification probe: produce initial fragmented MP4 header bytes cleanly
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const chunks: Buffer[] = [];
+      let totalLen = 0;
+      const ff = spawn("ffmpeg", [
+        "-loglevel", "error",
+        "-i", info.variantUrl,
+        "-t", "2",
+        "-c", "copy",
+        "-bsf:a", "aac_adtstoasc",
+        "-movflags", "frag_keyframe+empty_moov",
+        "-f", "mp4",
+        "pipe:1"
+      ]);
+      const killTimer = setTimeout(() => {
+        try { ff.kill("SIGKILL"); } catch {}
+      }, 9000);
+
+      req.on("close", () => {
+        clearTimeout(killTimer);
+        try { ff.kill("SIGKILL"); } catch {}
+      });
+
+      ff.stdout.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+        totalLen += chunk.length;
+        if (!settled && totalLen >= 2048) {
+          settled = true;
+          clearTimeout(killTimer);
+          try { ff.kill("SIGKILL"); } catch {}
+          const headBuf = Buffer.concat(chunks).subarray(0, 1024);
+          res.status(206);
+          res.setHeader("Access-Control-Allow-Origin", "*");
+          res.setHeader("Content-Type", "video/mp4");
+          res.setHeader("Accept-Ranges", "bytes");
+          res.setHeader("Content-Range", `bytes 0-${headBuf.length - 1}/*`);
+          res.setHeader("Content-Length", String(headBuf.length));
+          res.send(headBuf);
+          resolve(true);
+        }
+      });
+
+      ff.on("error", () => {
+        clearTimeout(killTimer);
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      });
+
+      ff.on("close", () => {
+        clearTimeout(killTimer);
+        if (!settled) {
+          settled = true;
+          if (totalLen > 0) {
+            const headBuf = Buffer.concat(chunks).subarray(0, 1024);
+            res.status(206);
+            res.setHeader("Access-Control-Allow-Origin", "*");
+            res.setHeader("Content-Type", "video/mp4");
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Content-Range", `bytes 0-${headBuf.length - 1}/*`);
+            res.setHeader("Content-Length", String(headBuf.length));
+            res.send(headBuf);
+            resolve(true);
+          } else {
+            resolve(false);
+          }
+        }
+      });
+    });
+  }
+
+  return await new Promise<boolean>((resolve) => {
+    let headersSent = false;
+    let settled = false;
+    const ff = spawn("ffmpeg", [
+      "-loglevel", "error",
+      "-i", info.variantUrl,
+      "-c", "copy",
+      "-bsf:a", "aac_adtstoasc",
+      "-movflags", "frag_keyframe+empty_moov",
+      "-f", "mp4",
+      "pipe:1"
+    ]);
+
+    const onDisconnect = () => {
+      try { ff.kill("SIGKILL"); } catch {}
+    };
+    req.on("close", onDisconnect);
+
+    ff.stdout.on("data", (chunk: Buffer) => {
+      if (!headersSent) {
+        headersSent = true;
+        res.status(200);
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Content-Type", "video/mp4");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.setHeader("Accept-Ranges", "bytes");
+      }
+      if (!res.writableEnded) {
+        res.write(chunk);
+      }
+    });
+
+    ff.on("error", () => {
+      req.off("close", onDisconnect);
+      if (!settled) {
+        settled = true;
+        resolve(headersSent);
+      }
+    });
+
+    ff.on("close", () => {
+      req.off("close", onDisconnect);
+      if (headersSent && !res.writableEnded) {
+        res.end();
+      }
+      if (!settled) {
+        settled = true;
+        resolve(headersSent);
+      }
+    });
+  });
+}
+
 // Universal Video & Movie Downloader Endpoint — Direct In-App MP4 Stream Delivery
 app.get("/api/video/file-stream", async (req, res) => {
-  const { title, imdb_id, tmdb_id, media_type, season, episode, url, id, quality, provider } = req.query;
+  const { title, imdb_id, tmdb_id, media_type, season, episode, url, id, dm_id, quality, provider } = req.query;
   const rawTitle = (title as string || "Arena AI_Movie").trim();
   const mediaType = (media_type as string || "movie").toLowerCase();
   const imdbId = (imdb_id as string || "").trim();
@@ -7241,7 +7925,16 @@ app.get("/api/video/file-stream", async (req, res) => {
   if (mediaType === "tv") {
     formattedTitle += `_S${s}_E${ep}`;
   }
-  const fileName = providerTag ? `${formattedTitle}_[${providerTag}_1080p_HDTV].mp4` : `${formattedTitle}_1080p.mp4`;
+  const fileName = providerTag ? `${formattedTitle}_[${providerTag}_HD].mp4` : `${formattedTitle}_HD.mp4`;
+
+  // 0. Dailymotion direct HLS-to-MP4 remux stream
+  const dmId = (dm_id as string || "").trim();
+  if (dmId) {
+    try {
+      const ok = await streamDailymotionHlsToMp4(dmId, req, res, fileName);
+      if (ok) return;
+    } catch {}
+  }
 
   // 1. YouTube / Swahili DJ Movie / Local Video ID direct extraction via Innertube ANDROID_VR + mirror fallback
   let videoId = (id as string || "").trim();
@@ -7304,12 +7997,14 @@ app.get("/api/video/file-stream", async (req, res) => {
       }
 
       if (chosenVideoUrl && await assertSafeExternalUrl(chosenVideoUrl)) {
-        const { response: streamRes } = await safeFetchExternal(chosenVideoUrl, {
+        const disconnectCtrl = new AbortController();
+        req.on("close", () => { try { disconnectCtrl.abort(); } catch {} });
+        const { response: streamRes } = await safeFetchExternalStream(chosenVideoUrl, {
           headers: rangeHeaders,
-          signal: AbortSignal.timeout(15000)
-        });
+          signal: disconnectCtrl.signal
+        }, 15000);
         const upstreamCt = String(streamRes.headers.get("content-type") || "").toLowerCase();
-        if ((streamRes.ok || streamRes.status === 206) && streamRes.body && !upstreamCt.includes("text/html")) {
+        if ((streamRes.ok || streamRes.status === 206) && streamRes.body && !upstreamCt.includes("text/html") && !upstreamCt.includes("text/plain")) {
           if (streamRes.status === 206) res.status(206);
           res.setHeader("Access-Control-Allow-Origin", "*");
           res.setHeader("Content-Type", upstreamCt || "video/mp4");
@@ -7328,24 +8023,47 @@ app.get("/api/video/file-stream", async (req, res) => {
         innertubeStreamCache.delete(videoId);
       }
     } catch {
-      // Fall through cleanly to URL / 404 response
+      // Fall through cleanly to URL / Archive / Dailymotion fallback
     }
   }
 
   // 2. If explicit validated public target url query parameter was passed
+  let targetUrlToStream = "";
   if (url && typeof url === "string") {
     try {
-      const targetUrl = decodeURIComponent(url);
-      const safeTargetUrl = await assertSafeExternalUrl(targetUrl);
+      targetUrlToStream = decodeURIComponent(url);
+    } catch {}
+  }
+
+  // 2B. If no direct url/id resolved, check Archive.org or Dailymotion by title
+  if (!targetUrlToStream && rawTitle && rawTitle !== "Arena AI_Movie") {
+    try {
+      const archMatches = await resolveArchiveOrgDirectMp4(rawTitle, mediaType);
+      if (archMatches.length > 0) {
+        targetUrlToStream = archMatches[0].url;
+      } else {
+        const dmMatches = await resolveDailymotionDirectVideos(rawTitle, mediaType);
+        if (dmMatches.length > 0 && await streamDailymotionHlsToMp4(dmMatches[0].id, req, res, fileName)) {
+          return;
+        }
+      }
+    } catch {}
+  }
+
+  if (targetUrlToStream) {
+    try {
+      const safeTargetUrl = await assertSafeExternalUrl(targetUrlToStream);
       if (safeTargetUrl) {
-        const { response } = await safeFetchExternal(safeTargetUrl.href, {
+        const disconnectCtrl = new AbortController();
+        req.on("close", () => { try { disconnectCtrl.abort(); } catch {} });
+        const { response } = await safeFetchExternalStream(safeTargetUrl.href, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             "Accept-Language": "en-US,en;q=0.9",
             ...(req.headers.range ? { Range: String(req.headers.range) } : {})
           },
-          signal: AbortSignal.timeout(15000)
-        });
+          signal: disconnectCtrl.signal
+        }, 15000);
         const upstreamCt = String(response.headers.get("content-type") || "").toLowerCase();
         if ((response.ok || response.status === 206) && response.body && !upstreamCt.includes("text/html")) {
           if (response.status === 206) res.status(206);
@@ -7370,12 +8088,14 @@ app.get("/api/video/file-stream", async (req, res) => {
   }
 
   // 3. If no direct MP4 file is available for this TMDB/IMDB release, return clean 404 JSON with options link
-  return res.status(404).json({
-    success: false,
-    error: "Direct MP4 file is not hosted for this catalog title. Open the Download dialog to use .torrent / Magnet or stream capture.",
-    title: rawTitle,
-    downloadOptionsUrl: `/api/video/download?title=${encodeURIComponent(rawTitle)}&media_type=${encodeURIComponent(mediaType)}&imdb_id=${encodeURIComponent(imdbId)}&tmdb_id=${encodeURIComponent(tmdbId)}&season=${encodeURIComponent(s)}&episode=${encodeURIComponent(ep)}`
-  });
+  if (!res.headersSent) {
+    return res.status(404).json({
+      success: false,
+      error: "Direct MP4 file is not hosted for this catalog title. Open the Download dialog to use Webtor in-browser downloader, .torrent, or Magnet.",
+      title: rawTitle,
+      downloadOptionsUrl: `/api/video/download?title=${encodeURIComponent(rawTitle)}&media_type=${encodeURIComponent(mediaType)}&imdb_id=${encodeURIComponent(imdbId)}&tmdb_id=${encodeURIComponent(tmdbId)}&season=${encodeURIComponent(s)}&episode=${encodeURIComponent(ep)}`
+    });
+  }
 });
 
 // Direct In-App .Torrent File Downloader Endpoint (Downloads verified .torrent file straight to browser)
@@ -7419,7 +8139,7 @@ app.get("/api/torrent/file", async (req, res) => {
     } catch {}
   }
 
-  // Fallback cleanly to Magnet URI instead of emitting an invalid synthetic .torrent file
+  // Fallback cleanly to JSON or Magnet URI instead of emitting an invalid synthetic .torrent file
   const trackers = [
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.demonii.com:1337/announce",
@@ -7427,6 +8147,14 @@ app.get("/api/torrent/file", async (req, res) => {
     "udp://tracker.coppersurfer.tk:6969"
   ];
   const magnetUrl = `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(cleanName)}&${trackers.map(t => `tr=${encodeURIComponent(t)}`).join('&')}`;
+  if (req.query.format === "json" || req.headers.accept?.includes("application/json")) {
+    return res.status(404).json({
+      hasTorrent: false,
+      magnet: magnetUrl,
+      webPlayerUrl: `https://webtor.io/#/show?magnet=${encodeURIComponent(magnetUrl)}`,
+      fileName: torrentFileName
+    });
+  }
   return res.redirect(magnetUrl);
 });
 
@@ -7442,33 +8170,65 @@ app.get("/api/torrent/download", (req, res) => {
   return res.redirect(magnetUrl);
 });
 
-async function resolveArchiveOrgDirectMp4(title: string): Promise<Array<{ name: string; url: string; quality: string; sizeLabel: string }>> {
-  const cleaned = title.replace(/[:\-–|!?()\[\]]+/g, " ").replace(/\s+/g, " ").trim();
+async function resolveArchiveOrgDirectMp4(
+  title: string,
+  mediaType: string = "movie"
+): Promise<Array<{ name: string; url: string; quality: string; sizeLabel: string }>> {
+  const cleaned = title
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[:\-–|!?()\[\]]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (cleaned.length < 3) return [];
-  const searchTokens = cleaned.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
-  if (searchTokens.length === 0) return [];
+  const stopWords = new Set(["the", "and", "for", "with", "part", "movie", "film", "full"]);
+  const rawTokens = cleaned.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  const searchTokens = rawTokens.filter((w) => w.length >= 3 && !stopWords.has(w));
+  const coreTokens = searchTokens.length > 0 ? searchTokens : rawTokens;
+  if (coreTokens.length === 0) return [];
+
+  const minFileSize = mediaType === "short_films" ? 4 * 1024 * 1024 : 25 * 1024 * 1024;
 
   try {
-    const query = `title:("${cleaned.replace(/"/g, "")}") AND mediatype:(movies)`;
-    const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier,title&sort[]=downloads+desc&rows=4&output=json`;
-    const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(2800) });
-    if (!sRes.ok) return [];
-    const sData: any = await sRes.json();
-    const docs = Array.isArray(sData?.response?.docs) ? sData.response.docs : [];
+    const queries = [
+      `title:("${cleaned.replace(/"/g, "")}") AND mediatype:(movies)`,
+      `title:(${coreTokens.join(" AND ")}) AND mediatype:(movies)`
+    ];
+    const seenIdentifiers = new Set<string>();
+    const allDocs: any[] = [];
+
+    for (const q of queries) {
+      try {
+        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title&sort[]=downloads+desc&rows=8&output=json`;
+        const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(2800) });
+        if (!sRes.ok) continue;
+        const sData: any = await sRes.json();
+        const docs = Array.isArray(sData?.response?.docs) ? sData.response.docs : [];
+        for (const d of docs) {
+          const id = String(d?.identifier || "").trim();
+          if (id && !seenIdentifiers.has(id)) {
+            seenIdentifiers.add(id);
+            allDocs.push(d);
+          }
+        }
+        if (allDocs.length >= 6) break;
+      } catch {}
+    }
 
     const normClean = cleaned.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
-    for (const doc of docs) {
+    for (const doc of allDocs.slice(0, 8)) {
       const identifier = String(doc?.identifier || "").trim();
       if (!identifier || identifier.startsWith("youtube-")) continue;
       const rawDocTitle = String(doc?.title || "");
       const docTitle = rawDocTitle.toLowerCase();
-      if (/\b(naughty|parody|trailer|review|reaction|gameplay|interview|unboxing)\b/i.test(docTitle)) continue;
+      if (/\b(playboy|xxx|porn|pornography|erotic|hentai|nsfw|nude|nudity|fetish|adult|naughty|parody|trailer|teaser|promo|review|reaction|gameplay|interview|unboxing|audiobook|podcast|soundtrack|score|ost|tribute|fanmade|capcut|asmr|pencil art)\b/i.test(docTitle)) continue;
 
-      const normDocTitle = docTitle.replace(/\(\d{4}\)/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-      const matchedTokens = searchTokens.filter((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normDocTitle));
+      const normDocTitle = docTitle.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+      const matchedTokens = coreTokens.filter((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normDocTitle));
+      const coverage = matchedTokens.length / coreTokens.length;
       const isStrongMatch =
         normDocTitle === normClean ||
-        (matchedTokens.length === searchTokens.length && normClean.length / Math.max(1, normDocTitle.length) >= 0.55);
+        (coverage >= 1 && normClean.length / Math.max(1, normDocTitle.length) >= 0.22) ||
+        (coreTokens.length >= 2 && coverage >= 0.75 && normClean.length / Math.max(1, normDocTitle.length) >= 0.3);
       if (!isStrongMatch) continue;
 
       try {
@@ -7478,23 +8238,37 @@ async function resolveArchiveOrgDirectMp4(title: string): Promise<Array<{ name: 
         if (!metaRes.ok) continue;
         const metaData: any = await metaRes.json();
         const files = Array.isArray(metaData?.result) ? metaData.result : [];
+        const isAllowedVideoName = (fname: string) =>
+          fname.endsWith(".mp4") &&
+          !/trailer|teaser|sample|promo|preview/.test(fname);
+
         const mp4Files = files
           .filter((f: any) => {
             const fname = String(f?.name || "").toLowerCase();
             const sizeBytes = Number(f?.size || 0);
             return (
-              fname.endsWith(".mp4") &&
-              !fname.includes("trailer") &&
-              !fname.includes("sample") &&
-              sizeBytes >= 5 * 1024 * 1024
+              isAllowedVideoName(fname) &&
+              !fname.endsWith(".ia.mp4") &&
+              sizeBytes >= minFileSize
             );
           })
-          .sort((a: any, b: any) => Number(b?.size || 0) - Number(a?.size || 0))
-          .slice(0, 2);
+          .sort((a: any, b: any) => Number(b?.size || 0) - Number(a?.size || 0));
 
-        if (mp4Files.length > 0) {
+        const fallbackMp4s = mp4Files.length > 0
+          ? mp4Files
+          : files
+              .filter((f: any) => {
+                const fname = String(f?.name || "").toLowerCase();
+                return isAllowedVideoName(fname) && Number(f?.size || 0) >= minFileSize;
+              })
+              .sort((a: any, b: any) => Number(b?.size || 0) - Number(a?.size || 0));
+
+        if (fallbackMp4s.length > 0) {
+          const picked = fallbackMp4s.length > 1
+            ? [fallbackMp4s[0], fallbackMp4s[fallbackMp4s.length - 1]]
+            : [fallbackMp4s[0]];
           const results: Array<{ name: string; url: string; quality: string; sizeLabel: string }> = [];
-          for (const f of mp4Files) {
+          for (const f of picked) {
             const rawUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURI(String(f.name))}`;
             if (!(await assertSafeExternalUrl(rawUrl))) continue;
             const mb = Math.max(1, Math.round(Number(f.size || 0) / (1024 * 1024)));
@@ -7512,6 +8286,63 @@ async function resolveArchiveOrgDirectMp4(title: string): Promise<Array<{ name: 
     }
   } catch {}
   return [];
+}
+
+async function resolveDailymotionDirectVideos(
+  title: string,
+  mediaType: string = "movie"
+): Promise<Array<{ id: string; title: string; duration: number; durationLabel: string }>> {
+  const cleaned = title
+    .replace(/\|.*$/g, " ")
+    .replace(/[:\-–!?()\[\]]+/g, " ")
+    .replace(/\b(full movie|full film|swahili|hindi|english|cartoon|hd|1080p|720p)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length < 3) return [];
+
+  const searchTerm = mediaType === "swahili"
+    ? `${cleaned} DJ Afro Swahili`
+    : mediaType === "cartoon" || mediaType === "animations"
+      ? `${cleaned} cartoon full`
+      : mediaType === "short_films"
+        ? `${cleaned} short film`
+        : `${cleaned} full movie`;
+
+  const minDuration = mediaType === "short_films" ? 90 : (mediaType === "cartoon" || mediaType === "animations") ? 180 : 300;
+
+  try {
+    const res = await fetch(
+      `https://api.dailymotion.com/videos?search=${encodeURIComponent(searchTerm)}&fields=id,title,duration&limit=8`,
+      { signal: AbortSignal.timeout(3200), headers: { "User-Agent": "Mozilla/5.0" } }
+    );
+    if (!res.ok) return [];
+    const data: any = await res.json();
+    const list = Array.isArray(data?.list) ? data.list : [];
+
+    const out: Array<{ id: string; title: string; duration: number; durationLabel: string; score: number }> = [];
+    for (const v of list) {
+      const vid = String(v?.id || "").trim();
+      const vTitle = String(v?.title || "");
+      const dur = Number(v?.duration || 0);
+      if (!vid || dur < minDuration) continue;
+      if (/\b(trailer|teaser|reaction|review|TikTok|gameplay|remix)\b/i.test(vTitle)) continue;
+      const score = scoreMusicMatch(cleaned, vTitle);
+      if (score >= 0.45) {
+        const mins = Math.max(1, Math.round(dur / 60));
+        out.push({
+          id: vid,
+          title: vTitle,
+          duration: dur,
+          durationLabel: `${mins} min MP4`,
+          score
+        });
+      }
+    }
+    out.sort((a, b) => b.score - a.score || b.duration - a.duration);
+    return out.slice(0, 2).map(({ id, title: t, duration, durationLabel }) => ({ id, title: t, duration, durationLabel }));
+  } catch {
+    return [];
+  }
 }
 
 // Universal Video & Movie Downloader Endpoint
@@ -7626,35 +8457,29 @@ app.get("/api/video/download", async (req, res) => {
             note: "Mirror-verified MP4 file ready to save offline inside the app"
           });
         } catch {
-          // If a Swahili/DJ commentary static ID expired, resolve a live working Swahili video via Piped search
+          // If a Swahili/DJ commentary video could not resolve direct MP4, find a live verified Swahili video via YouTube search
           if (mediaType === "swahili" && cleanTitle) {
             try {
-              const liveYtId = await Promise.any(
-                FAST_PIPED_SEEDS.map(async (inst) => {
-                  const sRes = await fetch(`${inst}/search?q=${encodeURIComponent(cleanTitle + " Swahili full movie")}&filter=videos`, {
-                    signal: AbortSignal.timeout(2500)
-                  });
-                  if (!sRes.ok) throw new Error("Piped search " + sRes.status);
-                  const sJson: any = await sRes.json();
-                  const items = Array.isArray(sJson?.items) ? sJson.items : [];
-                  const match = items.find((it: any) => typeof it?.url === "string" && it.url.includes("v=") && (Number(it.duration) || 0) >= 600);
-                  if (!match) throw new Error("No long match");
-                  const mId = new URL("https://youtube.com" + match.url).searchParams.get("v");
-                  if (!mId) throw new Error("No v param");
-                  return mId;
-                })
-              );
-              if (liveYtId) {
-                options.push({
-                  name: `Direct MP4 Video (${cleanTitle})`,
-                  provider: "direct_mp4_live_swahili",
-                  providerBadge: "DIRECT MP4",
-                  providerColor: "emerald",
-                  type: "direct_mp4",
-                  url: `/api/video/file-stream?id=${encodeURIComponent(liveYtId)}&title=${encodeURIComponent(cleanTitle)}`,
-                  quality: "HD Direct In-App MP4",
-                  note: "Live-matched Swahili MP4 video ready to save offline inside the app"
-                });
+              const scraped = await scrapeYoutubeSearch(`${cleanTitle} Swahili full movie`);
+              for (const item of (scraped || []).slice(0, 5)) {
+                const candidateId = String(item?.youtubeId || item?.id || "").trim();
+                if (!candidateId) continue;
+                if (await isYoutubeVideoEmbeddable(candidateId)) {
+                  const ytLiveCheck = await resolveYouTubeInnertube(candidateId);
+                  if (ytLiveCheck && ytLiveCheck.videoFormats.length > 0) {
+                    options.push({
+                      name: `Direct MP4 Video (${cleanTitle})`,
+                      provider: "direct_mp4_live_swahili",
+                      providerBadge: "DIRECT MP4",
+                      providerColor: "emerald",
+                      type: "direct_mp4",
+                      url: `/api/video/file-stream?id=${encodeURIComponent(candidateId)}&title=${encodeURIComponent(cleanTitle)}`,
+                      quality: "HD Direct In-App MP4",
+                      note: "Live-matched Swahili MP4 video ready to save offline inside the app"
+                    });
+                    break;
+                  }
+                }
               }
             } catch {}
           }
@@ -7662,25 +8487,40 @@ app.get("/api/video/download", async (req, res) => {
       }
     }
 
-    // 1B. Legal Public-Domain Direct MP4 discovery via Archive.org (movies, cartoons, short films)
-    if (["movie", "cartoon", "short_films", "anime"].includes(mediaType) && cleanTitle) {
-      const archiveMp4s = await resolveArchiveOrgDirectMp4(cleanTitle);
+    // 1B. Direct MP4 discovery via Archive.org & Dailymotion (movies, cartoons, animations, short films, anime, Swahili)
+    if (["movie", "cartoon", "animations", "short_films", "anime", "swahili"].includes(mediaType) && cleanTitle) {
+      const [archiveMp4s, dmMatches] = await Promise.all([
+        resolveArchiveOrgDirectMp4(cleanTitle, mediaType),
+        resolveDailymotionDirectVideos(cleanTitle, mediaType)
+      ]);
       archiveMp4s.forEach((arch) => {
         options.push({
           name: arch.name,
           provider: "direct_archive_mp4",
-          providerBadge: "PUBLIC MP4",
+          providerBadge: "DIRECT MP4",
           providerColor: "emerald",
           type: "direct_mp4",
           url: `/api/video/file-stream?url=${encodeURIComponent(arch.url)}&title=${encodeURIComponent(cleanTitle)}&provider=ARCHIVE`,
           quality: `${arch.quality} • ${arch.sizeLabel}`,
-          note: "Full legal public-domain MP4 video ready for direct download & offline playback"
+          note: "Direct MP4 video file ready to save offline inside the app or to your device"
+        });
+      });
+      dmMatches.forEach((dm) => {
+        options.push({
+          name: `Direct MP4 (${dm.title.slice(0, 48)})`,
+          provider: "direct_dailymotion_mp4",
+          providerBadge: "DIRECT MP4",
+          providerColor: "emerald",
+          type: "direct_mp4",
+          url: `/api/video/file-stream?dm_id=${encodeURIComponent(dm.id)}&title=${encodeURIComponent(cleanTitle)}&provider=HD`,
+          quality: `HD MP4 • ${dm.durationLabel}`,
+          note: "Direct converted MP4 file ready to save offline inside the app or to your device"
         });
       });
     }
 
-    // 2. Verified Movie Downloads: YTS Official 1080p / 720p / 4K Torrents + In-Browser Streamer
-    if (mediaType === "movie" && (cleanTitle || imdbId)) {
+    // 2. Verified Movie, Cartoon Film & Anime Film Downloads: YTS Official 1080p / 720p / 4K Torrents + In-Browser Streamer
+    if (["movie", "cartoon", "animations", "anime", "short_films"].includes(mediaType) && (cleanTitle || imdbId)) {
       let movie = imdbId ? await fetchYtsMovie(imdbId) : null;
       if (!movie && cleanTitle) {
         movie = await fetchYtsMovie(cleanTitle);
@@ -7845,9 +8685,9 @@ app.get("/api/video/download", async (req, res) => {
       const activePlayId = tmdbId || imdbId;
       const sNum = parseInt(s, 10) || 1;
       const epNum = parseInt(ep, 10) || 1;
-      const directStreamUrl = mediaType === "movie"
-        ? `https://vidlink.pro/movie/${activePlayId}`
-        : `https://vidlink.pro/tv/${activePlayId}/${sNum}/${epNum}`;
+      const directStreamUrl = mediaType === "tv"
+        ? `https://vidlink.pro/tv/${activePlayId}/${sNum}/${epNum}`
+        : `https://vidlink.pro/movie/${activePlayId}`;
 
       options.push({
         name: `Stream Capture Node for 1DM / ADM (${cleanTitle})`,
@@ -7865,8 +8705,7 @@ app.get("/api/video/download", async (req, res) => {
       success: true,
       title: cleanTitle,
       mediaType,
-      season: s,
-      episode: ep,
+      ...(mediaType === "tv" ? { season: s, episode: ep } : {}),
       options
     });
   } catch (err: any) {
@@ -8901,7 +9740,7 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
 // ==========================================
 
 function sanitizeVerificationLink(rawUrl: unknown, fallbackOrigin: string): string {
-  const defaultOrigin = process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+  const defaultOrigin = process.env.APP_URL || "https://movie-arena-49uc.onrender.com";
   const trustedOrigins = new Set<string>();
   for (const candidate of [fallbackOrigin, defaultOrigin, "https://project-a9b1b3f1-a8af-4833-a9f.firebaseapp.com"]) {
     try {
@@ -8937,7 +9776,7 @@ function buildBrandedHtmlEmail(options: {
   const recipientEmail = escapeHtml(String(options.recipientEmail || ""));
   const rawVerificationUrl = sanitizeVerificationLink(
     options.verificationUrl,
-    options.appUrl || process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"
+    options.appUrl || process.env.APP_URL || "https://movie-arena-49uc.onrender.com"
   );
   const verificationUrl = escapeHtml(rawVerificationUrl);
   const currentYear = new Date().getFullYear();
@@ -9251,29 +10090,49 @@ let cachedIptvChannels: any[] = [];
 const BULLETPROOF_CHANNELS: any[] = [
   // KENYA 🇰🇪
   {
+    id: "k24_tv_kenya",
+    name: "K24 TV Kenya (Direct HD + Live)",
+    group: "Kenyan LIVE TV 🇰🇪",
+    logo: "https://i.imgur.com/SUjo6Bm.png",
+    streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8",
+    category: "News",
+    country: "KE",
+    youtubeHandle: "@K24TV",
+    youtubeChannelId: "UCt3SE-Mvs3WwP7UW-PiFdqQ",
+    youtubeSearchQuery: "K24 TV Kenya live",
+    servers: {
+      server1: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8",
+      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCt3SE-Mvs3WwP7UW-PiFdqQ"
+    }
+  },
+  {
+    id: "inooro_tv_ke",
+    name: "Inooro TV Kenya (Royal Media HD)",
+    group: "Kenyan LIVE TV 🇰🇪",
+    logo: "https://i.imgur.com/5qFJtmo.png",
+    streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8",
+    category: "News",
+    country: "KE",
+    youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g",
+    servers: {
+      server1: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8",
+      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g"
+    }
+  },
+  {
     id: "citizen_tv_ke",
     name: "Citizen TV Kenya (Official Live)",
     group: "Kenyan LIVE TV 🇰🇪",
     logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
     category: "News",
     country: "KE",
+    youtubeHandle: "@KenyaCitizenTV",
+    youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g",
+    youtubeSearchQuery: "Citizen TV Kenya live stream",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ",
-      server2: "https://goliveafrica.media:9998/live/64227f58b8413/index.m3u8"
-    }
-  },
-  {
-    id: "ntv_kenya",
-    name: "NTV Kenya Live",
-    group: "Kenyan LIVE TV 🇰🇪",
-    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC5m_SgHpyvXisP6Snd-36_g",
-    category: "News",
-    country: "KE",
-    servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC5m_SgHpyvXisP6Snd-36_g",
-      server2: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8"
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
+      server2: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8"
     }
   },
   {
@@ -9281,25 +10140,63 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "KTN News Kenya Live",
     group: "Kenyan LIVE TV 🇰🇪",
     logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC362hByXKU-Fstbe6_8cl6g",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCKVsdeoHExltrWMuK0hOWmg",
     category: "News",
     country: "KE",
+    youtubeHandle: "@ktnnews_kenya",
+    youtubeChannelId: "UCKVsdeoHExltrWMuK0hOWmg",
+    youtubeSearchQuery: "KTN News Kenya live",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC362hByXKU-Fstbe6_8cl6g",
-      server2: "https://goliveafrica.media:9998/live/64227f58b8413/index.m3u8"
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCKVsdeoHExltrWMuK0hOWmg",
+      server2: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"
     }
   },
   {
-    id: "k24_tv_kenya",
-    name: "K24 TV Kenya Live",
+    id: "ntv_kenya",
+    name: "NTV Kenya Live",
     group: "Kenyan LIVE TV 🇰🇪",
-    logo: "https://images.unsplash.com/photo-1540747737956-fd63fa261867?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCv-Lid0T8Zg8-Lg9Y-Nn-2Q",
+    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg",
     category: "News",
     country: "KE",
+    youtubeHandle: "@NTVKenyaOnline",
+    youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg",
+    youtubeSearchQuery: "NTV Kenya live",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCv-Lid0T8Zg8-Lg9Y-Nn-2Q",
-      server2: "https://goliveafrica.media:9998/live/64227f58b8413/index.m3u8"
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg",
+      server2: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"
+    }
+  },
+  {
+    id: "tv47_kenya",
+    name: "TV47 Kenya Live",
+    group: "Kenyan LIVE TV 🇰🇪",
+    logo: "https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC_zA9UIWE1fB-jfFk_DBSYw",
+    category: "News",
+    country: "KE",
+    youtubeHandle: "@TV47Kenya",
+    youtubeChannelId: "UC_zA9UIWE1fB-jfFk_DBSYw",
+    youtubeSearchQuery: "TV47 Kenya live",
+    servers: {
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC_zA9UIWE1fB-jfFk_DBSYw",
+      server2: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8"
+    }
+  },
+  {
+    id: "kbc_channel1_ke",
+    name: "KBC Channel 1 Kenya",
+    group: "Kenyan LIVE TV 🇰🇪",
+    logo: "https://images.unsplash.com/photo-1540747737956-fd63fa261867?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCc7N_foXM1R7SDHbS3iackQ",
+    category: "News",
+    country: "KE",
+    youtubeHandle: "@KBCChannel1",
+    youtubeChannelId: "UCc7N_foXM1R7SDHbS3iackQ",
+    youtubeSearchQuery: "KBC Channel 1 Kenya live",
+    servers: {
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCc7N_foXM1R7SDHbS3iackQ",
+      server2: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"
     }
   },
 
@@ -10074,6 +10971,115 @@ async function runBackgroundStreamValidatorBot() {
 // Background TV & Sports stream verification bots disabled (clean slate TV update)
 
 
+// 5-minute cache for dynamically resolved live YouTube channel video IDs
+const liveChannelEmbedCache: Record<string, { embedUrl: string; watchUrl: string; isLive: boolean; resolvedAt: number }> = {};
+
+async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
+  if (!chan?.youtubeHandle && !chan?.youtubeChannelId) return chan;
+  const cacheKey = chan.id;
+  const now = Date.now();
+  const cached = liveChannelEmbedCache[cacheKey];
+  if (cached && now - cached.resolvedAt < 5 * 60 * 1000) {
+    const isHlsPrimary = typeof chan.streamUrl === "string" && chan.streamUrl.includes(".m3u8");
+    return {
+      ...chan,
+      streamUrl: isHlsPrimary ? chan.streamUrl : cached.embedUrl,
+      watchUrl: cached.watchUrl,
+      servers: isHlsPrimary
+        ? { ...chan.servers, server1: chan.streamUrl, server2: cached.embedUrl }
+        : { ...chan.servers, server1: cached.embedUrl, server2: chan.servers?.server2 || `https://www.youtube-nocookie.com/embed/live_stream?channel=${chan.youtubeChannelId}` }
+    };
+  }
+
+  let resolvedVideoId: string | null = null;
+  let isLive = false;
+  const fallbackChannelEmbed = `https://www.youtube-nocookie.com/embed/live_stream?channel=${chan.youtubeChannelId}`;
+  const fallbackWatchUrl = chan.youtubeHandle
+    ? `https://www.youtube.com/${chan.youtubeHandle}/live`
+    : `https://www.youtube.com/channel/${chan.youtubeChannelId}/live`;
+
+  const verifyOembed = async (vid: string): Promise<boolean> => {
+    try {
+      const oe = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`, {
+        signal: AbortSignal.timeout(4000)
+      });
+      return oe.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  try {
+    const livePageUrl = chan.youtubeHandle
+      ? `https://www.youtube.com/${chan.youtubeHandle}/live`
+      : `https://www.youtube.com/channel/${chan.youtubeChannelId}/live`;
+    const r = await fetch(livePageUrl, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (r.ok) {
+      const html = await r.text();
+      const vid =
+        html.match(/"currentVideoEndpoint":\{.{0,250}?"videoId":"([a-zA-Z0-9_-]{11})"/)?.[1] ||
+        html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})"/)?.[1];
+      const isOffline = html.includes('"status":"LIVE_STREAM_OFFLINE"');
+      const hasLiveOverlay = html.includes("playerOverlayVideoDetailsRenderer");
+      const liveFlag = html.includes('"isLive":true') || html.includes('"isLiveNow":true');
+      if (vid && !isOffline && (hasLiveOverlay || liveFlag) && (await verifyOembed(vid))) {
+        resolvedVideoId = vid;
+        isLive = true;
+      }
+    }
+  } catch {}
+
+  if (!resolvedVideoId && chan.youtubeSearchQuery) {
+    try {
+      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(chan.youtubeSearchQuery)}&sp=EgJAAQ%253D%253D`;
+      const sr = await fetch(searchUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (sr.ok) {
+        const shtml = await sr.text();
+        const stationKeyword = chan.name.split(/[\s(]+/)[0].toLowerCase();
+        const blocks = shtml.split('"videoRenderer":').slice(1, 10);
+        for (const block of blocks) {
+          const vidMatch = block.match(/^\{"videoId":"([a-zA-Z0-9_-]{11})"/);
+          const titleMatch = block.match(/"title":\{"runs":\[\{"text":"([^"]+)"/);
+          if (!vidMatch) continue;
+          const candidateVid = vidMatch[1];
+          const candidateTitle = (titleMatch?.[1] || "").toLowerCase();
+          if (stationKeyword && !candidateTitle.includes(stationKeyword)) continue;
+          if (await verifyOembed(candidateVid)) {
+            resolvedVideoId = candidateVid;
+            isLive = true;
+            break;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const embedUrl = resolvedVideoId
+    ? `https://www.youtube-nocookie.com/embed/${resolvedVideoId}?autoplay=1&rel=0`
+    : fallbackChannelEmbed;
+  const watchUrl = resolvedVideoId
+    ? `https://www.youtube.com/watch?v=${resolvedVideoId}`
+    : fallbackWatchUrl;
+
+  liveChannelEmbedCache[cacheKey] = { embedUrl, watchUrl, isLive, resolvedAt: now };
+
+  const isHlsPrimary = typeof chan.streamUrl === "string" && chan.streamUrl.includes(".m3u8");
+  return {
+    ...chan,
+    streamUrl: isHlsPrimary ? chan.streamUrl : embedUrl,
+    watchUrl,
+    servers: isHlsPrimary
+      ? { ...chan.servers, server1: chan.streamUrl, server2: embedUrl }
+      : { ...chan.servers, server1: embedUrl, server2: chan.servers?.server2 || fallbackChannelEmbed }
+  };
+}
+
 // GET /api/iptv/channels - Returns curated HTTPS IPTV channels + live iptv-org playlists filtered by country/category/search
 app.get("/api/iptv/channels", async (req, res) => {
   const country = (req.query.country || "ALL").toString().toUpperCase().trim();
@@ -10081,7 +11087,7 @@ app.get("/api/iptv/channels", async (req, res) => {
   const search = (req.query.search || "").toString().toLowerCase().trim();
 
   try {
-    const baseChannels = BULLETPROOF_CHANNELS.filter((c) => {
+    const rawBaseChannels = BULLETPROOF_CHANNELS.filter((c) => {
       const chCountry = (c.country || "ALL").toUpperCase();
       const chCategory = (c.category || "ENTERTAINMENT").toUpperCase();
       const matchCountry =
@@ -10096,6 +11102,10 @@ app.get("/api/iptv/channels", async (req, res) => {
         chCategory.toLowerCase().includes(search);
       return matchCountry && matchCategory && matchSearch;
     });
+
+    const baseChannels = await Promise.all(
+      rawBaseChannels.map((c) => (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId) ? resolveLiveYouTubeChannel(c) : Promise.resolve(c)))
+    );
 
     let scraped: any[] = [];
     if (country !== "ALL") {
@@ -10140,7 +11150,12 @@ app.get("/api/iptv/channels", async (req, res) => {
       "liveproduswest.bloomberg.com",
       "nhkworld.akamaized.net",
       "nasa-i.akamaihd.net",
-      "fash1043.cloudycdn.systems"
+      "fash1043.cloudycdn.systems",
+      "goliveafrica.media",
+      "streamer02.nbo1.angani.co",
+      "ap02.iqplay.tv",
+      "stream-server9-jupiter.muxlive.com",
+      "cdn.liveplustv.com"
     ];
 
     const filteredScraped = scraped
@@ -10160,18 +11175,32 @@ app.get("/api/iptv/channels", async (req, res) => {
       });
 
     const seenNames = new Set<string>();
+    const seenUrls = new Set<string>();
     const combined: any[] = [];
-    for (const ch of [...baseChannels, ...filteredScraped]) {
-      const key = (ch.name || ch.id || "").toLowerCase().trim();
-      if (!key || seenNames.has(key)) continue;
+    const normalizeName = (raw: string) =>
+      raw.toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|\b(?:kenya|tv|live|hd|official|direct|royal media)\b|!/g, "").replace(/\s+/g, " ").trim();
+    for (const ch of baseChannels) {
+      const key = normalizeName(ch.name || ch.id || "") || (ch.id || "").toLowerCase();
       seenNames.add(key);
+      if (ch.streamUrl) seenUrls.add(ch.streamUrl.trim());
+      combined.push(ch);
+    }
+    for (const ch of filteredScraped) {
+      const key = normalizeName(ch.name || ch.id || "") || (ch.id || "").toLowerCase();
+      const urlKey = (ch.streamUrl || "").trim();
+      if (!key || seenNames.has(key) || (urlKey && seenUrls.has(urlKey))) continue;
+      seenNames.add(key);
+      if (urlKey) seenUrls.add(urlKey);
       combined.push(ch);
       if (combined.length >= 100) break;
     }
 
-    const premiumVIP = BULLETPROOF_CHANNELS.filter((c) =>
+    const rawVip = BULLETPROOF_CHANNELS.filter((c) =>
       ["News", "Sports", "Documentary", "Kids", "Movies", "Music"].includes(c.category)
     ).slice(0, 18);
+    const premiumVIP = await Promise.all(
+      rawVip.map((c) => (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId) ? resolveLiveYouTubeChannel(c) : Promise.resolve(c)))
+    );
 
     return res.json({
       success: true,
@@ -11515,6 +12544,9 @@ function resolveProxyTarget(req: express.Request): string | null {
 app.get("/api/proxy-m3u8", async (req, res) => {
   const urlString = resolveProxyTarget(req);
   if (!urlString) return res.status(400).send("No URL provided or token expired");
+  if (/youtube\.com|youtube-nocookie\.com|youtu\.be|dailymotion\.com|twitch\.tv|\/embed\//i.test(urlString)) {
+    return res.status(400).send("Embed URLs play via iframe player rather than HLS playlist proxy");
+  }
   
   try {
     const safeTarget = await assertSafeExternalUrl(urlString);

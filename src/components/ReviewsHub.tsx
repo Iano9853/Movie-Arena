@@ -15,7 +15,7 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../lib/firebase";
 import { logFirestoreError, OperationType } from "../lib/firebaseErrors";
-import { safeGetStorage, safeSetStorage } from "../lib/safeWeb";
+import { safeGetStorage, safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
 
 interface Review {
   id: string;
@@ -52,10 +52,11 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
     if (!movieId) return;
 
     const loadCachedReviews = () => {
-      try {
-        const cached = safeGetStorage(`reviews-${movieId}`);
-        if (cached) setReviews(JSON.parse(cached));
-      } catch {}
+      const list = safeGetStorageArray<Review>(
+        `reviews-${movieId}`,
+        (r) => Boolean(r && typeof r === "object" && typeof (r as any).reviewText === "string")
+      );
+      if (list.length > 0) setReviews(list);
     };
 
     if (!auth.currentUser) {
@@ -63,11 +64,10 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
       return;
     }
 
-    // Load from Firestore
+    // Load from Firestore (single-field filter + client sort avoids missing composite index errors)
     const q = query(
       collection(db, "movie_reviews"),
       where("movieId", "==", String(movieId)),
-      orderBy("createdAt", "desc"),
       limit(50)
     );
 
@@ -75,6 +75,11 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
       const list: Review[] = [];
       snapshot.forEach((docSnap) => {
         list.push({ id: docSnap.id, ...docSnap.data() } as Review);
+      });
+      list.sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return tb - ta;
       });
       setReviews(list);
     }, (err) => {
@@ -87,10 +92,8 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
 
   // Load liked reviews from storage
   useEffect(() => {
-    try {
-      const cachedLikes = safeGetStorage("liked-reviews");
-      if (cachedLikes) setLikedReviews(JSON.parse(cachedLikes));
-    } catch {}
+    const cachedLikes = safeGetStorageArray<string>("liked-reviews", (id) => typeof id === "string");
+    if (cachedLikes.length > 0) setLikedReviews(cachedLikes);
   }, []);
 
   // 2. Submit Review

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { TvShowItem, TvEpisode } from "../data/nickelodeonShowsData";
 import { STREAMING_SERVERS, normalizeServerId } from "../lib/streamingServers";
-import { safeGetStorage, safeSetStorage } from "../lib/safeWeb";
+import { safeGetStorage, safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
 
 interface KidsTvShowCatalogProps {
   network: "Nickelodeon" | "J Kids";
@@ -57,14 +57,9 @@ export default function KidsTvShowCatalog({
   const [cardLayout, setCardLayout] = useState<"poster" | "wallpaper">("wallpaper");
   
   // Watchlist favorites stored in state
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      const saved = safeGetStorage(`fav_shows_${network}`);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    safeGetStorageArray<string>(`fav_shows_${network}`, (id) => typeof id === "string")
+  );
 
   interface CatalogEpisode extends TvEpisode {
     overview?: string;

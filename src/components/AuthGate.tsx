@@ -51,6 +51,9 @@ import {
   formatAuthErrorMessage,
   isInAppSocialBrowser,
   getAppOrigin,
+  getShareUrl,
+  isAndroidDevice,
+  getChromeIntentUrl,
 } from "../lib/safeWeb";
 import CinemaWelcomeExperience from "./CinemaWelcomeExperience";
 import BrandedVerificationCelebration from "./BrandedVerificationCelebration";
@@ -596,8 +599,8 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
     <div 
       className="fixed inset-0 z-50 overflow-y-auto bg-[#05070d] text-white flex items-start sm:items-center justify-center p-3 sm:p-6 py-6"
     >
-      {/* Dynamic Cinematic Ambient Background Glows */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+      {/* Dynamic Cinematic Ambient Background Glows (Desktop only to prevent mobile lag) */}
+      <div className="hidden sm:block fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-amber-600/15 rounded-full blur-3xl animate-pulse" />
         <div className="absolute bottom-1/4 right-1/4 w-[28rem] h-[28rem] bg-cyan-600/15 rounded-full blur-3xl animate-pulse" style={{ animationDuration: '6s' }} />
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[36rem] h-[36rem] bg-rose-600/10 rounded-full blur-[140px] pointer-events-none" />
@@ -760,20 +763,30 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
 
               {inAppBrowserDetected && (
                 <div className="p-2.5 rounded-xl bg-cyan-950/50 border border-cyan-500/30 text-[11px] text-cyan-200 flex flex-wrap items-center justify-between gap-2">
-                  <span>In-app browser detected. Use Email below or open in Chrome/Safari for Google Sign-In.</span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await safeCopyText(getAppOrigin());
-                      if (ok) {
-                        setCopiedAppLink(true);
-                        setTimeout(() => setCopiedAppLink(false), 2500);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 font-bold text-[10px] border border-cyan-500/30 cursor-pointer shrink-0"
-                  >
-                    {copiedAppLink ? "Copied ✓" : "Copy Link"}
-                  </button>
+                  <span>In-app browser detected. Use Email below or open in Chrome/Safari for Google Sign-In &amp; full video playback.</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isAndroidDevice() && (
+                      <a
+                        href={getChromeIntentUrl(getShareUrl())}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] cursor-pointer"
+                      >
+                        Open in Chrome
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await safeCopyText(getShareUrl());
+                        if (ok) {
+                          setCopiedAppLink(true);
+                          setTimeout(() => setCopiedAppLink(false), 2500);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 font-bold text-[10px] border border-cyan-500/30 cursor-pointer shrink-0"
+                    >
+                      {copiedAppLink ? "Copied ✓" : "Copy Link"}
+                    </button>
+                  </div>
                 </div>
               )}
 

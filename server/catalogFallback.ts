@@ -385,7 +385,7 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
   const imdbId = cleanId.startsWith("tt") ? cleanId : curated?.imdb_id;
   if (!imdbId) return null;
 
-  const cacheKey = `cinemeta_meta:${imdbId}`;
+  const cacheKey = `cinemeta_meta:${preferredType || "auto"}:${imdbId}`;
   const cached = getCached<any>(cacheKey);
   if (cached) return cached;
 
@@ -399,9 +399,11 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
     if (data?.meta) {
       const m = data.meta;
       const base = mapCinemetaItem(m, cType === "series" ? "tv" : "movie");
-      // Parse seasons & episodes if series
+      const isSeries = cType === "series" && base.media_type !== "movie";
+
+      // Parse seasons & episodes ONLY if series
       const seasonMap = new Map<number, any[]>();
-      if (Array.isArray(m.videos)) {
+      if (isSeries && Array.isArray(m.videos)) {
         for (const v of m.videos) {
           const sNum = Number(v.season ?? 1);
           const eNum = Number(v.episode ?? v.number ?? 1);
@@ -420,16 +422,18 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
         }
       }
 
-      const seasons = Array.from(seasonMap.entries())
-        .sort((a, b) => a[0] - b[0])
-        .map(([season_number, eps]) => ({
-          id: `${imdbId}_s${season_number}`,
-          season_number,
-          name: season_number === 0 ? "Specials" : `Season ${season_number}`,
-          episode_count: eps.length,
-          poster_path: base.poster_path,
-          air_date: eps[0]?.air_date || base.first_air_date,
-        }));
+      const seasons = isSeries
+        ? Array.from(seasonMap.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([season_number, eps]) => ({
+              id: `${imdbId}_s${season_number}`,
+              season_number,
+              name: season_number === 0 ? "Specials" : `Season ${season_number}`,
+              episode_count: eps.length,
+              poster_path: base.poster_path,
+              air_date: eps[0]?.air_date || base.first_air_date,
+            }))
+        : [];
 
       const cast = Array.isArray(m.cast)
         ? m.cast.slice(0, 12).map((name: string) => ({ name, character: "Cast", profile_path: null }))
@@ -443,39 +447,45 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
         (Array.isArray(m.trailerStreams) && m.trailerStreams[0]?.ytId) ||
         null;
 
+      const resolvedSeasonCount = isSeries
+        ? seasons.filter((s) => s.season_number > 0).length || curated?.seasons_count || 1
+        : undefined;
+
       const detailed = {
         ...base,
         id: curated?.id || base.id,
         imdb_id: imdbId,
+        media_type: isSeries ? "tv" : "movie",
         runtime: parseInt(String(m.runtime || "115"), 10) || 115,
         status: "Released",
         tagline: Array.isArray(m.genres) ? m.genres.join(" • ") : "Movie Arena Featured",
-        number_of_seasons: seasons.filter((s) => s.season_number > 0).length || curated?.seasons_count || 1,
-        seasons:
-          seasons.length > 0
-            ? seasons
-            : cType === "series"
-            ? Array.from({ length: curated?.seasons_count || 1 }, (_, idx) => ({
-                id: `${imdbId}_s${idx + 1}`,
-                season_number: idx + 1,
-                name: `Season ${idx + 1}`,
-                episode_count: 10,
-                poster_path: base.poster_path,
-              }))
-            : undefined,
-        _episodesBySeason: Object.fromEntries(
-          Array.from(seasonMap.entries()).map(([s, eps]) => [
-            s,
-            eps.sort((a, b) => a.episode_number - b.episode_number),
-          ])
-        ),
+        number_of_seasons: resolvedSeasonCount,
+        seasons: !isSeries
+          ? undefined
+          : seasons.length > 0
+          ? seasons
+          : Array.from({ length: curated?.seasons_count || 1 }, (_, idx) => ({
+              id: `${imdbId}_s${idx + 1}`,
+              season_number: idx + 1,
+              name: `Season ${idx + 1}`,
+              episode_count: 10,
+              poster_path: base.poster_path,
+            })),
+        _episodesBySeason: isSeries
+          ? Object.fromEntries(
+              Array.from(seasonMap.entries()).map(([s, eps]) => [
+                s,
+                eps.sort((a, b) => a.episode_number - b.episode_number),
+              ])
+            )
+          : undefined,
         credits: { cast, crew },
         videos: {
           results: trailerKey
             ? [{ key: trailerKey, name: "Official Trailer", site: "YouTube", type: "Trailer" }]
             : [],
         },
-        similar: { results: CURATED_MOVIES_VAULT.slice(0, 8) },
+        similar: { results: (isSeries ? CURATED_TV_VAULT : CURATED_MOVIES_VAULT).slice(0, 8) },
         recommendations: { results: [] },
       };
 
@@ -886,16 +896,24 @@ export async function getFallbackSearch(query: string, type: "movie" | "tv" | "m
 export async function getFallbackDetails(id: string, preferredType?: "movie" | "tv"): Promise<any | null> {
   const cleanId = String(id || "").trim();
   const curated = CURATED_BY_ID.get(cleanId);
+  const resolvedPreferredType = curated?.media_type || preferredType;
 
   // Try Cinemeta meta using cleanId (if tt...) or curated.imdb_id
-  const cinemetaMeta = await fetchCinemetaMeta(cleanId, preferredType);
+  const cinemetaMeta = await fetchCinemetaMeta(cleanId, resolvedPreferredType);
   if (cinemetaMeta) {
     if (curated) {
+      const isCuratedMovie = curated.media_type === "movie";
       return {
         ...curated,
         ...cinemetaMeta,
         id: curated.id,
         imdb_id: curated.imdb_id || cinemetaMeta.imdb_id,
+        media_type: isCuratedMovie ? "movie" : cinemetaMeta.media_type,
+        release_date: isCuratedMovie ? (curated.release_date || cinemetaMeta.release_date) : cinemetaMeta.release_date,
+        first_air_date: isCuratedMovie ? undefined : (curated.first_air_date || cinemetaMeta.first_air_date),
+        number_of_seasons: isCuratedMovie ? undefined : cinemetaMeta.number_of_seasons,
+        seasons: isCuratedMovie ? undefined : cinemetaMeta.seasons,
+        _episodesBySeason: isCuratedMovie ? undefined : cinemetaMeta._episodesBySeason,
       };
     }
     return cinemetaMeta;

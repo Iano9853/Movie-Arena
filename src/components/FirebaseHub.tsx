@@ -42,7 +42,7 @@ import {
   updateProfile,
   onAuthStateChanged
 } from "firebase/auth";
-import { safeCopyText, signInWithGoogleAdaptive, formatAuthErrorMessage, getAppOrigin } from "../lib/safeWeb";
+import { safeCopyText, signInWithGoogleAdaptive, formatAuthErrorMessage, getAppOrigin, getValidIdToken } from "../lib/safeWeb";
 import { 
   doc, 
   setDoc, 
@@ -736,12 +736,16 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
   const handleDraftAiSupportResponse = async (ticket: SupportTicket) => {
     setDraftingTicketId(ticket.id);
     try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const idToken = await getValidIdToken(auth);
+      if (!idToken) {
+        setAiDrafts(prev => ({ ...prev, [ticket.id]: "Hello! We have checked your account and refreshed your stream access. Please reload your theater screen!" }));
+        return;
+      }
       const res = await fetch("/api/ai/draft-response", {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+          Authorization: `Bearer ${idToken}`
         },
         body: JSON.stringify({ message: ticket.message, userEmail: ticket.userEmail })
       });
@@ -818,7 +822,11 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
     setIsDownloadingZip(true);
     setError(null);
     try {
-      const idToken = await auth.currentUser.getIdToken();
+      const idToken = await getValidIdToken(auth);
+      if (!idToken) {
+        setError("Please wait for authentication to finish or sign in as a verified administrator.");
+        return;
+      }
       const res = await fetch("/api/admin/download-code", {
         headers: { Authorization: `Bearer ${idToken}` }
       });

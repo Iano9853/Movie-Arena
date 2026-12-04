@@ -21,7 +21,7 @@ interface EmbedAppModalProps {
 }
 
 export default function EmbedAppModal({ isOpen, onClose, appUrl }: EmbedAppModalProps) {
-  const baseUrl = sanitizeExternalUrl(appUrl) || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+  const baseUrl = sanitizeExternalUrl(appUrl) || "https://movie-arena-49uc.onrender.com";
   const [embedType, setEmbedType] = useState<"full" | "tv" | "theater">("full");
   const [width, setWidth] = useState("100%");
   const [height, setHeight] = useState("720px");

@@ -63,8 +63,12 @@ export function logFirestoreError(
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
-): never {
+  path: string | null,
+  options?: { rethrow?: boolean }
+): FirestoreErrorInfo {
   const errInfo = logFirestoreError(error, operationType, path);
-  throw new Error(JSON.stringify(errInfo));
+  if (options?.rethrow) {
+    throw new Error(JSON.stringify(errInfo));
+  }
+  return errInfo;
 }

@@ -94,7 +94,7 @@ import { NetflixEpisodeList } from "./components/NetflixEpisodeList";
 import { INITIAL_SPORTS_MATCHES } from "./components/FootballCenter";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient } from "./lib/mediaImage";
-import { safeCopyText, safeRemoveStorage, resolveGoogleRedirectResult, isIosDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, sanitizeExternalUrl } from "./lib/safeWeb";
+import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
 import {
   saveOfflineMediaBlob,
   getOfflineMediaBlob,
@@ -246,14 +246,34 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
   }, [url, isM3u8, useProxy]);
 
   if (isEmbed) {
+    const safeEmbedUrl = sanitizeExternalUrl(url) || "";
+    const watchHref = safeEmbedUrl.includes("youtube-nocookie.com/embed/")
+      ? safeEmbedUrl.replace("https://www.youtube-nocookie.com/embed/", "https://www.youtube.com/watch?v=").replace("live_stream?channel=", "").split("?")[0]
+      : safeEmbedUrl;
+    const directWatchHref = safeEmbedUrl.includes("live_stream?channel=")
+      ? `https://www.youtube.com/channel/${safeEmbedUrl.split("live_stream?channel=")[1].split("&")[0]}/live`
+      : watchHref;
     return (
-      <iframe 
-        src={url}
-        title={title}
-        className="w-full h-full bg-black border-0"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-        allowFullScreen
-      ></iframe>
+      <div className="relative w-full h-full bg-black">
+        <iframe
+          src={safeEmbedUrl}
+          title={title}
+          className="w-full h-full bg-black border-0"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+        ></iframe>
+        {directWatchHref && (
+          <a
+            href={directWatchHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute top-3 right-3 z-20 bg-black/80 hover:bg-black text-zinc-200 hover:text-white px-2.5 py-1 rounded-lg border border-white/15 text-[10px] font-bold transition-colors"
+          >
+            Open Live ↗
+          </a>
+        )}
+      </div>
     );
   }
 
@@ -880,6 +900,49 @@ export default function App() {
     };
   }, [activeTab]);
 
+  // 📺 Load Kenyan & Worldwide Live TV Channels when Channels tab is active
+  useEffect(() => {
+    if (activeTab !== "channels") return;
+    const controller = new AbortController();
+    let isMounted = true;
+    const loadIptvChannels = async () => {
+      setIsScrapingChannels(true);
+      try {
+        const params = new URLSearchParams({
+          country: selectedIptvCountry || "KE",
+          category: selectedIptvCategory || "ALL",
+        });
+        const res = await fetch(`/api/iptv/channels?${params.toString()}`, { signal: controller.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!isMounted || !data?.success) return;
+        const list = Array.isArray(data.channels) ? data.channels : [];
+        const vip = Array.isArray(data.premiumVIP) ? data.premiumVIP : [];
+        setIptvChannels(list);
+        if (vip.length > 0) setPremiumVipChannels(vip);
+        setChannelsScraperLog(`✓ Loaded ${list.length} active Live TV channels (${selectedIptvCountry})`);
+        setActiveChannel((prev: any) => {
+          if (prev) {
+            const refreshed = list.find((c: any) => c.id === prev.id);
+            return refreshed || prev;
+          }
+          return list[0] || vip[0] || null;
+        });
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          setChannelsScraperLog("⚠️ Could not refresh live channel feed — showing saved stations.");
+        }
+      } finally {
+        if (isMounted) setIsScrapingChannels(false);
+      }
+    };
+    loadIptvChannels();
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [activeTab, selectedIptvCountry, selectedIptvCategory]);
+
   const [customSportStreamUrl, setCustomSportStreamUrl] = useState("");
   const [customSportChannelName, setCustomSportChannelName] = useState("");
   const [customSportGroupName, setCustomSportGroupName] = useState("Premium Live Match");
@@ -1256,8 +1319,9 @@ export default function App() {
   const [isLinkCopied, setIsLinkCopied] = useState(false);
   const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(() => safeGetStorage("arena_install_banner_dismissed") === "1");
   const isInAppMiniBrowser = useMemo(() => isInAppSocialBrowser(), []);
+  const androidDeviceFlag = useMemo(() => isAndroidDevice(), []);
 
-  const getSharedOrigin = () => getAppOrigin();
+  const getSharedOrigin = () => getShareUrl();
 
   useEffect(() => {
     // Check if early event was captured in index.html before React mounted
@@ -1446,24 +1510,26 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isAiDirectorActive, isAmbientGlowActive, activePlayerTitle]);
 
-  // Acoustic Beat Sync & Music Tone Pulse Engine - dynamically modulates flicker based on user selection!
+  // Acoustic Beat Sync & Music Tone Pulse Engine - skip high-frequency state ticks on mobile devices to keep scrolling & touch responsive
   useEffect(() => {
-    if (!isAmbientGlowActive || ambilightPulseMode === "off") {
+    if (!isAmbientGlowActive || ambilightPulseMode === "off" || isMobileDevice()) {
       setFlickerMultiplier(1.0);
       return;
     }
 
     if (ambilightPulseMode === "slow") {
       const interval = setInterval(() => {
+        if (document.visibilityState !== "visible") return;
         const time = Date.now() / 1200;
         const breath = 0.85 + Math.sin(time * Math.PI) * 0.25;
         setFlickerMultiplier(breath);
-      }, 220);
+      }, 420);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "music") {
       const interval = setInterval(() => {
+        if (document.visibilityState !== "visible") return;
         const time = Date.now() / 1000;
         const bpmFrequency = 2 * Math.PI * 2.05;
         const baseBeat = Math.sin(time * bpmFrequency);
@@ -1472,24 +1538,26 @@ export default function App() {
         const rapidTrebleSpikes = Math.random() > 0.72 ? (0.20 + Math.random() * 0.40) : 0;
         const dynamicPulse = 0.55 + (baseBeat * 0.28) + subBass + vocalHarmonics + rapidTrebleSpikes;
         setFlickerMultiplier(Math.max(0.25, Math.min(2.4, dynamicPulse)));
-      }, 180);
+      }, 380);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "bass") {
       const interval = setInterval(() => {
+        if (document.visibilityState !== "visible") return;
         const time = Date.now() / 1000;
         const bpmFrequency = 2 * Math.PI * 2.15;
         const bassKick = Math.pow(Math.max(0, Math.sin(time * bpmFrequency)), 14) * 2.1;
         const steadyHum = 0.30 + Math.sin(time * 4.5) * 0.15;
         const dynamicPulse = steadyHum + bassKick;
         setFlickerMultiplier(Math.max(0.15, Math.min(2.7, dynamicPulse)));
-      }, 180);
+      }, 380);
       return () => clearInterval(interval);
     }
 
     if (ambilightPulseMode === "theater") {
       const interval = setInterval(() => {
+        if (document.visibilityState !== "visible") return;
         const time = Date.now() / 1000;
         if (cinematicScene === "dialogue") {
           const microFlicker = Math.sin(time * 2.5) * 0.05;
@@ -1511,7 +1579,7 @@ export default function App() {
           const wave = 0.90 + Math.sin(time * 0.4) * 0.22;
           setFlickerMultiplier(wave);
         }
-      }, 200);
+      }, 400);
       return () => clearInterval(interval);
     }
   }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene]);
@@ -1621,12 +1689,8 @@ export default function App() {
   const [modalTrailerUrl, setModalTrailerUrl] = useState<string | null>(null);
 
   // Master Mode Site Features State & Control Engine
-  const [siteFeatures, setSiteFeatures] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem("arena_site_features");
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
-    return {
+  const [siteFeatures, setSiteFeatures] = useState<Record<string, boolean>>(() =>
+    safeGetStorageObject<Record<string, boolean>>("arena_site_features", {
       adShield: true,
       popcornAi: false,
       theatreLights: true,
@@ -1634,8 +1698,8 @@ export default function App() {
       voiceCompanion: true,
       speedBoost: true,
       tvRemoteCast: true
-    };
-  });
+    })
+  );
 
   const handleToggleFeature = (featureKey: string, enabled?: boolean | string) => {
     const isBool = typeof enabled === "boolean";
@@ -1695,11 +1759,9 @@ export default function App() {
       streamUrl: actualUrl,
       logo: "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=200&auto=format&fit=crop&q=80"
     };
-    try {
-      const saved = JSON.parse(localStorage.getItem("arena_custom_channels") || "[]");
-      saved.push(newChan);
-      localStorage.setItem("arena_custom_channels", JSON.stringify(saved));
-    } catch (_) {}
+    const saved = safeGetStorageArray<any>("arena_custom_channels", (c) => Boolean(c && typeof c === "object"));
+    saved.push(newChan);
+    safeSetStorage("arena_custom_channels", JSON.stringify(saved));
     setAppNotifications(prev => [
       {
         id: String(Date.now()),
@@ -1714,11 +1776,9 @@ export default function App() {
   };
 
   const handleRemoveChannel = (channelIdOrName: string) => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("arena_custom_channels") || "[]");
-      const filtered = saved.filter((c: any) => c.id !== channelIdOrName && c.name?.toLowerCase() !== channelIdOrName.toLowerCase());
-      localStorage.setItem("arena_custom_channels", JSON.stringify(filtered));
-    } catch (_) {}
+    const saved = safeGetStorageArray<any>("arena_custom_channels", (c) => Boolean(c && typeof c === "object"));
+    const filtered = saved.filter((c: any) => c.id !== channelIdOrName && c.name?.toLowerCase() !== channelIdOrName.toLowerCase());
+    safeSetStorage("arena_custom_channels", JSON.stringify(filtered));
     setAppNotifications(prev => [
       {
         id: String(Date.now()),
@@ -1740,15 +1800,12 @@ export default function App() {
     messages: ChatMessage[];
   }
 
-  const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => {
-    try {
-      const saved = localStorage.getItem("arena_chat_sessions");
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error(e);
-    }
-    return [];
-  });
+  const [chatSessions, setChatSessions] = useState<ChatSession[]>(() =>
+    safeGetStorageArray<ChatSession>(
+      "arena_chat_sessions",
+      (s) => Boolean(s && typeof s === "object" && typeof (s as any).id === "string" && Array.isArray((s as any).messages))
+    )
+  );
   const [currentSessionId, setCurrentSessionId] = useState<string>(() => `session-${Date.now()}`);
   const [showChatHistoryDrawer, setShowChatHistoryDrawer] = useState(false);
 
@@ -1785,7 +1842,10 @@ export default function App() {
 
   const requestExecutiveUnlock = async (passcode?: string): Promise<{ authorized: boolean; executiveToken?: string; error?: string }> => {
     try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const idToken = await getValidIdToken(auth);
+      if (!idToken && !passcode) {
+        return { authorized: false, error: "Sign in required to verify executive access." };
+      }
       const res = await fetch("/api/auth/verify-ceo-passcode", {
         method: "POST",
         headers: {
@@ -1913,7 +1973,7 @@ export default function App() {
   const [isNetworkOffline, setIsNetworkOffline] = useState<boolean>(typeof navigator !== "undefined" ? !navigator.onLine : false);
   const [showNetworkRestoredToast, setShowNetworkRestoredToast] = useState<boolean>(false);
   const [musicPlayerServer, setMusicPlayerServer] = useState<"youtube" | "piped" | "yewtu" | "audio">("youtube"); // Default to youtube as our default music player!
-  const [localMoviePlayerServer, setLocalMoviePlayerServer] = useState<"youtube" | "nocookie" | "piped" | "invidious">("youtube");
+  const [localMoviePlayerServer, setLocalMoviePlayerServer] = useState<"youtube" | "nocookie" | "piped">("youtube");
   const [isLocalMoviesLoading, setIsLocalMoviesLoading] = useState<boolean>(false);
   const [localMoviesPage, setLocalMoviesPage] = useState<number>(1);
   const [isMoreLocalMoviesLoading, setIsMoreLocalMoviesLoading] = useState<boolean>(false);
@@ -2169,7 +2229,7 @@ export default function App() {
   const [offlineSavedMedia, setOfflineSavedMedia] = useState<Array<{
     id: string;
     title: string;
-    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili' | 'music';
+    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili' | 'music' | 'short_films' | 'animations';
     poster_path?: string;
     downloadDate: string;
     fileSize: string;
@@ -2177,33 +2237,28 @@ export default function App() {
     streamUrl?: string;
     imdb_id?: string;
   }>>(() => {
-    try {
-      const saved = localStorage.getItem("arena_offline_media");
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      if (!Array.isArray(parsed)) return [];
-      // Filter out legacy pre-seeded 404 entries so only verified saved items remain
-      const legacyFakeIds = new Set(["tt1630029", "tt0468569", "tt1375666"]);
-      const cleaned = parsed.filter((item: any) => !(
-        legacyFakeIds.has(String(item?.id || "")) &&
-        item?.downloadDate === "Ready Offline" &&
-        String(item?.streamUrl || "").startsWith("/api/video/file-stream?title=")
-      ));
-      if (cleaned.length !== parsed.length) {
-        try {
-          localStorage.setItem("arena_offline_media", JSON.stringify(cleaned));
-        } catch {}
-      }
-      return cleaned;
-    } catch (e) {
-      return [];
+    const parsed = safeGetStorageArray<any>(
+      "arena_offline_media",
+      (item) => Boolean(item && typeof item === "object" && typeof (item as any).title === "string")
+    );
+    if (parsed.length === 0) return [];
+    // Filter out legacy pre-seeded 404 entries so only verified saved items remain
+    const legacyFakeIds = new Set(["tt1630029", "tt0468569", "tt1375666"]);
+    const cleaned = parsed.filter((item: any) => !(
+      legacyFakeIds.has(String(item?.id || "")) &&
+      item?.downloadDate === "Ready Offline" &&
+      String(item?.streamUrl || "").startsWith("/api/video/file-stream?title=")
+    ));
+    if (cleaned.length !== parsed.length) {
+      safeSetStorage("arena_offline_media", JSON.stringify(cleaned));
     }
+    return cleaned;
   });
 
   // Universal Video & Movie Downloader overlay states
   const [activeDownloadMedia, setActiveDownloadMedia] = useState<{
     title: string;
-    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili';
+    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili' | 'short_films' | 'animations';
     imdb_id?: string;
     tmdb_id?: number | string;
     poster_path?: string;
@@ -2219,6 +2274,7 @@ export default function App() {
   const [downloadModalEpisode, setDownloadModalEpisode] = useState<number>(1);
   const [downloadActiveTab, setDownloadActiveTab] = useState<"all" | "torrent" | "direct" | "portal">("all");
   const [copiedLinkIndex, setCopiedLinkIndex] = useState<number | null>(null);
+  const [activeWebtorUrl, setActiveWebtorUrl] = useState<string | null>(null);
   const [showAdvancedDownloadOptions, setShowAdvancedDownloadOptions] = useState<boolean>(false);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [offlineVaultIds, setOfflineVaultIds] = useState<Set<string>>(new Set());
@@ -2447,12 +2503,7 @@ export default function App() {
   useEffect(() => {
     const userEmail = appProfile?.email && appProfile?.email !== "vip@moviearena.app" ? appProfile.email : (firebaseUser?.email || "guest");
     const storageKey = `arena_watch_history_${userEmail}`;
-    try {
-      const stored = localStorage.getItem(storageKey);
-      setWatchHistory(stored ? JSON.parse(stored) : []);
-    } catch (e) {
-      setWatchHistory([]);
-    }
+    setWatchHistory(safeGetStorageArray(storageKey, (entry) => Boolean(entry && typeof entry === "object")));
   }, [appProfile?.email, firebaseUser?.email]);
 
   // Keep localStorage in sync with watch history updates for the specific current user
@@ -3505,14 +3556,9 @@ export default function App() {
   // Live ticking current second only when Coming Soon countdown or TV Schedule is open
   const [liveCurrentTime, setLiveCurrentTime] = useState(() => new Date());
 
-  const [pendingAlerts, setPendingAlerts] = useState<number[]>(() => {
-    try {
-      const saved = localStorage.getItem("arena_pending_alerts");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [pendingAlerts, setPendingAlerts] = useState<number[]>(() =>
+    safeGetStorageArray<number>("arena_pending_alerts", (id) => typeof id === "number" && Number.isFinite(id))
+  );
 
   // Automated self-healing 4:30 PM - 4:45 PM background scheduler states
   const [autoUpdateStatus, setAutoUpdateStatus] = useState<"idle" | "scanning" | "syncing" | "healing" | "completed">("idle");
@@ -3572,31 +3618,31 @@ export default function App() {
     return "default";
   });
   
-  const [appNotifications, setAppNotifications] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem("arena_app_notifications");
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
-    return [
-      {
-        id: "sys-up-48",
-        title: "🚀 System Update: Netnaija Speedway Upgraded!",
-        message: "We have fully optimized the Arena AI download pipelines! Enjoy premium 100Mbps dedicated lines for all files with zero lag.",
-        type: "update",
-        timestamp: "5 mins ago",
-        actionType: "reload",
-        isRead: false
-      },
-      {
-        id: "sim-guide",
-        title: "🔔 Bookings Release Alerts Active",
-        message: "Toggle on Allow Push Alerts to receive real-time notifications when booked films or TV series premiere on digital boards!",
-        type: "info",
-        timestamp: "1 hour ago",
-        isRead: false
-      }
-    ];
-  });
+  const [appNotifications, setAppNotifications] = useState<any[]>(() =>
+    safeGetStorageJson<any[]>(
+      "arena_app_notifications",
+      [
+        {
+          id: "sys-up-48",
+          title: "🚀 System Update: Netnaija Speedway Upgraded!",
+          message: "We have fully optimized the Arena AI download pipelines! Enjoy premium 100Mbps dedicated lines for all files with zero lag.",
+          type: "update",
+          timestamp: "5 mins ago",
+          actionType: "reload",
+          isRead: false
+        },
+        {
+          id: "sim-guide",
+          title: "🔔 Bookings Release Alerts Active",
+          message: "Toggle on Allow Push Alerts to receive real-time notifications when booked films or TV series premiere on digital boards!",
+          type: "info",
+          timestamp: "1 hour ago",
+          isRead: false
+        }
+      ],
+      (val): val is any[] => Array.isArray(val) && val.every((n) => n && typeof n === "object")
+    )
+  );
 
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
   const [isConfirmingClearOffline, setIsConfirmingClearOffline] = useState<boolean>(false);
@@ -4446,9 +4492,10 @@ export default function App() {
     setDownloadFallbackUrl("");
     
     const trackTitle = encodeURIComponent(song.title || "track");
-    const directFallback = `/api/music/stream?id=${encodeURIComponent(song.id)}&download=1&title=${trackTitle}`;
+    const trackArtist = encodeURIComponent(song.artist || "");
+    const directFallback = `/api/music/stream?id=${encodeURIComponent(song.id)}&download=1&title=${trackTitle}${trackArtist ? `&artist=${trackArtist}` : ""}`;
     try {
-      const res = await fetch(`/api/music/download?id=${encodeURIComponent(song.id)}&title=${trackTitle}`);
+      const res = await fetch(`/api/music/download?id=${encodeURIComponent(song.id)}&title=${trackTitle}${trackArtist ? `&artist=${trackArtist}` : ""}`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.downloadUrl) {
@@ -4529,7 +4576,8 @@ export default function App() {
     filename: string,
     ext = "mp4",
     mediaMeta?: { poster_path?: string; media_type?: string; id?: string; imdb_id?: string; quality?: string },
-    saveMode: "device" | "in_app" = "device"
+    saveMode: "device" | "in_app" = "device",
+    fallbackUrl?: string
   ) => {
     const cleanName = filename.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "media_file";
     if (downloadAbortRef.current) {
@@ -4545,30 +4593,32 @@ export default function App() {
     setDownloadSpeedMBps(saveMode === "in_app" ? "In-App Vault" : "Checking");
     setDownloadDownloadedSize("Connecting...");
 
-    try {
-      let targetUrl = url;
-      if (!url.startsWith('/api/')) {
-        const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
-        if (!idToken) {
-          throw new Error("Please sign in to start this media download.");
-        }
-        const signRes = await fetch("/api/media/sign-url", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${idToken}`
-          },
-          body: JSON.stringify({ url, filename: cleanName, ext }),
-          signal: controller.signal
-        });
-        if (!signRes.ok) {
-          throw new Error("Could not authorize download link.");
-        }
-        const signData = await signRes.json();
-        targetUrl = signData.signedUrl;
-      }
+    const vaultId = String(mediaMeta?.id || mediaMeta?.imdb_id || `saved-${cleanName.toLowerCase().replace(/\s+/g, "-")}`);
 
-      const vaultId = String(mediaMeta?.id || mediaMeta?.imdb_id || `saved-${cleanName.toLowerCase().replace(/\s+/g, "-")}`);
+    const resolveTargetUrl = async (rawUrl: string): Promise<string> => {
+      if (rawUrl.startsWith('/api/')) return rawUrl;
+      const idToken = await getValidIdToken(auth);
+      if (!idToken) {
+        throw new Error("Please sign in to start this media download.");
+      }
+      const signRes = await fetch("/api/media/sign-url", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ url: rawUrl, filename: cleanName, ext }),
+        signal: controller.signal
+      });
+      if (!signRes.ok) {
+        throw new Error("Could not authorize download link.");
+      }
+      const signData = await signRes.json();
+      return signData.signedUrl;
+    };
+
+    const executeDownloadAttempt = async (rawCandidateUrl: string) => {
+      const targetUrl = await resolveTargetUrl(rawCandidateUrl);
 
       if (saveMode === "in_app") {
         // Real streaming chunk download into IndexedDB Offline Vault for zero-internet playback
@@ -4614,7 +4664,7 @@ export default function App() {
                 } else {
                   setMusicDownloadPercent((prev) => Math.min(92, prev + 3));
                   setDownloadDownloadedSize(`${formatByteSize(receivedBytes)} saved`);
-                  setDownloadTimeRemainingStr("Buffering MP4 into app vault...");
+                  setDownloadTimeRemainingStr("Buffering media into app vault...");
                 }
               }
             }
@@ -4656,7 +4706,7 @@ export default function App() {
           poster_path: mediaMeta?.poster_path || "",
           downloadDate: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           fileSize: formatByteSize(finalBlob.size),
-          quality: mediaMeta?.quality || "Offline Cached MP4",
+          quality: mediaMeta?.quality || "Offline Cached Media",
           streamUrl: targetUrl,
           imdb_id: mediaMeta?.imdb_id
         };
@@ -4683,7 +4733,12 @@ export default function App() {
 
       // Browser Device Save mode: quick pre-flight check before triggering native download
       let resolvedMimeSize = ext === "torrent" ? ".torrent file" : "Stream Ready";
-      if (targetUrl.startsWith("/api/video/file-stream") || targetUrl.startsWith("/api/music/stream") || targetUrl.startsWith("/api/media/proxy")) {
+      if (
+        targetUrl.startsWith("/api/video/file-stream") ||
+        targetUrl.startsWith("/api/music/stream") ||
+        targetUrl.startsWith("/api/music/proxy") ||
+        targetUrl.startsWith("/api/media/proxy")
+      ) {
         const probeController = new AbortController();
         const probeTimeout = setTimeout(() => probeController.abort(), 12000);
         const onParentAbort = () => probeController.abort();
@@ -4722,7 +4777,12 @@ export default function App() {
       setDownloadSpeedMBps("Browser Save");
       setDownloadDownloadedSize(resolvedMimeSize);
 
-      if (ext !== "torrent" && (targetUrl.startsWith("/api/video/file-stream") || targetUrl.startsWith("/api/music/stream"))) {
+      if (
+        ext !== "torrent" &&
+        (targetUrl.startsWith("/api/video/file-stream") ||
+          targetUrl.startsWith("/api/music/stream") ||
+          targetUrl.startsWith("/api/music/proxy"))
+      ) {
         try {
           const offlineItem = {
             id: vaultId,
@@ -4771,6 +4831,23 @@ export default function App() {
         setActiveDownloadSong(null);
         setActiveDownloadMedia(null);
       }, 1500);
+    };
+
+    try {
+      try {
+        await executeDownloadAttempt(url);
+      } catch (primaryErr: any) {
+        if (primaryErr?.name === "AbortError" && controller.signal.aborted) {
+          throw primaryErr;
+        }
+        if (fallbackUrl && fallbackUrl !== url) {
+          setDownloadTimeRemainingStr("Switching to backup mirror...");
+          setDownloadSpeedMBps("Fallback Mirror");
+          await executeDownloadAttempt(fallbackUrl);
+          return;
+        }
+        throw primaryErr;
+      }
     } catch (err: any) {
       if (err?.name === "AbortError") {
         setIsDownloadingState('idle');
@@ -4800,7 +4877,7 @@ export default function App() {
   const fetchDownloadOptions = async (
     media: {
       title: string;
-      media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili';
+      media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili' | 'short_films' | 'animations';
       id?: string;
       imdb_id?: string;
       tmdb_id?: number | string;
@@ -4839,7 +4916,7 @@ export default function App() {
   // Open Universal Video & Movie Downloader Modal
   const handleOpenMediaDownload = async (media: {
     title: string;
-    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili';
+    media_type: 'movie' | 'tv' | 'anime' | 'cartoon' | 'swahili' | 'short_films' | 'animations';
     id?: string;
     imdb_id?: string;
     tmdb_id?: number | string;
@@ -4854,6 +4931,7 @@ export default function App() {
     setDownloadModalEpisode(ep);
     setDownloadActiveTab("all");
     setCopiedLinkIndex(null);
+    setActiveWebtorUrl(null);
     setShowAdvancedDownloadOptions(false);
     setActiveDownloadMedia(media);
     fetchDownloadOptions(media, s, ep);
@@ -4906,7 +4984,7 @@ export default function App() {
 
     const intervalId = setInterval(async () => {
       try {
-        const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+        const idToken = await getValidIdToken(auth);
         if (!idToken) return;
         const res = await fetch(`/api/sync/poll/${tvPairCode}`, {
           headers: { Authorization: `Bearer ${idToken}` }
@@ -5008,13 +5086,12 @@ export default function App() {
   // Load initial content
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const stored = safeGetStorage("tracked_programmes");
-      if (stored) {
-        try {
-          setTrackedProgrammes(JSON.parse(stored));
-        } catch (e) {
-          console.error(e);
-        }
+      const parsedTracked = safeGetStorageArray<any>(
+        "tracked_programmes",
+        (item) => Boolean(item && typeof item === "object" && (item as any).id !== undefined)
+      );
+      if (parsedTracked.length > 0) {
+        setTrackedProgrammes(parsedTracked);
       }
 
       const params = new URLSearchParams(window.location.search);
@@ -5236,7 +5313,11 @@ export default function App() {
       try {
         let data = event.data;
         if (typeof data === "string") {
-          data = JSON.parse(data);
+          try {
+            data = JSON.parse(data);
+          } catch {
+            return;
+          }
         }
 
         // YouTube Player onStateChange = 0 (ended) or playState = 0
@@ -5316,11 +5397,12 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeTab]);
 
-  // Automated background daily countdown scheduler (checks local clock every 10 seconds)
+  // Automated background daily countdown scheduler (checks once per minute when tab is visible)
   useEffect(() => {
     if (!isAutoScheduleEnabled) return;
 
     const checkTime = () => {
+      if (document.visibilityState !== "visible") return;
       const now = new Date();
       const currentHour = now.getHours();
       const currentMinute = now.getMinutes();
@@ -5334,9 +5416,8 @@ export default function App() {
       }
     };
 
-    // Run check initially and poll every 10 seconds
     checkTime();
-    const timerId = setInterval(checkTime, 10000);
+    const timerId = setInterval(checkTime, 60000);
     return () => clearInterval(timerId);
   }, [isAutoScheduleEnabled, autoUpdateStatus]);
 
@@ -6188,6 +6269,18 @@ export default function App() {
       setMovieTrailerKey(null);
       const res = await fetch(`/api/tv/details/${id}`);
       const data = await res.json();
+      if (
+        data &&
+        data.media_type === "movie" &&
+        !Number(data.number_of_seasons) &&
+        (!Array.isArray(data.seasons) || data.seasons.length === 0)
+      ) {
+        setSelectedTvShow(null);
+        setTvDetails(null);
+        setSelectedMovie(data);
+        setMovieDetails(data);
+        return;
+      }
       setTvDetails(data);
       if (data.videos && data.videos.results) {
         const trailer = data.videos.results.find((v: any) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser")) || data.videos.results[0];
@@ -6202,7 +6295,10 @@ export default function App() {
         ];
         const uniqueRecs = mergedRecs.filter((item, index, self) =>
           index === self.findIndex((t) => t.id === item.id)
-        ).slice(0, 12).map(item => ({ ...item, media_type: "tv" }));
+        ).slice(0, 12).map(item => ({
+          ...item,
+          media_type: item.media_type || (item.title && !item.name ? "movie" : "tv")
+        }));
         setRecommendations(uniqueRecs);
       } else {
         setRecommendations([]);
@@ -6236,15 +6332,14 @@ export default function App() {
     }
   };
 
-  // Comprehensive detector for series, TV shows, anime, and cartoons with seasons/episodes
+  // Comprehensive detector for real TV series (never classifies standalone movies or cartoon films as series)
   const isLikelyTvShow = (item: any): boolean => {
     if (!item) return false;
+    if (item.media_type === "movie" || item.type === "movie") return false;
     if (item.media_type === "tv" || item.type === "series" || item.type === "tv" || item.type === "anime_series") return true;
+    if (Number(item.number_of_seasons) > 0 || (Array.isArray(item.seasons) && item.seasons.length > 0)) return true;
     if (item.first_air_date && !item.release_date) return true;
-    if (Boolean(item.number_of_seasons) || (Array.isArray(item.seasons) && item.seasons.length > 0)) return true;
-    if (item.name && !item.title) return true;
-    const title = (item.title || item.name || "").toLowerCase();
-    if (title.includes("season ") || title.includes("episode ") || title.includes("series") || title.includes("anime ")) return true;
+    if (item.name && !item.title && !item.release_date) return true;
     return false;
   };
 
@@ -6256,8 +6351,13 @@ export default function App() {
       const res = await fetch(`/api/movies/details/${id}`);
       const data = await res.json();
       
-      // If TMDB backend detected TV show or series structure, automatically pivot to TV details
-      if (data.media_type === "tv" || data.number_of_seasons || (Array.isArray(data.seasons) && data.seasons.length > 0) || (data.name && !data.title) || data.status_code === 34) {
+      // Only pivot to TV details if backend actually returned a multi-season TV series
+      if (
+        data &&
+        data.status_code !== 34 &&
+        data.media_type !== "movie" &&
+        (data.media_type === "tv" || Number(data.number_of_seasons) > 0 || (Array.isArray(data.seasons) && data.seasons.length > 0) || (data.first_air_date && !data.release_date))
+      ) {
         setSelectedMovie(null);
         handleSelectTvShow(data);
         return;
@@ -6746,11 +6846,11 @@ export default function App() {
   };
 
   // Switch local DJ commentary movie server or fallback engine (bypasses YouTube video unavailable errors)
-  const handleSwitchLocalMovieServer = (server: "youtube" | "nocookie" | "piped" | "invidious" | "vevioz", overrideMovie?: LocalMovie) => {
+  const handleSwitchLocalMovieServer = (server: "youtube" | "nocookie" | "piped", overrideMovie?: LocalMovie) => {
     const activeMovie = overrideMovie || selectedLocalMovie;
     if (!activeMovie) return;
 
-    setLocalMoviePlayerServer(server as any);
+    setLocalMoviePlayerServer(server);
     const rawId = activeMovie.youtubeId || activeMovie.id;
     const videoId = cleanYoutubeId(rawId) || rawId;
     let embedUrl = "";
@@ -6759,10 +6859,6 @@ export default function App() {
       embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&rel=0`;
     } else if (server === "piped") {
       embedUrl = `https://piped.video/embed/${videoId}`;
-    } else if (server === "invidious") {
-      embedUrl = `https://yewtu.be/embed/${videoId}?autoplay=1`;
-    } else if (server === "vevioz") {
-      embedUrl = `https://api.vevioz.com/api/button/mp4/${videoId}`;
     } else {
       embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&rel=0`;
     }
@@ -6817,24 +6913,24 @@ export default function App() {
     setMusicPlayerServer(server);
     setMusicStreamError("");
 
+    const streamParams = `id=${encodeURIComponent(activeSong.id)}&title=${encodeURIComponent(activeSong.title || "")}${activeSong.artist ? `&artist=${encodeURIComponent(activeSong.artist)}` : ""}`;
+
     if (server === "youtube") {
       const embedUrl = `https://www.youtube.com/embed/${activeSong.id}?autoplay=1&rel=0&enablejsapi=1`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "piped") {
-      // Swapping broken Piped instance to the official Audio-Only Invidious Node A. Fast, lightweight and beautiful!
-      const embedUrl = `https://yewtu.be/embed/${activeSong.id}?listen=1&autoplay=1`;
+      const embedUrl = `https://piped.video/embed/${activeSong.id}`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "yewtu") {
-      // Swapping unstable yewtu.be to the highly resilient invidious.perennialte.ch instance with listen mode enabled!
-      const embedUrl = `https://invidious.perennialte.ch/embed/${activeSong.id}?listen=1&autoplay=1`;
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${activeSong.id}?autoplay=1&rel=0`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "audio") {
       setIsAudioStreamLoading(true);
       try {
-        setDirectAudioStreamUrl(`/api/music/stream?id=${activeSong.id}`);
+        setDirectAudioStreamUrl(`/api/music/stream?${streamParams}`);
       } catch (err: any) {
         console.warn("Error assigning stream:", err.message);
-        setDirectAudioStreamUrl(`/api/music/stream?id=${activeSong.id}`);
+        setDirectAudioStreamUrl(`/api/music/stream?${streamParams}`);
       } finally {
         setIsAudioStreamLoading(false);
       }
@@ -6891,12 +6987,26 @@ export default function App() {
   const handleGenerateAIRecommendations = async () => {
     setIsRecsLoading(true);
     try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const idToken = await getValidIdToken(auth);
+      if (!idToken) {
+        setAppNotifications(prev => [
+          {
+            id: `ai-rec-auth-${Date.now()}`,
+            title: "Sign In Required",
+            message: "Please sign in with your account to generate AI movie recommendations.",
+            type: "info",
+            timestamp: "Just Now",
+            isRead: false
+          },
+          ...prev
+        ]);
+        return;
+      }
       const res = await fetch("/api/ai/recommendations", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {})
+          Authorization: `Bearer ${idToken}`
         },
         body: JSON.stringify({
           mood: recommendationMood,
@@ -6907,6 +7017,7 @@ export default function App() {
           watchHistory: watchHistory.map(item => ({ title: item.title, type: item.type }))
         })
       });
+      if (!res.ok) return;
       const data = await res.json();
       if (data.results) {
         setAiRecommendations(data.results);
@@ -6980,7 +7091,7 @@ export default function App() {
   }) => {
     if (!tvPairCode) return;
     try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const idToken = await getValidIdToken(auth);
       if (!idToken) return;
       await fetch("/api/sync/action", {
         method: "POST",
@@ -7462,7 +7573,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     setIsChatLoading(true);
 
     try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const idToken = await getValidIdToken(auth);
+      if (!idToken && !executiveToken) {
+        const localReplyText = getLocalNLPReply(promptToSend);
+        setChatMessages(prev => [
+          ...prev,
+          {
+            role: "assistant",
+            content: localReplyText,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }
+        ]);
+        return;
+      }
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { 
@@ -8593,20 +8716,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     >
                       Server 3: Piped Stream ⚡
                     </button>
-                    <button 
-                      onClick={() => handleSwitchLocalMovieServer("invidious")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "invidious" ? "bg-emerald-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
-                      title="Server 4: Invidious Proxy"
-                    >
-                      Server 4: Invidious Proxy 🌐
-                    </button>
-                    <button 
-                      onClick={() => handleSwitchLocalMovieServer("vevioz")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "vevioz" ? "bg-amber-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
-                      title="Server 5: Vevioz Direct MP4 Stream Node"
-                    >
-                      Server 5: Direct MP4 Node 🚀
-                    </button>
                   </div>
                 )}
 
@@ -8622,23 +8731,23 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button 
                       onClick={() => handleSwitchMusicServer("piped")}
                       className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "piped" ? "bg-pink-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
-                      title="Sleek, lightweight Audio-Only playback node"
+                      title="Clean Piped playback mirror"
                     >
-                      Server 2: Audio Only Node A 🎵
+                      Server 2: Piped Mirror 🎵
                     </button>
                     <button 
                       onClick={() => handleSwitchMusicServer("yewtu")}
                       className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "yewtu" ? "bg-purple-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
-                      title="Highly resilient Audio-Only backup server"
+                      title="Privacy-enhanced YouTube No-Cookie embed"
                     >
-                      Server 3: Audio Only Node B 🔒
+                      Server 3: No-Cookie 🔒
                     </button>
                     <button 
                       onClick={() => handleSwitchMusicServer("audio")}
                       className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "audio" ? "bg-emerald-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
-                      title="Direct seekable MP3 stream tunnel bypassing all geo-blocks"
+                      title="Direct multi-source audio stream bypassing blocks"
                     >
-                      Server 4: Direct MP3 Stream ⚡
+                      Server 4: Direct Audio Stream ⚡
                     </button>
                   </div>
                 )}
@@ -8646,9 +8755,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <a 
                   href={
                     playerType === "local" && selectedLocalMovie 
-                      ? (localMoviePlayerServer === "search" 
-                          ? `https://www.youtube.com/results?search_query=${encodeURIComponent(selectedLocalMovie.title + " " + selectedLocalMovie.dj)}` 
-                          : `https://www.youtube.com/watch?v=${encodeURIComponent(selectedLocalMovie.youtubeId || "")}`)
+                      ? `https://www.youtube.com/watch?v=${encodeURIComponent(selectedLocalMovie.youtubeId || "")}`
                       : playerType === "music" && currentSong 
                         ? `https://www.youtube.com/watch?v=${encodeURIComponent(currentSong.id || "")}` 
                         : sanitizeExternalUrl(activePlayerUrl) || "#"
@@ -9072,34 +9179,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {/* Native HTML5 Audio Controls styled sleek */}
                       <div className="w-full bg-neutral-950/80 border border-white/5 rounded-2xl p-4 shadow-xl backdrop-blur-md">
                         {directAudioStreamUrl ? (
-                          directAudioStreamUrl.includes("vevioz") ? (
-                            <div className="flex flex-col items-center space-y-2">
-                              <iframe 
-                                src={`https://api.vevioz.com/api/button/mp3/${currentSong?.id}`}
-                                className="w-full h-16 bg-transparent rounded-lg border-none"
-                                allow="autoplay; encrypted-media"
-                                title="MP3 Live Audio Stream Node"
-                              ></iframe>
-                              <span className="text-[9px] text-[#00ffcc] font-mono tracking-wider">⚡ Streaming via Public MP3 Relay Node ⚡</span>
-                            </div>
-                          ) : (
                             <audio
                               src={directAudioStreamUrl}
                               controls
                               autoPlay
                               className="w-full accent-emerald-500 text-emerald-500 filter invert contrast-125"
-                              onError={(e) => {
-                                console.warn("Direct stream error, attempting backup mirror play:", e);
-                                const backup = `https://api.vevioz.com/api/button/mp3/${currentSong?.id}`;
-                                if (directAudioStreamUrl !== backup) {
-                                  setDirectAudioStreamUrl(backup);
-                                  setMusicStreamError("Routing swahili-backup-relay node successfully.");
-                                } else {
-                                  setMusicStreamError("Core music-relay is busy. Please try Server 2 (YouTube Music) or Server 3 (Invidious) above!");
-                                }
+                              onError={() => {
+                                setMusicStreamError("Direct audio mirror unavailable for this song. Try Server 1 (YouTube Video) or Server 2 (Piped Mirror) above.");
                               }}
                             />
-                          )
                         ) : (
                           <p className="text-xs text-red-400 font-mono">Securing live mirror link...</p>
                         )}
@@ -10345,16 +10433,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           <div className="flex items-start sm:items-center gap-2 text-left">
             <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              <strong className="text-amber-300">In-App Browser Detected:</strong> Tap menu (<strong className="text-white">•••</strong>) and choose <strong className="text-white">Open in Chrome / Safari</strong> for best playback.
+              <strong className="text-amber-300">In-App Browser Detected:</strong>{" "}
+              {androidDeviceFlag
+                ? "Open in Chrome for smooth playback, downloads, and Google Sign-In."
+                : iosDeviceFlag
+                  ? "Tap the menu (•••) and choose Open in Safari for smooth playback and Google Sign-In."
+                  : "Tap menu (•••) and choose Open in Chrome / Safari for best playback."}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] rounded-lg cursor-pointer shrink-0 self-start sm:self-auto"
-          >
-            {isLinkCopied ? "✓ Copied" : "Copy Link"}
-          </button>
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            {androidDeviceFlag && (
+              <a
+                href={getChromeIntentUrl(getShareUrl())}
+                className="px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                Open in Chrome
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              {isLinkCopied ? "✓ Copied" : "Copy Link"}
+            </button>
+          </div>
         </div>
       )}
 
@@ -11568,7 +11671,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       onClick={() => {
                         setCustomSportChannelName("Citizen TV Kenya Live Feed");
                         setCustomSportGroupName("Kenyan LIVE TV 🇰🇪");
-                        setCustomSportStreamUrl("https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ");
+                        setCustomSportStreamUrl("https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g");
                         showToast("Autopopulated active live broadcaster stream address.", "success");
                       }}
                       className="px-4 py-2 bg-zinc-900 border border-white/10 hover:border-white/25 rounded-xl text-xs text-zinc-400 hover:text-white transition-all cursor-pointer font-mono"
@@ -11938,7 +12041,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         )}
 
         {/* 📺 DEDICATED LIVE TV CHANNELS TAB */}
-        {false && activeTab === "channels" && (
+        {activeTab === "channels" && (
           <div className="space-y-6 animate-fadeIn text-left text-zinc-100">
             {/* IPTV channels Header with neon indicator */}
             <div className="bg-gradient-to-r from-blue-950/20 via-neutral-900 to-black/60 border-2 border-cyan-800/40 rounded-3xl p-6 shadow-[0_0_30px_rgba(6,182,212,0.15)] relative overflow-hidden">
@@ -12010,12 +12113,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {(() => {
                         const srvUrl = activeChannel.servers?.[activeChannelServer] || 
                           (activeChannelServer === "server1" ? activeChannel.streamUrl : "") || 
-                          "https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ";
+                          "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8";
                         return (
-                          <SportStreamPlayer 
-                            url={srvUrl} 
-                            title={activeChannel.name} 
-                          />
+                          <div key={String(srvUrl)} className="w-full h-full">
+                            <SportStreamPlayer 
+                              url={String(srvUrl)} 
+                              title={String(activeChannel.name || "Live TV Channel")} 
+                            />
+                          </div>
                         );
                       })()}
                       
@@ -12219,7 +12324,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       
                       <div className="grid grid-cols-2 gap-1.5 max-h-[160px] overflow-y-auto scrollbar-none">
                         {(premiumVipChannels.length > 0 ? premiumVipChannels : [
-                          { id: "citizen_tv_ke", name: "Citizen TV KE 🇰🇪", group: "Kenyan LIVE TV", logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ", category: "News" },
+                          { id: "k24_tv_kenya", name: "K24 TV Kenya (Direct HD) 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8", category: "News" },
+                          { id: "inooro_tv_ke", name: "Inooro TV Royal Media 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8", category: "News" },
+                          { id: "citizen_tv_ke", name: "Citizen TV KE 🇰🇪", group: "Kenyan LIVE TV", logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g", category: "News" },
                           { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8", category: "Sports" },
                           { id: "bein_sports_usa", name: "beIN SPORTS XTRA HD", group: "Sports Network", logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150", streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8", category: "Sports" },
                           { id: "redbull_tv_extreme", name: "Red Bull Action Sports TV", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", category: "Sports" },
@@ -12442,7 +12549,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           streamUrl: urlInp.value,
                           servers: {
                             server1: urlInp.value,
-                            server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCrZgYvH7Yc-6Uu_p62-H-gQ"
+                            server2: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"
                           }
                         };
 
@@ -13349,6 +13456,24 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenMediaDownload({
+                                id: String(movie.id),
+                                tmdb_id: movie.id,
+                                title: movie.title,
+                                poster_path: movie.poster_path,
+                                media_type: "movie"
+                              });
+                            }}
+                            className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
+                            title="Download Movie"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+
                           <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{movie.vote_average ? movie.vote_average.toFixed(1) : "8.1"}</span>
@@ -13686,7 +13811,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {(cartoons.length > 0 ? cartoons : animations).map((item) => {
-                    const isTvShow = item.media_type === "tv" || !item.release_date;
+                    const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
 
                     return (
@@ -13740,6 +13865,24 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenMediaDownload({
+                                id: String(item.id),
+                                tmdb_id: item.id,
+                                title: item.title || item.name,
+                                poster_path: item.poster_path,
+                                media_type: isTvShow ? "tv" : "cartoon"
+                              });
+                            }}
+                            className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
+                            title="Download Cartoon"
+                          >
+                            <Download className="w-3.5 h-3.5" />
                           </button>
 
                           <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-emerald-400 font-bold flex items-center space-x-1">
@@ -13929,7 +14072,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {animeList.map((anime) => {
-                    const isTvShow = anime.media_type === "tv" || !anime.release_date;
+                    const isTvShow = isLikelyTvShow(anime);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(anime.id));
 
                     return (
@@ -13983,6 +14126,24 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenMediaDownload({
+                                id: String(anime.id),
+                                tmdb_id: anime.id,
+                                title: anime.title || anime.name,
+                                poster_path: anime.poster_path,
+                                media_type: isTvShow ? "tv" : "anime"
+                              });
+                            }}
+                            className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
+                            title="Download Anime"
+                          >
+                            <Download className="w-3.5 h-3.5" />
                           </button>
 
                           <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-pink-400 font-bold flex items-center space-x-1">
@@ -14147,7 +14308,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {kdramaList.map((item: any) => {
-                    const isTvShow = item.media_type === "tv" || !item.release_date;
+                    const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
                     const isCdrama = item.drama_origin === "cdrama" || item.original_language === "zh" || item.original_language === "cn";
 
@@ -14549,6 +14710,24 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenMediaDownload({
+                                id: String(item.id),
+                                tmdb_id: item.id,
+                                title: item.title || item.name,
+                                poster_path: item.poster_path,
+                                media_type: "short_films"
+                              });
+                            }}
+                            className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
+                            title="Download Short Film"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+
                           <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-purple-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.6"}</span>
@@ -14728,7 +14907,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {highSchoolList.map((item) => {
-                    const isTvShow = item.media_type === "tv" || !item.release_date;
+                    const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
 
                     return (
@@ -16070,7 +16249,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           setCodeZipError(null);
                           setIsDownloadingCodeZip(true);
                           try {
-                            const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+                            const idToken = await getValidIdToken(auth);
+                            if (!idToken && !executiveToken) {
+                              throw new Error("Admin sign-in required.");
+                            }
                             const res = await fetch("/api/admin/download-code", {
                               headers: {
                                 ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
@@ -17219,7 +17401,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
                 <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
                   <h5 className="font-bold text-white">🔗 Opening a Shared Link From Friends</h5>
-                  <p className="leading-relaxed">Always copy the <strong className="text-emerald-300">Share</strong> button link (<span className="font-mono text-[10px]">ais-pre-...</span>) with Sharing/Publish enabled. Recipients should tap <strong className="text-white">••• / ⋮ → Open in Chrome or Safari</strong> instead of WhatsApp/Instagram&apos;s built-in viewer.</p>
+                  <p className="leading-relaxed">Always copy the <strong className="text-emerald-300">Share</strong> button link (<span className="font-mono text-[10px]">https://movie-arena-49uc.onrender.com</span>). Recipients should tap <strong className="text-white">••• / ⋮ → Open in Chrome or Safari</strong> instead of WhatsApp/Instagram&apos;s built-in viewer.</p>
                 </div>
                 <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
                   <h5 className="font-bold text-white">📺 TV, Sports, Music &amp; Offline Vault</h5>
@@ -18665,24 +18847,30 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </a>
                     </div>
 
-                    {/* Integrated Sandbox Downloader Card */}
-                    <div className="bg-[#050508] border border-white/[0.04] rounded-xl p-3 space-y-2">
+                    {/* Movie Arena Direct MP4 & Offline Vault Trigger */}
+                    <div className="bg-[#050508] border border-emerald-500/20 rounded-xl p-3 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono text-zinc-400 font-bold block uppercase tracking-wide">3. In-App High-speed Extraction Card</span>
-                        <span className="text-[9px] font-mono text-zinc-500">Powered by Loader.to</span>
+                        <span className="text-[10px] font-mono text-emerald-400 font-bold block uppercase tracking-wide">3. Full Film Direct MP4 &amp; Offline Vault</span>
+                        <span className="text-[9px] font-mono text-zinc-500">Movie Arena Downloader</span>
                       </div>
-                      <p className="text-[10px] text-zinc-500">
-                        This in-app widget parses files and converts them directly to download packages without taking you out of the page.
+                      <p className="text-[10px] text-zinc-400">
+                        Fetch full movie MP4 files, save directly into your Offline Vault, or stream &amp; save in-app without leaving Movie Arena.
                       </p>
-                      
-                      <div className="relative pt-1">
-                        <iframe 
-                          src={`https://loader.to/api/card/?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${movieTrailerKey || "dQw4w9WgXcQ"}`)}&f=720&color=0c0c12`} 
-                          className="w-full h-[140px] rounded-xl bg-neutral-950 border border-white/5"
-                          title="In-App Video Downloader Frame"
-                          referrerPolicy="no-referrer-when-downgrade"
-                        />
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenMediaDownload({
+                          id: String(selectedMovie.id),
+                          tmdb_id: selectedMovie.id,
+                          imdb_id: (selectedMovie as any).imdb_id,
+                          title: selectedMovie.title,
+                          poster_path: selectedMovie.poster_path,
+                          media_type: "movie"
+                        })}
+                        className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Open Direct MP4 &amp; Torrent Download Center</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -19305,7 +19493,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         key={rec.id}
                         className="bg-[#0b0c10] border border-white/5 hover:border-cyan-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
-                          handleSelectTvShow(rec as any);
+                          if (isLikelyTvShow(rec)) {
+                            handleSelectTvShow(rec as any);
+                          } else {
+                            setSelectedTvShow(null);
+                            setTvDetails(null);
+                            handleSelectMovie(rec as any);
+                          }
                         }}
                       >
                         <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(rec.name || rec.title || "Series")}>
@@ -20057,12 +20251,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
                 <div className="flex flex-col w-full gap-2 pt-2">
                   <a 
-                    href={`https://api.vevioz.com/apis/single/mp3?url=https://www.youtube.com/watch?v=${activeDownloadSong.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={`/api/music/stream?id=${encodeURIComponent(activeDownloadSong.id)}&download=1&title=${encodeURIComponent(activeDownloadSong.title || "track")}${activeDownloadSong.artist ? `&artist=${encodeURIComponent(activeDownloadSong.artist)}` : ""}`}
+                    download={`${(activeDownloadSong.title || "track").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "track"}.m4a`}
                     className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 transition-all shadow-md cursor-pointer text-center"
                   >
-                    <span>Click Direct Manual MP3 Download Mirror 📥</span>
+                    <span>Click Direct Server Audio Download 📥</span>
                   </a>
                   <button 
                     onClick={() => setActiveDownloadSong(null)}
@@ -20140,20 +20333,62 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <p className="text-[10px] text-gray-500">Files conform to premium 320kbps Tubidy audio coding.</p>
                 </div>
 
-                <div className="flex flex-col gap-3 pt-2">
-                  <button 
-                    onClick={() => handleDirectInAppDownload(downloadDirectUrl, activeDownloadSong.title, "m4a")}
-                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition-all shadow-xl hover:scale-[1.02] active:scale-95 cursor-pointer text-center"
+                <div className="flex flex-col gap-2.5 pt-2">
+                  <button
+                    onClick={() => handleDirectInAppDownload(
+                      downloadDirectUrl,
+                      activeDownloadSong.title,
+                      "m4a",
+                      {
+                        poster_path: activeDownloadSong.thumbnail,
+                        media_type: "music",
+                        id: String(activeDownloadSong.id),
+                        quality: "Offline Audio"
+                      },
+                      "in_app",
+                      downloadFallbackUrl
+                    )}
+                    className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition-all shadow-xl hover:scale-[1.02] active:scale-95 cursor-pointer text-center"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Download Audio Directly to Device 📥</span>
+                    <span>Save Offline in App (0 Data Needed)</span>
+                  </button>
+                  <button 
+                    onClick={() => handleDirectInAppDownload(
+                      downloadDirectUrl,
+                      activeDownloadSong.title,
+                      "m4a",
+                      {
+                        poster_path: activeDownloadSong.thumbnail,
+                        media_type: "music",
+                        id: String(activeDownloadSong.id),
+                        quality: "Direct Audio"
+                      },
+                      "device",
+                      downloadFallbackUrl
+                    )}
+                    className="w-full py-2.5 bg-white/10 hover:bg-white/20 border border-white/10 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer text-center"
+                  >
+                    <Download className="w-4 h-4 text-emerald-400" />
+                    <span>Download Audio File to Device</span>
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-2.5 border-t border-white/5 pt-4">
+                <div className="flex flex-col gap-2 border-t border-white/5 pt-3">
                   <p className="text-[10px] text-gray-500 font-mono">Alternative Direct Stream Trigger:</p>
                   <button 
-                    onClick={() => handleDirectInAppDownload(downloadFallbackUrl, activeDownloadSong.title + " Direct", "m4a")}
+                    onClick={() => handleDirectInAppDownload(
+                      downloadFallbackUrl,
+                      activeDownloadSong.title + " Direct",
+                      "m4a",
+                      {
+                        poster_path: activeDownloadSong.thumbnail,
+                        media_type: "music",
+                        id: String(activeDownloadSong.id),
+                        quality: "Direct Audio Mirror"
+                      },
+                      "device"
+                    )}
                     className="w-full py-2.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[11px] font-bold text-gray-300 hover:text-emerald-400 transition-all text-center cursor-pointer"
                   >
                     Direct Server Audio Mirror
@@ -20190,7 +20425,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
               </div>
               <button
-                onClick={() => setActiveDownloadMedia(null)}
+                onClick={() => {
+                  setActiveWebtorUrl(null);
+                  setActiveDownloadMedia(null);
+                }}
                 className="p-1.5 hover:bg-white/10 rounded-full transition-all text-gray-400 hover:text-white cursor-pointer"
                 title="Close"
               >
@@ -20362,25 +20600,66 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                     {opt.type === "torrent_file" && (
                       <div className="space-y-1.5">
-                        {opt.webPlayerUrl && sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false }) && (
-                          <a
-                            href={sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm"
-                          >
-                            <Globe className="w-3.5 h-3.5" />
-                            <span>Save / Watch Directly in Browser (No App Needed)</span>
-                          </a>
-                        )}
+                        {opt.webPlayerUrl && sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false }) && (() => {
+                          const safeWebtor = sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false });
+                          const isExpanded = activeWebtorUrl === safeWebtor;
+                          return (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setActiveWebtorUrl(isExpanded ? null : safeWebtor)}
+                                className="flex-1 py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                              >
+                                <Globe className="w-3.5 h-3.5" />
+                                <span>{isExpanded ? "Hide In-App Webtor Player" : "Stream / Save MP4 In-App"}</span>
+                              </button>
+                              <a
+                                href={safeWebtor}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="py-2 px-2.5 bg-white/10 hover:bg-white/20 text-gray-200 rounded-xl text-[11px] font-bold flex items-center justify-center transition-all"
+                                title="Open in full browser tab"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </div>
+                          );
+                        })()}
                         <div className="grid grid-cols-3 gap-1.5">
-                          <a
-                            href={sanitizeExternalUrl(opt.url, { allowRelative: true }) || "#"}
-                            download
-                            className="py-2 px-2 bg-white/10 hover:bg-emerald-600/80 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const safeUrl = sanitizeExternalUrl(opt.url, { allowRelative: true });
+                              if (!safeUrl || safeUrl === "#") return;
+                              try {
+                                const checkUrl = safeUrl.includes("?") ? `${safeUrl}&format=json` : `${safeUrl}?format=json`;
+                                const res = await fetch(checkUrl, { headers: { Accept: "application/x-bittorrent, application/json" } });
+                                const ct = String(res.headers.get("content-type") || "").toLowerCase();
+                                if (res.ok && !ct.includes("application/json")) {
+                                  const blob = await res.blob();
+                                  const cleanTorrentName = (activeDownloadMedia?.title || "movie_arena_video").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "movie_download";
+                                  triggerInAppBlobDownload(blob, cleanTorrentName, "torrent");
+                                  showToast(`Downloaded .torrent file for ${cleanTorrentName}`, "success");
+                                  return;
+                                }
+                                const fallbackData = ct.includes("application/json") ? await res.json().catch(() => null) : null;
+                                const magnetTarget = fallbackData?.magnet || opt.magnet;
+                                if (magnetTarget) {
+                                  await safeCopyText(magnetTarget);
+                                  showToast("Mirror .torrent cache unavailable — Magnet link copied for 1DM, ADM, or uTorrent!", "info");
+                                  window.location.assign(magnetTarget);
+                                  return;
+                                }
+                              } catch {}
+                              if (opt.magnet) {
+                                await safeCopyText(opt.magnet);
+                                showToast("Magnet link copied for 1DM, ADM, or uTorrent!", "info");
+                              }
+                            }}
+                            className="py-2 px-2 bg-white/10 hover:bg-emerald-600/80 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer transition-all"
                           >
                             .Torrent
-                          </a>
+                          </button>
                           <a
                             href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
                             className="py-2 px-2 bg-purple-600/80 hover:bg-purple-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
@@ -20420,11 +20699,38 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               })()}
             </div>
 
+            {activeWebtorUrl && sanitizeExternalUrl(activeWebtorUrl, { allowRelative: false }) && (
+              <div className="space-y-2 pt-2 border-t border-emerald-500/20">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono font-bold text-emerald-400">
+                    In-App P2P Stream &amp; MP4 Save
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveWebtorUrl(null)}
+                    className="text-[11px] font-bold text-gray-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer"
+                  >
+                    Close Player
+                  </button>
+                </div>
+                <div className="w-full h-[240px] sm:h-[280px] rounded-2xl overflow-hidden border border-emerald-500/40 bg-black">
+                  <iframe
+                    src={sanitizeExternalUrl(activeWebtorUrl, { allowRelative: false })}
+                    title={`${activeDownloadMedia.title} In-App Stream`}
+                    className="w-full h-full border-0"
+                    allow="autoplay; fullscreen; encrypted-media"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Watch Online Action */}
             <div className="pt-2 border-t border-white/10">
               <button
                 onClick={() => {
                   const media = activeDownloadMedia;
+                  setActiveWebtorUrl(null);
                   setActiveDownloadMedia(null);
                   if (media.media_type === 'tv') {
                     const showId = media.tmdb_id || media.id || media.imdb_id;
@@ -20762,6 +21068,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     { id: "movies", label: "Full Movies", icon: "🎬" },
                     { id: "tv", label: "TV Shows & Series", icon: "📺" },
                     { id: "football_center", label: "Football Center Live", icon: "⚽" },
+                    { id: "channels", label: "Live TV (KE & World)", icon: "📺" },
                     { id: "wildlife", label: "Wildlife Docs 4K", icon: "🦁" },
                     { id: "coming_soon", label: "Coming Soon", icon: "📅" }
                   ]
@@ -20986,7 +21293,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 Invite friends, family, and partners to stream blockbuster movies, live sports &amp; football matches, TV series, anime, and high-quality VIP music directly on their devices!
               </p>
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 text-left leading-relaxed">
-                <strong className="text-amber-300">Sharing Tip:</strong> Ensure your app&apos;s Share/Publish access is enabled so external visitors don&apos;t see &ldquo;App Unavailable&rdquo;, and advise friends to open the copied link in <strong>Chrome or Safari</strong> rather than WhatsApp/Instagram&apos;s mini-browser.
+                <strong className="text-amber-300">Sharing Tip:</strong> Share <strong className="text-white">https://movie-arena-49uc.onrender.com</strong> or scan the QR code below, and advise friends to open it in <strong>Chrome or Safari</strong> rather than WhatsApp/Instagram&apos;s mini-browser.
               </div>
             </div>
 

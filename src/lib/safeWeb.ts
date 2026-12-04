@@ -7,17 +7,22 @@ import {
   getRedirectResult,
 } from "firebase/auth";
 
-export const DEFAULT_APP_ORIGIN =
-  "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+export const PUBLIC_SHARE_URL = "https://movie-arena-49uc.onrender.com";
+
+export const DEFAULT_APP_ORIGIN = PUBLIC_SHARE_URL;
+
+export function getShareUrl(): string {
+  return PUBLIC_SHARE_URL;
+}
 
 export function getAppOrigin(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
-    if (window.location.host.includes("ais-dev-")) {
-      return window.location.origin.replace("ais-dev-", "ais-pre-");
+    if (window.location.host.includes("ais-dev-") || window.location.host.includes("ais-pre-")) {
+      return PUBLIC_SHARE_URL;
     }
     return window.location.origin;
   }
-  return DEFAULT_APP_ORIGIN;
+  return PUBLIC_SHARE_URL;
 }
 
 export function safeGetStorage(key: string, fallback: string | null = null): string | null {
@@ -66,6 +71,69 @@ export function safeClearStorage(): boolean {
     // Restricted storage context
   }
   return false;
+}
+
+export function safeGetStorageJson<T>(
+  key: string,
+  fallback: T,
+  isValid?: (val: unknown) => val is T
+): T {
+  const raw = safeGetStorage(key);
+  if (raw === null || raw === "") return fallback;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) {
+      safeRemoveStorage(key);
+      return fallback;
+    }
+    if (isValid && !isValid(parsed)) {
+      safeRemoveStorage(key);
+      return fallback;
+    }
+    return parsed as T;
+  } catch {
+    // Quarantine corrupted JSON entry per-key without disturbing valid keys
+    safeRemoveStorage(key);
+    return fallback;
+  }
+}
+
+export function safeGetStorageArray<T = any>(
+  key: string,
+  itemGuard?: (item: unknown) => boolean
+): T[] {
+  const raw = safeGetStorage(key);
+  if (raw === null || raw === "") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      safeRemoveStorage(key);
+      return [];
+    }
+    return itemGuard ? (parsed.filter((item) => itemGuard(item)) as T[]) : (parsed as T[]);
+  } catch {
+    safeRemoveStorage(key);
+    return [];
+  }
+}
+
+export function safeGetStorageObject<T extends Record<string, any>>(
+  key: string,
+  fallback: T
+): T {
+  const raw = safeGetStorage(key);
+  if (raw === null || raw === "") return fallback;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      safeRemoveStorage(key);
+      return fallback;
+    }
+    return { ...fallback, ...(parsed as Record<string, any>) } as T;
+  } catch {
+    safeRemoveStorage(key);
+    return fallback;
+  }
 }
 
 export async function safeCopyText(text: string): Promise<boolean> {
@@ -123,12 +191,41 @@ export function isIosDevice(): boolean {
   );
 }
 
+export function isAndroidDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android/i.test(navigator.userAgent || "");
+}
+
 export function isInAppSocialBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
-  return /WhatsApp|Instagram|FBAN|FBAV|TikTok|BytedanceWebview|Line\/|Snapchat|MicroMessenger/i.test(
+  return /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|TikTok|BytedanceWebview|Line\/|Snapchat|MicroMessenger|Pinterest|Twitter|; wv\)/i.test(
     ua
   );
+}
+
+export function getChromeIntentUrl(targetUrl: string = PUBLIC_SHARE_URL): string {
+  const safe = sanitizeExternalUrl(targetUrl) || PUBLIC_SHARE_URL;
+  try {
+    const parsed = new URL(safe);
+    const hostAndPath = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const scheme = parsed.protocol.replace(":", "") || "https";
+    return `intent://${hostAndPath}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(safe)};end`;
+  } catch {
+    return safe;
+  }
+}
+
+export async function getValidIdToken(authInstance: Auth): Promise<string | null> {
+  try {
+    if (typeof authInstance.authStateReady === "function") {
+      await authInstance.authStateReady();
+    }
+    if (!authInstance.currentUser) return null;
+    return await authInstance.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
 }
 
 /**

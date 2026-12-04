@@ -22,7 +22,7 @@ import {
   Film
 } from "lucide-react";
 import { CinemaTrack, INITIAL_CINEMA_TRACKS, LyricLine } from "../data/cinemaMusicTracks";
-import { safeGetStorage, safeSetStorage, sanitizeExternalUrl } from "../lib/safeWeb";
+import { safeGetStorage, safeSetStorage, safeGetStorageArray, sanitizeExternalUrl } from "../lib/safeWeb";
 
 interface DynamicIslandMusicPlayerProps {
   isMovieStreaming?: boolean;
@@ -88,30 +88,27 @@ export default function DynamicIslandMusicPlayer({
   };
   // Playlist State - Always ensures Official Anthem is present as #1
   const [playlist, setPlaylist] = useState<CinemaTrack[]>(() => {
-    try {
-      const saved = safeGetStorage("arena_custom_playlist") || safeGetStorage("jmh_custom_playlist");
-      if (saved) {
-        const parsed: CinemaTrack[] = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const safeTracks = parsed
-            .filter((t) => t && typeof t === "object")
-            .map((t) => {
-              if (t.id === "track-official-anthem") {
-                return { ...t, lyrics: INITIAL_CINEMA_TRACKS[0].lyrics, url: INITIAL_CINEMA_TRACKS[0].url };
-              }
-              const safeUrl = sanitizeExternalUrl(t.url, { allowRelative: true });
-              const safeCover = sanitizeExternalUrl(t.coverArt, { allowRelative: true }) || INITIAL_CINEMA_TRACKS[0].coverArt;
-              return safeUrl ? { ...t, url: safeUrl, coverArt: safeCover } : null;
-            })
-            .filter((t): t is CinemaTrack => Boolean(t));
-
-          if (safeTracks.length > 0) {
-            const hasAnthem = safeTracks.some(t => t.id === "track-official-anthem");
-            return hasAnthem ? safeTracks : [INITIAL_CINEMA_TRACKS[0], ...safeTracks];
+    const primary = safeGetStorageArray<CinemaTrack>("arena_custom_playlist", (t) => Boolean(t && typeof t === "object"));
+    const parsed = primary.length > 0
+      ? primary
+      : safeGetStorageArray<CinemaTrack>("jmh_custom_playlist", (t) => Boolean(t && typeof t === "object"));
+    if (parsed.length > 0) {
+      const safeTracks = parsed
+        .map((t) => {
+          if (t.id === "track-official-anthem") {
+            return { ...t, lyrics: INITIAL_CINEMA_TRACKS[0].lyrics, url: INITIAL_CINEMA_TRACKS[0].url };
           }
-        }
+          const safeUrl = sanitizeExternalUrl(t.url, { allowRelative: true });
+          const safeCover = sanitizeExternalUrl(t.coverArt, { allowRelative: true }) || INITIAL_CINEMA_TRACKS[0].coverArt;
+          return safeUrl ? { ...t, url: safeUrl, coverArt: safeCover } : null;
+        })
+        .filter((t): t is CinemaTrack => Boolean(t));
+
+      if (safeTracks.length > 0) {
+        const hasAnthem = safeTracks.some(t => t.id === "track-official-anthem");
+        return hasAnthem ? safeTracks : [INITIAL_CINEMA_TRACKS[0], ...safeTracks];
       }
-    } catch (e) {}
+    }
     return INITIAL_CINEMA_TRACKS;
   });
 
