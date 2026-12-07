@@ -23,14 +23,14 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
 
   return (
     <div
-      className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-6 bg-black/85"
+      className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-6 bg-black/85 overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby="birthday-tribute-heading"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-6xl max-h-[92vh] overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-amber-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
+        className="relative w-full max-w-6xl max-h-[92dvh] my-auto overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-amber-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top-Right Close Button */}

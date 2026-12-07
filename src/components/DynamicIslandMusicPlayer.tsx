@@ -721,7 +721,7 @@ export default function DynamicIslandMusicPlayer({
       <AnimatePresence>
         {isExpanded && (
           <div 
-            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
+            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain"
             onClick={() => setIsExpanded(false)}
           >
             <motion.div
@@ -731,7 +731,7 @@ export default function DynamicIslandMusicPlayer({
               exit={{ opacity: 0, scale: 0.92, y: 20 }}
               transition={{ type: "spring", stiffness: 400, damping: 30 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[500px] bg-[#07090e]/98 backdrop-blur-2xl border border-amber-500/40 rounded-3xl p-4 sm:p-6 shadow-[0_25px_70px_rgba(0,0,0,0.95),0_0_35px_rgba(245,158,11,0.2)] ring-1 ring-white/15 space-y-3.5 relative overflow-hidden"
+              className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto my-auto bg-[#07090e]/98 backdrop-blur-2xl border border-amber-500/40 rounded-3xl p-4 sm:p-6 shadow-[0_25px_70px_rgba(0,0,0,0.95),0_0_35px_rgba(245,158,11,0.2)] ring-1 ring-white/15 space-y-3.5 relative"
             >
               {/* Subtle Ambient Radial Glow */}
               <div className="absolute -top-12 -right-12 w-44 h-44 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
@@ -1179,12 +1179,12 @@ export default function DynamicIslandMusicPlayer({
       {/* 🎵 ADD CUSTOM SONG MODAL */}
       <AnimatePresence>
         {showAddModal && (
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain">
             <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              className="w-full max-w-md bg-zinc-950 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 relative"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-zinc-950 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 relative"
             >
               <button
                 type="button"

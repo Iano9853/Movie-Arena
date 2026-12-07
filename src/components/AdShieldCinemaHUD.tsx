@@ -241,28 +241,6 @@ export default function AdShieldCinemaHUD({
             <Shield className={`w-3.5 h-3.5 ${shieldActive ? "animate-pulse" : ""}`} />
             <span>AD-SHIELD OVERLAY: {shieldActive ? "🔒 INSTANT LOCK (NO DIRECT CLICK)" : "🔓 CHOOSE SETTINGS"}</span>
           </button>
-
-          {/* Strict Browser-level Sandbox ad blocker toggle */}
-          <button
-            onClick={() => {
-              const next = !isStrictAdblockActive;
-              if (onStrictAdblockToggle) onStrictAdblockToggle(next);
-              triggerAlert(
-                next 
-                  ? "🛡️ STRICT SANDBOX ACTIVE: Browser-level ad popups blocked (may restrict some servers)." 
-                  : "⚡ UNRESTRICTED PLAYBACK ACTIVE: All 9 servers run with full 4K acceleration and zero hangs!"
-              );
-            }}
-            className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all duration-300 shadow cursor-pointer ${
-              isStrictAdblockActive 
-                ? "bg-blue-600/20 border-blue-500/40 text-blue-400 hover:bg-blue-600/30 animate-pulse" 
-                : "bg-emerald-600/15 border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/25"
-            }`}
-            title="Toggle between Unrestricted 4K Acceleration (Recommended for all servers) and Strict Sandbox"
-          >
-            <Shield className={`w-3.5 h-3.5 ${isStrictAdblockActive ? "text-cyan-400" : "text-emerald-400"}`} />
-            <span>STREAM ENGINE: {isStrictAdblockActive ? "🛡️ STRICT SANDBOX" : "⚡ UNRESTRICTED 4K (ZERO HANGS)"}</span>
-          </button>
         </div>
 
       </div>

@@ -11,14 +11,21 @@
   --color-arena-gold-hover: #fbbf24;
 }
 
-html, body, #root {
-  min-height: 100vh;
+html, body {
+  min-height: 100%;
   background-color: #07080d;
   color: #f4f4f5;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+}
+
+#root {
+  min-height: 100dvh;
+  width: 100%;
 }
 
 /* Safe area insets for mobile edge-to-edge devices */
@@ -161,8 +168,9 @@ button, a, [role="button"] {
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  html, body {
-    overscroll-behavior-y: contain;
+  .poster-card-opt {
+    content-visibility: visible;
+    contain-intrinsic-size: auto;
   }
   [class*="backdrop-blur"] {
     -webkit-backdrop-filter: none !important;

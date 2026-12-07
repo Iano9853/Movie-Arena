@@ -1771,8 +1771,8 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
 
       {/* --- FLOATING AUTH DUAL MODE MODAL SCREEN --- */}
       {showAuthModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#0b0c13] border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-5 shadow-2xl relative font-sans animate-slideUp">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-[#0b0c13] border border-white/10 rounded-3xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto space-y-5 shadow-2xl relative font-sans animate-slideUp">
             
             <button 
               onClick={() => setShowAuthModal(false)}

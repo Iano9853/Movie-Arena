@@ -134,12 +134,12 @@ export default function PlayStoreComplianceModal({
   return (
     <div 
       id="playstore-compliance-modal-overlay"
-      className="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto overscroll-contain animate-fadeIn"
       onClick={onClose}
     >
       <div 
         id="playstore-compliance-modal-card"
-        className="bg-[#090b10] border border-white/15 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-white"
+        className="bg-[#090b10] border border-white/15 rounded-2xl w-full max-w-4xl max-h-[92dvh] my-auto flex flex-col shadow-2xl overflow-hidden text-white"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}

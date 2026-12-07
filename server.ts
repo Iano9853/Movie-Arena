@@ -268,10 +268,19 @@ setInterval(() => {
 
 // Global Security, DDoS Shield & Bot Defense Middleware
 app.use((req, res, next) => {
-  // 1. Set 25-second socket timeout to prevent Slowloris resource exhaustion attacks
-  req.setTimeout(25000, () => {
+  // 1. Set socket timeout (120s for long audio/video streams & downloads, 25s Slowloris protection elsewhere)
+  const isLongStreamPath =
+    req.path.startsWith("/api/proxy-m3u8") ||
+    req.path.startsWith("/api/proxy-segment") ||
+    req.path.startsWith("/api/music/stream") ||
+    req.path.startsWith("/api/music/download") ||
+    req.path.startsWith("/api/music/proxy") ||
+    req.path.startsWith("/api/audio/stream") ||
+    req.path.startsWith("/api/video/");
+
+  req.setTimeout(isLongStreamPath ? 120000 : 25000, () => {
     if (!res.headersSent) {
-      res.status(408).json({ error: "Request Timeout: Socket connection timed out." });
+      res.status(408).json({ error: "Request Timeout: Stream or network connection took too long." });
     }
   });
 
@@ -310,6 +319,7 @@ app.use((req, res, next) => {
     const isLoopback = socketAddr === "127.0.0.1" || socketAddr === "::1" || socketAddr === "::ffff:127.0.0.1";
     const isMediaOrHealth =
       req.path === "/api/health" ||
+      req.path === "/api/streams/health" ||
       req.path === "/api/system/version" ||
       req.path.startsWith("/api/proxy-m3u8") ||
       req.path.startsWith("/api/proxy-segment") ||
@@ -1630,6 +1640,149 @@ function normalizeSearchQuery(query: any): string {
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   return res.json({ status: "ok", service: "movie-arena", timestamp: new Date().toISOString() });
+});
+
+// Real server-side probe for the 9 embed streaming nodes (cached 3 minutes)
+const STREAM_HEALTH_TARGETS = [
+  { id: "vidlink", host: "vidlink.pro", url: "https://vidlink.pro/movie/533535" },
+  { id: "vidsrc_fast", host: "vidsrc.sh", url: "https://vidsrc.sh/embed/movie/533535/" },
+  { id: "autoembed", host: "player.autoembed.me", url: "https://player.autoembed.me/embed/movie/533535" },
+  { id: "vidfast", host: "vidfast.vc", url: "https://vidfast.vc/movie/533535?autoPlay=true" },
+  { id: "twoembed", host: "www.2embed.skin", url: "https://www.2embed.skin/embed/533535" },
+  { id: "nontongo", host: "www.nontongo.win", url: "https://www.nontongo.win/embed/movie/533535" },
+  { id: "vidrock", host: "vidrock.net", url: "https://vidrock.net/embed/movie/533535" },
+  { id: "vidsrc_to", host: "vidsrc.to", url: "https://vidsrc.to/embed/movie/533535" },
+  { id: "moviesapi", host: "moviesapi.to", url: "https://moviesapi.to/movie/533535" }
+] as const;
+
+interface StreamNodeStatus {
+  id: string;
+  host: string;
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  reason: string;
+}
+
+let cachedStreamHealth: {
+  checkedAt: string;
+  checkedAtMs: number;
+  onlineCount: number;
+  total: number;
+  servers: Record<string, StreamNodeStatus>;
+} | null = null;
+let pendingStreamProbe: Promise<typeof cachedStreamHealth> | null = null;
+
+async function probeAllStreamServers() {
+  const results = await Promise.all(
+    STREAM_HEALTH_TARGETS.map(async (target): Promise<StreamNodeStatus> => {
+      const started = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2800);
+      try {
+        const upstream = await fetch(target.url, {
+          method: "GET",
+          redirect: "follow",
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+          }
+        });
+        const latencyMs = Date.now() - started;
+        try { await upstream.body?.cancel(); } catch {}
+
+        const isCfChallenge = upstream.status === 403 && (
+          Boolean(upstream.headers.get("cf-ray")) ||
+          (upstream.headers.get("server") || "").toLowerCase().includes("cloudflare")
+        );
+
+        if ((upstream.status >= 200 && upstream.status < 400) || isCfChallenge) {
+          return {
+            id: target.id,
+            host: target.host,
+            ok: true,
+            status: upstream.status,
+            latencyMs,
+            reason: isCfChallenge ? "Reachable (Cloudflare Edge)" : "Online"
+          };
+        }
+
+        return {
+          id: target.id,
+          host: target.host,
+          ok: false,
+          status: upstream.status,
+          latencyMs,
+          reason: `HTTP ${upstream.status}`
+        };
+      } catch (err: any) {
+        const latencyMs = Date.now() - started;
+        const code = err?.cause?.code || err?.code || "";
+        const msg = String(err?.name === "AbortError" ? "Timed out" : code || err?.message || "Unreachable");
+        const friendlyReason =
+          msg.includes("ENOTFOUND") || msg.includes("EAI_AGAIN")
+            ? "DNS unreachable"
+            : msg.includes("Timed out") || msg.includes("Abort")
+              ? "Timed out"
+              : "Network unreachable";
+        return {
+          id: target.id,
+          host: target.host,
+          ok: false,
+          status: null,
+          latencyMs,
+          reason: friendlyReason
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  const servers: Record<string, StreamNodeStatus> = {};
+  let onlineCount = 0;
+  for (const item of results) {
+    servers[item.id] = item;
+    if (item.ok) onlineCount++;
+  }
+
+  return {
+    checkedAt: new Date().toISOString(),
+    checkedAtMs: Date.now(),
+    onlineCount,
+    total: STREAM_HEALTH_TARGETS.length,
+    servers
+  };
+}
+
+app.get("/api/streams/health", async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === "1";
+    const now = Date.now();
+    const cacheAgeMs = cachedStreamHealth ? now - cachedStreamHealth.checkedAtMs : Infinity;
+
+    if (cachedStreamHealth && (!forceRefresh ? cacheAgeMs < 180000 : cacheAgeMs < 10000)) {
+      return res.json(cachedStreamHealth);
+    }
+
+    if (!pendingStreamProbe) {
+      pendingStreamProbe = probeAllStreamServers()
+        .then((snapshot) => {
+          cachedStreamHealth = snapshot;
+          return snapshot;
+        })
+        .finally(() => {
+          pendingStreamProbe = null;
+        });
+    }
+
+    const snapshot = await pendingStreamProbe;
+    return res.json(snapshot);
+  } catch (err: any) {
+    console.error("[Stream Health Probe Error]:", err?.message || err);
+    return res.status(500).json({ error: "Unable to check streaming nodes right now." });
+  }
 });
 
 app.get("/api/animations/search", async (req, res) => {
@@ -6320,6 +6473,73 @@ app.get("/api/arena-tv/episode-stream", async (req, res) => {
   }
 });
 
+// 2C. Sandbox-free Movie / Series fallback resolver (when app runs inside a sandboxed preview frame)
+const sandboxMovieFallbackCache = new Map<string, { data: any; ts: number }>();
+app.get("/api/movies/sandbox-fallback", async (req, res) => {
+  const title = String(req.query.title || "").trim();
+  const type = String(req.query.type || "movie").toLowerCase() === "tv" ? "tv" : "movie";
+  const year = String(req.query.year || "").trim();
+  if (!title) {
+    return res.status(400).json({ success: false, error: "Missing title" });
+  }
+
+  const cacheKey = `${type}:${title.toLowerCase()}:${year}`;
+  const cached = sandboxMovieFallbackCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 6 * 60 * 60 * 1000) {
+    return res.json({ ...cached.data, cached: true });
+  }
+
+  try {
+    const cleanTitle = title.replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
+    const yearTag = year ? ` ${year}` : "";
+    const [fullYt, fullDm, trailerYt] = await Promise.all([
+      scrapeYoutubeSearch(`${cleanTitle}${yearTag} ${type === "tv" ? "full episode" : "full movie"}`).catch(() => []),
+      fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(`${cleanTitle} ${type === "tv" ? "full episode" : "full movie"}`)}&longer_than=15&limit=6&fields=id,title,duration`, {
+        signal: AbortSignal.timeout(4500)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => (Array.isArray(d?.list) ? d.list : []))
+        .catch(() => []),
+      scrapeYoutubeSearch(`${cleanTitle}${yearTag} official trailer`).catch(() => [])
+    ]);
+
+    const parseSecs = (durStr: string): number => {
+      const clean = String(durStr || "").trim();
+      if (/^\d+:\d{2}(:\d{2})?$/.test(clean)) {
+        const p = clean.split(":").map((n) => parseInt(n, 10) || 0);
+        return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+      }
+      return 0;
+    };
+
+    const tokens = cleanTitle.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
+    const matchesTitle = (cand: string) => {
+      const low = cand.toLowerCase();
+      if (/\b(reaction|review|explained|recap|roblox|minecraft|gameplay|tiktok)\b/i.test(low)) return false;
+      return tokens.length === 0 || tokens.some((tk) => low.includes(tk));
+    };
+
+    const longYt = (Array.isArray(fullYt) ? fullYt : []).find((v: any) => v?.id && matchesTitle(String(v.title || "")) && parseSecs(v.duration) >= 1800);
+    const longDm = (Array.isArray(fullDm) ? fullDm : []).find((v: any) => v?.id && matchesTitle(String(v.title || "")) && (Number(v.duration) || 0) >= 1200);
+    const bestTrailer = (Array.isArray(trailerYt) ? trailerYt : []).find((v: any) => v?.id && matchesTitle(String(v.title || ""))) || (Array.isArray(trailerYt) ? trailerYt[0] : null);
+
+    const payload = {
+      success: Boolean(longYt || longDm || bestTrailer),
+      isFullFeature: Boolean(longYt || longDm),
+      youtubeId: longYt?.id || bestTrailer?.id || null,
+      youtubeTitle: longYt?.title || bestTrailer?.title || null,
+      dailymotionId: longDm?.id || null,
+      dailymotionTitle: longDm?.title || null
+    };
+    if (payload.success) {
+      sandboxMovieFallbackCache.set(cacheKey, { data: payload, ts: Date.now() });
+    }
+    return res.json(payload);
+  } catch {
+    return res.json({ success: false, isFullFeature: false, youtubeId: null, dailymotionId: null });
+  }
+});
+
 // 3. AI recommendation via Gemini SDK (Authenticated)
 app.post("/api/ai/recommendations", requireFirebaseAuth, async (req, res) => {
   const { mood, favoriteGenre, durationPreffered, customPrompt, count, watchHistory } = req.body;
@@ -8195,10 +8415,11 @@ async function resolveArchiveOrgDirectMp4(
     ];
     const seenIdentifiers = new Set<string>();
     const allDocs: any[] = [];
+    const junkOrModPattern = /\b(playboy|xxx|porn|pornography|erotic|hentai|nsfw|nude|nudity|fetish|adult|naughty|parody|trailer|teaser|promo|review|reaction|gameplay|interview|unboxing|audiobook|podcast|soundtrack|score|ost|tribute|fanmade|capcut|asmr|pencil\s*art|gta|gta\s*[45v]|grand\s*theft\s*auto|mods?|modded|modpack|lspdfr|fivem|roblox|minecraft|fortnite|valorant|call\s*of\s*duty|walkthrough|playthrough|speedrun|let'?s\s*play|machinima|cutscene|ps[2345]|xbox|pc\s*game|emulator|movies\s*with\s*\w+)\b/i;
 
     for (const q of queries) {
       try {
-        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title&sort[]=downloads+desc&rows=8&output=json`;
+        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,subject,description&sort[]=downloads+desc&rows=10&output=json`;
         const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(2800) });
         if (!sRes.ok) continue;
         const sData: any = await sRes.json();
@@ -8210,25 +8431,30 @@ async function resolveArchiveOrgDirectMp4(
             allDocs.push(d);
           }
         }
-        if (allDocs.length >= 6) break;
+        if (allDocs.length >= 8) break;
       } catch {}
     }
 
     const normClean = cleaned.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
-    for (const doc of allDocs.slice(0, 8)) {
+    for (const doc of allDocs.slice(0, 10)) {
       const identifier = String(doc?.identifier || "").trim();
       if (!identifier || identifier.startsWith("youtube-")) continue;
       const rawDocTitle = String(doc?.title || "");
       const docTitle = rawDocTitle.toLowerCase();
-      if (/\b(playboy|xxx|porn|pornography|erotic|hentai|nsfw|nude|nudity|fetish|adult|naughty|parody|trailer|teaser|promo|review|reaction|gameplay|interview|unboxing|audiobook|podcast|soundtrack|score|ost|tribute|fanmade|capcut|asmr|pencil art)\b/i.test(docTitle)) continue;
+      const docSubject = Array.isArray(doc?.subject) ? doc.subject.join(" ") : String(doc?.subject || "");
+      const docDesc = String(doc?.description || "").slice(0, 600);
+      const combinedMeta = `${rawDocTitle} ${identifier} ${docSubject} ${docDesc}`;
+      if (junkOrModPattern.test(combinedMeta)) continue;
 
       const normDocTitle = docTitle.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
       const matchedTokens = coreTokens.filter((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normDocTitle));
       const coverage = matchedTokens.length / coreTokens.length;
+      const lengthRatio = normClean.length / Math.max(1, normDocTitle.length);
       const isStrongMatch =
         normDocTitle === normClean ||
-        (coverage >= 1 && normClean.length / Math.max(1, normDocTitle.length) >= 0.22) ||
-        (coreTokens.length >= 2 && coverage >= 0.75 && normClean.length / Math.max(1, normDocTitle.length) >= 0.3);
+        (coreTokens.length === 1 && coverage >= 1 && lengthRatio >= 0.45) ||
+        (coreTokens.length === 2 && coverage >= 1 && lengthRatio >= 0.35) ||
+        (coreTokens.length >= 3 && coverage >= 0.75 && lengthRatio >= 0.35);
       if (!isStrongMatch) continue;
 
       try {
@@ -8240,6 +8466,7 @@ async function resolveArchiveOrgDirectMp4(
         const files = Array.isArray(metaData?.result) ? metaData.result : [];
         const isAllowedVideoName = (fname: string) =>
           fname.endsWith(".mp4") &&
+          !junkOrModPattern.test(fname) &&
           !/trailer|teaser|sample|promo|preview/.test(fname);
 
         const mp4Files = files
@@ -8325,7 +8552,7 @@ async function resolveDailymotionDirectVideos(
       const vTitle = String(v?.title || "");
       const dur = Number(v?.duration || 0);
       if (!vid || dur < minDuration) continue;
-      if (/\b(trailer|teaser|reaction|review|TikTok|gameplay|remix)\b/i.test(vTitle)) continue;
+      if (/\b(trailer|teaser|reaction|review|tiktok|gameplay|remix|gta|mods?|walkthrough|playthrough|machinima|movies\s*with)\b/i.test(vTitle)) continue;
       const score = scoreMusicMatch(cleaned, vTitle);
       if (score >= 0.45) {
         const mins = Math.max(1, Math.round(dur / 60));
@@ -10250,7 +10477,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     country: "US",
     servers: {
       server1: "https://abcnews-streams.akamaized.net/hls/live/2023560/abcnewshudson1/master.m3u8",
-      server2: "https://jmp2.uk/plu-6350fdd266e9ea0007bedec5.m3u8"
+      server2: "https://static.france24.com/live/F24_EN_LO_HLS/live_web.m3u8"
     }
   },
   {
@@ -10290,6 +10517,71 @@ const BULLETPROOF_CHANNELS: any[] = [
     servers: {
       server1: "https://amg00170-amg00170c4-samsung-gb-4232.playouts.now.amagi.tv/playlist.m3u8",
       server2: "https://53ff3982.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmxheHhUVi1ldV9UZXJyYU1hdGVyV2lsZF9ITFM/playlist.m3u8"
+    }
+  },
+  {
+    id: "bein_sports_usa_live",
+    name: "beIN Sports Live HD",
+    group: "Sports Network 🏆",
+    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+    category: "Sports",
+    country: "US",
+    servers: {
+      server1: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+      server2: "https://bein-xtra-bein.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "fifa_plus_live",
+    name: "FIFA+ Global Football HD",
+    group: "Sports Network 🏆",
+    logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+      server2: "https://d2w9q46ikgrcwx.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-of5cbk3sav3w5/v1/sysdata_s_p_a_fifa_7/samsungheadend_us/latest/main/hls/playlist.m3u8"
+    }
+  },
+  {
+    id: "eurosport1_live_hd",
+    name: "Eurosport 1 Live HD",
+    group: "Sports Network 🏆",
+    logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://s7.iptv-24.net/1439/playlist.m3u8",
+    category: "Sports",
+    country: "EU",
+    servers: {
+      server1: "https://s7.iptv-24.net/1439/playlist.m3u8",
+      server2: "https://s7.iptv-24.net/1452/playlist.m3u8"
+    }
+  },
+  {
+    id: "nbc_sports_now_live",
+    name: "NBC Sports NOW HD",
+    group: "Sports Network 🏆",
+    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
+    category: "Sports",
+    country: "US",
+    servers: {
+      server1: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
+      server2: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8"
+    }
+  },
+  {
+    id: "fightbox_hd_live",
+    name: "FightBox Combat HD",
+    group: "Sports Network 🏆",
+    logo: "https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
+      server2: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8"
     }
   },
   {
@@ -10773,6 +11065,63 @@ let lastSportsScrapeTime = 0;
 let cachedSportsCategoryChannels: any[] = [];
 let lastSportsCategoryFetch = 0;
 
+function extractExtinfChannelName(extinfLine: string, fallback: string): string {
+  const withoutQuotedAttrs = extinfLine.replace(/[a-zA-Z0-9_-]+="[^"]*"/g, " ");
+  const lastComma = withoutQuotedAttrs.lastIndexOf(",");
+  if (lastComma >= 0) {
+    const candidate = withoutQuotedAttrs.slice(lastComma + 1).trim();
+    if (candidate && !/http-user-agent|Mozilla\/|AppleWebKit|Chrome\//i.test(candidate)) {
+      return candidate;
+    }
+  }
+  const fallbackComma = extinfLine.lastIndexOf(",");
+  if (fallbackComma >= 0) {
+    const candidate = extinfLine.slice(fallbackComma + 1).trim();
+    if (candidate) return candidate;
+  }
+  return fallback;
+}
+
+const verifiedIptvBatchCache: Record<string, { channels: any[]; checkedAt: number }> = {};
+
+async function probeM3u8Reachable(url: string): Promise<boolean> {
+  if (!url || !url.startsWith("https://")) return false;
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" },
+      signal: AbortSignal.timeout(2400)
+    });
+    if (!res.ok) return false;
+    const text = await res.text().catch(() => "");
+    return text.includes("#EXTM3U") || text.includes("#EXTINF") || res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+async function filterReachableScrapedChannels(candidates: any[], cacheKey: string, limit = 40): Promise<any[]> {
+  const now = Date.now();
+  const cached = verifiedIptvBatchCache[cacheKey];
+  if (cached && now - cached.checkedAt < 20 * 60 * 1000) {
+    return cached.channels;
+  }
+  const slice = candidates.slice(0, limit);
+  const alive: any[] = [];
+  const batchSize = 8;
+  for (let i = 0; i < slice.length; i += batchSize) {
+    const batch = slice.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (ch) => ((await probeM3u8Reachable(ch.streamUrl)) ? ch : null))
+    );
+    for (const item of results) {
+      if (item) alive.push(item);
+    }
+  }
+  verifiedIptvBatchCache[cacheKey] = { channels: alive, checkedAt: now };
+  return alive;
+}
+
 // Dynamic global sports playlist scraper
 async function scrapeSportsCategoryIptv(): Promise<any[]> {
   const now = Date.now();
@@ -10782,7 +11131,7 @@ async function scrapeSportsCategoryIptv(): Promise<any[]> {
   
   try {
     console.log("📡 [Sports Scraper] Dynamic fetch of global sports IPTV playlist...");
-    const res = await fetch("https://iptv-org.github.io/iptv/categories/sports.m3u");
+    const res = await fetch("https://iptv-org.github.io/iptv/categories/sports.m3u", { signal: AbortSignal.timeout(7000) });
     if (!res.ok) throw new Error("Could not fetch sports category M3U");
     const text = await res.text();
     
@@ -10797,21 +11146,27 @@ async function scrapeSportsCategoryIptv(): Promise<any[]> {
       if (trimmed.startsWith("#EXTINF:")) {
         const idMatch = trimmed.match(/tvg-id="([^"]+)"/);
         const logoMatch = trimmed.match(/tvg-logo="([^"]+)"/);
-        const nameMatch = trimmed.match(/#EXTINF:[^,]+,(.+)/);
         const groupTitleMatch = trimmed.match(/group-title="([^"]+)"/);
+        const parsedName = extractExtinfChannelName(trimmed, "Sports Live Stream");
         
         currentChannel = {
           id: idMatch ? idMatch[1] : `sports_ch_${Math.floor(Math.random() * 1000000)}`,
-          name: nameMatch ? nameMatch[1].trim() : "Sports Live Stream",
+          name: parsedName,
           group: groupTitleMatch ? groupTitleMatch[1] : "Sports Live",
           logo: logoMatch ? logoMatch[1] : "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150"
         };
       } else if (trimmed.startsWith("http") && currentChannel) {
-        currentChannel.streamUrl = trimmed;
-        currentChannel.category = "Sports";
-        
-        if (!channels.some(c => c.name.toLowerCase() === currentChannel.name.toLowerCase())) {
-          channels.push(currentChannel);
+        const lowerUrl = trimmed.toLowerCase();
+        const isDrmOr403 =
+          lowerUrl.includes("cdn-redge.media") ||
+          lowerUrl.includes("dai.google.com") ||
+          lowerUrl.includes("jmp2.uk/plu-");
+        if (!isDrmOr403 && !/\[geo-blocked\]|\[not 24\/7\]/i.test(currentChannel.name)) {
+          currentChannel.streamUrl = trimmed;
+          currentChannel.category = "Sports";
+          if (!channels.some(c => c.name.toLowerCase() === currentChannel.name.toLowerCase())) {
+            channels.push(currentChannel);
+          }
         }
         currentChannel = null;
       }
@@ -10831,7 +11186,7 @@ async function scrapeSportsCategoryIptv(): Promise<any[]> {
 async function scrapeCountryIptv(countryCode: string): Promise<any[]> {
   const code = countryCode.toLowerCase();
   try {
-    const res = await fetch(`https://iptv-org.github.io/iptv/countries/${code}.m3u`);
+    const res = await fetch(`https://iptv-org.github.io/iptv/countries/${code}.m3u`, { signal: AbortSignal.timeout(7000) });
     if (!res.ok) throw new Error("Could not fetch M3U file");
     const text = await res.text();
     
@@ -10849,9 +11204,8 @@ async function scrapeCountryIptv(countryCode: string): Promise<any[]> {
       if (trimmed.startsWith("#EXTINF:")) {
         const idMatch = trimmed.match(/tvg-id="([^"]+)"/);
         const logoMatch = trimmed.match(/tvg-logo="([^"]+)"/);
-        const nameMatch = trimmed.match(/#EXTINF:[^,]+,(.+)/);
-        
         const groupTitleMatch = trimmed.match(/group-title="([^"]+)"/);
+        const parsedName = extractExtinfChannelName(trimmed, `${countryCode} Channel`);
         let groupName = "General Live TV Channels";
         if (groupTitleMatch) {
           groupName = groupTitleMatch[1];
@@ -10870,7 +11224,7 @@ async function scrapeCountryIptv(countryCode: string): Promise<any[]> {
         
         currentChannel = {
           id: idMatch ? idMatch[1] : `${code}_ch_${Math.floor(Math.random() * 100000)}`,
-          name: nameMatch ? nameMatch[1].trim() : `${countryCode} Channel`,
+          name: parsedName,
           group: groupName,
           logo: logoMatch ? logoMatch[1] : "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"
         };
@@ -11122,12 +11476,12 @@ app.get("/api/iptv/channels", async (req, res) => {
           if (scraped.length >= 60) break;
           const trimmed = line.trim();
           if (trimmed.startsWith("#EXTINF:")) {
-            const nameMatch = trimmed.match(/#EXTINF:[^,]+,(.+)/);
             const logoMatch = trimmed.match(/tvg-logo="([^"]+)"/);
             const groupMatch = trimmed.match(/group-title="([^"]+)"/);
+            const parsedName = extractExtinfChannelName(trimmed, `${category} Channel`);
             cur = {
               id: `iptv_cat_${scraped.length}`,
-              name: nameMatch ? nameMatch[1].trim() : `${category} Channel`,
+              name: parsedName,
               group: groupMatch ? groupMatch[1] : `${category} Live TV`,
               logo: logoMatch ? logoMatch[1] : "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150",
               category
@@ -11155,13 +11509,42 @@ app.get("/api/iptv/channels", async (req, res) => {
       "streamer02.nbo1.angani.co",
       "ap02.iqplay.tv",
       "stream-server9-jupiter.muxlive.com",
-      "cdn.liveplustv.com"
+      "cdn.liveplustv.com",
+      "rundle.tv",
+      "saruman1.",
+      "wonvt.st",
+      "aftermind.xyz",
+      "15plusmg.ru",
+      "soultv.com.br",
+      "tvabierta.net",
+      "bulgariatv.workers.dev",
+      "mgv-awapa",
+      "nxplay.com.br",
+      "relentlessinnovations.net",
+      "vietprocast.app",
+      "tarangplus.in",
+      "ichibansys.com",
+      "abnvideos.com",
+      "alterna.ar",
+      "afrafhls.wns.live",
+      "b-tr1.planetcast.in",
+      "r.il.cdn-redge.media/livehls/oil/freetv",
+      "r.eu.cdn-redge.media/livehls/oeu/",
+      "dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ",
+      "jmp2.uk/plu-",
+      "tv360.bitel.com.pe",
+      "cbcsports-live.lg.mncdn.com",
+      "livestream.lumpentv.com.ar",
+      "d3svnrf3rmq619.cloudfront.net",
+      "d2a6g6zgxepbwi.cloudfront.net",
+      "pb-wm04vonaerv0k.akamaized.net"
     ];
 
-    const filteredScraped = scraped
+    const filteredScrapedRaw = scraped
       .filter((ch: any) =>
         typeof ch.streamUrl === "string" &&
         ch.streamUrl.startsWith("https://") &&
+        !/\[geo-blocked\]/i.test(String(ch.name || "")) &&
         !DEAD_IPTV_HOSTS.some((bad) => ch.streamUrl.includes(bad))
       )
       .filter((ch: any) => {
@@ -11173,6 +11556,12 @@ app.get("/api/iptv/channels", async (req, res) => {
           (ch.group || "").toLowerCase().includes(search);
         return matchCat && matchSearch;
       });
+
+    // Probe scraped channels live (cached 20 mins) so dead/403/401/offline IPTV links are omitted
+    const probeKey = `${country}:${category}:${search ? "s" : "all"}`;
+    const filteredScraped = filteredScrapedRaw.length > 0
+      ? await filterReachableScrapedChannels(filteredScrapedRaw, probeKey, 40)
+      : [];
 
     const seenNames = new Set<string>();
     const seenUrls = new Set<string>();
@@ -11697,28 +12086,30 @@ async function fetchRealWorldSportsFixtures(): Promise<RealSportsFixture[]> {
 }
 
 const SPORTS_NETWORK_STREAMS = {
-  cbs_hq: "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
-  cbs_golazo: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
-  eurosport1_uk: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1_en/live.livx/playlist.m3u8",
-  eurosport2_uk: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2_en/live.livx/playlist.m3u8",
+  cbs_hq: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+  cbs_golazo: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+  eurosport1_uk: "https://s7.iptv-24.net/1439/playlist.m3u8",
+  eurosport2_uk: "https://s7.iptv-24.net/1452/playlist.m3u8",
   bein_xtra: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
   bein_espanol: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
-  dazn_combat: "https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8",
+  dazn_combat: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
   fox_sports_hd: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
-  bellator_mma: "https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8",
-  fifa_plus: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+  bellator_mma: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8",
+  fifa_plus: "https://d2w9q46ikgrcwx.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-of5cbk3sav3w5/v1/sysdata_s_p_a_fifa_7/samsungheadend_us/latest/main/hls/playlist.m3u8",
   dd_sports: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
   nbc_sports: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
   eurovision: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
   africa24_sport: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
   redbull_tv: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
   ftf_sports: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
-  crtv_lite: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8"
+  crtv_lite: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8",
+  espn_ocho: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8",
+  nba_tv: "https://stream1.antenaplay.ro/promo/nba-meci/playlist.m3u8"
 };
 
 const VERIFIED_SPORTS_SERVERS_POOL = {
-  paramount_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
-  golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+  paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+  golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
   eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
   eurosport2_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
   vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
@@ -11779,11 +12170,11 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
   if (cat === "basketball" || league.includes("nba")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
-      dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+      paramount_aq: SPORTS_NETWORK_STREAMS.nba_tv,
+      dazn_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      server1: SPORTS_NETWORK_STREAMS.nbc_sports,
-      server2: SPORTS_NETWORK_STREAMS.cbs_hq,
+      server1: SPORTS_NETWORK_STREAMS.nba_tv,
+      server2: SPORTS_NETWORK_STREAMS.nbc_sports,
       server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
       server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
     };
@@ -11796,18 +12187,18 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       sonyliv_eng: SPORTS_NETWORK_STREAMS.nbc_sports,
       server1: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       server2: SPORTS_NETWORK_STREAMS.eurosport2_uk,
-      server3: SPORTS_NETWORK_STREAMS.cbs_hq,
+      server3: SPORTS_NETWORK_STREAMS.nbc_sports,
       server4: SPORTS_NETWORK_STREAMS.bein_xtra
     };
   }
   if (cat === "rugby" || league.includes("nfl")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
-      dazn_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
+      paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
+      dazn_aq: SPORTS_NETWORK_STREAMS.espn_ocho,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.ftf_sports,
-      server1: SPORTS_NETWORK_STREAMS.cbs_hq,
-      server2: SPORTS_NETWORK_STREAMS.nbc_sports,
+      server1: SPORTS_NETWORK_STREAMS.nbc_sports,
+      server2: SPORTS_NETWORK_STREAMS.espn_ocho,
       server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
       server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
     };
@@ -11817,13 +12208,13 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
   if (league.includes("la liga") || league.includes("ligue 1") || broadcaster.includes("bein")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
-      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      golazo_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
       vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
-      dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+      dazn_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server1: SPORTS_NETWORK_STREAMS.bein_xtra,
-      server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      server2: SPORTS_NETWORK_STREAMS.bein_xtra,
       server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       server4: SPORTS_NETWORK_STREAMS.fifa_plus
     };
@@ -11845,9 +12236,9 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
       eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+      dazn_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
       server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
       server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
@@ -11870,7 +12261,7 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
   return {
     ...VERIFIED_SPORTS_SERVERS_POOL,
     paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-    golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+    golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
     eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
     vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
     dazn_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
@@ -12555,7 +12946,7 @@ app.get("/api/proxy-m3u8", async (req, res) => {
     }
     
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
 
     const { response, finalUrl } = await safeFetchExternal(safeTarget.href, {
       method: "GET",

@@ -152,6 +152,7 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [useProxy, setUseProxy] = useState<boolean>(true);
+  const autoDirectFallbackTriedRef = useRef<boolean>(false);
   
   // Define known video iframe embeds
   const isEmbed = url.includes("youtube.com") || 
@@ -166,6 +167,7 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
 
   // Reset proxy state on stream URL changes to ensure we always start with secure proxy enabled
   useEffect(() => {
+    autoDirectFallbackTriedRef.current = false;
     setUseProxy(true);
   }, [url]);
 
@@ -210,8 +212,12 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
                 if (networkRetries < 3) {
                   networkRetries++;
                   hls?.startLoad();
+                } else if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
+                  autoDirectFallbackTriedRef.current = true;
+                  setUseProxy(false);
+                  hls?.destroy();
                 } else {
-                  setLoadError("Stream connection timed out or is temporarily offline. Please try another backup server or channel.");
+                  setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
                   hls?.destroy();
                 }
                 break;
@@ -221,20 +227,41 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
                 break;
               default:
                 console.error("Unrecoverable HLS error:", data);
-                setLoadError("Stream connection timed out or is temporarily offline. Please try another backup server or channel.");
-                hls?.destroy();
+                if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
+                  autoDirectFallbackTriedRef.current = true;
+                  setUseProxy(false);
+                  hls?.destroy();
+                } else {
+                  setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
+                  hls?.destroy();
+                }
                 break;
             }
           }
         });
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = finalUrl;
-        video.addEventListener("loadedmetadata", () => {
+        const onLoadedMetadata = () => {
           video.play().catch(e => console.log("HTML5 native video autoplay trace:", e));
-        });
-        video.addEventListener("error", () => {
-          setLoadError("Native stream player failed to decode this link. Please try Server 2/YouTube backup.");
-        });
+        };
+        const onNativeError = () => {
+          if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
+            autoDirectFallbackTriedRef.current = true;
+            setUseProxy(false);
+            return;
+          }
+          setLoadError("Native stream player failed to decode this link. Please try switching mode or Server 2/YouTube backup.");
+        };
+        video.addEventListener("loadedmetadata", onLoadedMetadata);
+        video.addEventListener("error", onNativeError);
+        video.src = finalUrl;
+        video.load();
+        return () => {
+          video.removeEventListener("loadedmetadata", onLoadedMetadata);
+          video.removeEventListener("error", onNativeError);
+          if (hls) {
+            hls.destroy();
+          }
+        };
       }
     }
     
@@ -294,9 +321,23 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
       {loadError ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950 p-6 text-center space-y-4">
           <div className="w-12 h-12 bg-red-500/10 border border-red-500/20 text-red-500 rounded-full flex items-center justify-center text-xl font-bold">!</div>
-          <div className="max-w-md space-y-1">
+          <div className="max-w-md space-y-2">
             <h5 className="font-bold text-sm text-white uppercase tracking-wider">Stream Connection Failed</h5>
             <p className="text-xs text-zinc-400 leading-relaxed">{loadError}</p>
+            {isM3u8 && (
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoadError(null);
+                    setUseProxy((prev) => !prev);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer transition-colors"
+                >
+                  {useProxy ? "Try Direct Stream" : "Retry via Cloud Proxy"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
@@ -577,7 +618,7 @@ export default function App() {
     }
   };
   
-  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife">(() => {
+  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "channels" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife">(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
@@ -588,7 +629,7 @@ export default function App() {
       if (tab === "sync") return "sync";
       if (role === "tv" || role === "remote") return "cast";
       if (room) return "sync"; // Social Watch Room invite link directly opens Social Watching section!
-      if (tab && ["movies", "swahili", "tv", "music", "concierge", "creator", "sync", "animations", "cartoons", "anime", "kdrama", "reality", "short_films", "guide", "coming_soon", "cast", "history", "arena_tv", "j_kids", "downloads", "football_center", "wildlife"].includes(tab)) {
+      if (tab && ["movies", "swahili", "tv", "channels", "music", "concierge", "creator", "sync", "animations", "cartoons", "anime", "kdrama", "reality", "short_films", "guide", "coming_soon", "cast", "history", "arena_tv", "j_kids", "downloads", "football_center", "wildlife"].includes(tab)) {
         return tab as any;
       }
     }
@@ -621,6 +662,7 @@ export default function App() {
       case "movies": return `🎬 ${t("section_movies", "Full Movies & Blockbuster Vault")}`;
       case "swahili": return `🇰🇪 ${t("section_swahili", "Swahili Dubs & DJ Afro Blockbusters")}`;
       case "tv": return `📺 ${t("section_tv", "Trending TV Shows & Series")}`;
+      case "channels": return `📺 Live TV (Kenya & Worldwide)`;
       case "arena_tv": return `👑 ${t("section_arena_tv", "Arena TV 24/7 Live Broadcast")}`;
       case "j_kids": return `🧸 ${t("section_j_kids", "J Kids & Toon Channel")}`;
       case "cast": return `📺 ${t("section_cast", "Link with Smart TV")}`;
@@ -643,8 +685,49 @@ export default function App() {
     }
   };
 
+  const WATCH_HUB_TABS = [
+    { id: "movies", label: "Movies" },
+    { id: "tv", label: "TV Shows" },
+    { id: "swahili", label: "Swahili Dubs" },
+    { id: "anime", label: "Anime" },
+    { id: "kdrama", label: "K-Drama" },
+    { id: "cartoons", label: "Cartoons" },
+    { id: "coming_soon", label: "Coming Soon" }
+  ];
+  const WATCH_EXTENDED_TABS = [
+    { id: "animations", label: "Animations" },
+    { id: "arena_tv", label: "Arena TV 24/7" },
+    { id: "j_kids", label: "J Kids" },
+    { id: "highschool", label: "High School" },
+    { id: "reality", label: "Reality TV" },
+    { id: "short_films", label: "Short Films" }
+  ];
+  const LIVE_HUB_TABS = [
+    { id: "football_center", label: "Football Live" },
+    { id: "channels", label: "Live TV Channels" },
+    { id: "wildlife", label: "Wildlife 4K" }
+  ];
+  const LIBRARY_HUB_TABS = [
+    { id: "history", label: "History & Saved" },
+    { id: "downloads", label: "Offline Downloads" },
+    { id: "sync", label: "Watch Party" },
+    { id: "cast", label: "Link Smart TV" },
+    { id: "guide", label: "App Guide" },
+    { id: "creator", label: "Creator" }
+  ];
+
+  const getMainHub = (tab: string): "watch" | "live" | "music" | "library" => {
+    if (["football_center", "channels", "wildlife"].includes(tab)) return "live";
+    if (tab === "music") return "music";
+    if (["history", "downloads", "sync", "cast", "guide", "creator"].includes(tab)) return "library";
+    return "watch";
+  };
+
+  const activeMainHub = getMainHub(activeTab);
+
   const switchTabWithAnimation = useCallback((newTab: any) => {
-    setActiveTab(newTab);
+    const normalizedTab = newTab === "local" ? "swahili" : newTab;
+    setActiveTab(normalizedTab);
     setIsSectionLoading(false);
   }, []);
 
@@ -810,6 +893,17 @@ export default function App() {
   // Integrated Global Channels States
   const [activeChannel, setActiveChannel] = useState<any>(null);
   const [activeChannelServer, setActiveChannelServer] = useState<string>("server1");
+  const liveTvPlayerRef = useRef<HTMLDivElement | null>(null);
+  const handleSelectLiveChannel = useCallback((chan: any, shouldScroll: boolean = true) => {
+    if (!chan) return;
+    setActiveChannel(chan);
+    setActiveChannelServer("server1");
+    if (shouldScroll && typeof window !== "undefined") {
+      setTimeout(() => {
+        liveTvPlayerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  }, []);
   const [isResolvingChannel, setIsResolvingChannel] = useState<boolean>(false);
   const resolvedChannelNameRef = useRef<string | null>(null);
   const [channelsSearch, setChannelsSearch] = useState<string>("");
@@ -924,7 +1018,12 @@ export default function App() {
         setActiveChannel((prev: any) => {
           if (prev) {
             const refreshed = list.find((c: any) => c.id === prev.id);
-            return refreshed || prev;
+            if (refreshed) return refreshed;
+            // If user changed country/category filter so prev is not in list, switch to the new list's first station
+            if (list.length > 0 && !String(prev.id || "").startsWith("custom_")) {
+              return list[0];
+            }
+            return prev;
           }
           return list[0] || vip[0] || null;
         });
@@ -1029,8 +1128,23 @@ export default function App() {
   });
   const [flickerMultiplier, setFlickerMultiplier] = useState(1.0);
   const [isAdShieldLocked, setIsAdShieldLocked] = useState(false);
-  const [isStrictAdblockActive, setIsStrictAdblockActive] = useState<boolean>(() => {
-    return safeGetStorage("arena_strict_sandbox") === "true";
+  const [isStrictAdblockActive, setIsStrictAdblockActive] = useState<boolean>(false);
+  const [isSandboxMirrorActive, setIsSandboxMirrorActive] = useState<boolean>(false);
+  const [sandboxGuardDismissed, setSandboxGuardDismissed] = useState<boolean>(false);
+  const [sandboxMirrorState, setSandboxMirrorState] = useState<{
+    loading: boolean;
+    youtubeId: string | null;
+    dailymotionId: string | null;
+    isFullFeature: boolean;
+    useDailymotion: boolean;
+    title: string | null;
+  }>({
+    loading: false,
+    youtubeId: null,
+    dailymotionId: null,
+    isFullFeature: false,
+    useDailymotion: false,
+    title: null
   });
   const [selectedSubtitleTrack, setSelectedSubtitleTrack] = useState("Off");
 
@@ -1405,8 +1519,10 @@ export default function App() {
   }, []);
 
   const handleCheckConnectionNow = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch("/api/health", { method: "GET", cache: "no-store" });
+      const res = await fetch("/api/health", { method: "GET", cache: "no-store", signal: controller.signal });
       if (res.ok || (typeof navigator !== "undefined" && navigator.onLine)) {
         setIsNetworkOffline(false);
         setShowNetworkRestoredToast(true);
@@ -1424,6 +1540,8 @@ export default function App() {
         setUpdateStatusNotice("📡 Waiting for network gateway to reconnect...");
         setTimeout(() => setUpdateStatusNotice(null), 4000);
       }
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -1707,9 +1825,7 @@ export default function App() {
 
     setSiteFeatures(prev => {
       const updated = { ...prev, [featureKey]: isBool ? enabled : (enabled || true) };
-      try {
-        localStorage.setItem("arena_site_features", JSON.stringify(updated));
-      } catch (_) {}
+      safeSetStorage("arena_site_features", JSON.stringify(updated));
       return updated as any;
     });
 
@@ -1734,12 +1850,35 @@ export default function App() {
     ]);
   };
 
-  const handleDebugServers = () => {
+  const handleDebugServers = async () => {
+    const data = await fetchStreamServerHealth(true);
+    if (!data || !data.servers) {
+      setAppNotifications(prev => [
+        {
+          id: String(Date.now()),
+          title: "⚠️ Stream Node Diagnostic Failed",
+          text: "Could not reach the backend server probe. Check your internet connection or try again in a moment.",
+          time: new Date().toLocaleTimeString(),
+          read: false,
+          icon: "Activity"
+        },
+        ...prev
+      ]);
+      return;
+    }
+
+    const onlineNames = STREAMING_SERVERS
+      .filter(s => data.servers[s.id]?.ok)
+      .map(s => `${s.label} (${data.servers[s.id].latencyMs}ms)`);
+    const offlineNames = STREAMING_SERVERS
+      .filter(s => data.servers[s.id] && !data.servers[s.id].ok)
+      .map(s => `${s.label} [${data.servers[s.id].reason}]`);
+
     setAppNotifications(prev => [
       {
         id: String(Date.now()),
-        title: "⚡ Arena AI Master Diagnostics",
-        text: `Probed all ${STREAMING_SERVERS.length} live cinema nodes: ${STREAMING_SERVERS.map(s => `${s.label} (${s.name})`).join(", ")} are verified ONLINE with HTTP 200.`,
+        title: `⚡ Stream Diagnostics: ${data.onlineCount}/${data.total} Nodes Reachable`,
+        text: `Online: ${onlineNames.join(", ") || "None"}${offlineNames.length ? ` • Unavailable right now: ${offlineNames.join(", ")}` : ""}`,
         time: new Date().toLocaleTimeString(),
         read: false,
         icon: "Activity"
@@ -1910,9 +2049,7 @@ export default function App() {
         newSessions = [updatedSession, ...prev];
       }
 
-      try {
-        localStorage.setItem("arena_chat_sessions", JSON.stringify(newSessions));
-      } catch (e) {}
+      safeSetStorage("arena_chat_sessions", JSON.stringify(newSessions));
 
       return newSessions;
     });
@@ -1945,9 +2082,7 @@ export default function App() {
     e.stopPropagation();
     setChatSessions(prev => {
       const filtered = prev.filter(s => s.id !== sessionIdToDelete);
-      try {
-        localStorage.setItem("arena_chat_sessions", JSON.stringify(filtered));
-      } catch (err) {}
+      safeSetStorage("arena_chat_sessions", JSON.stringify(filtered));
       return filtered;
     });
   };
@@ -1961,11 +2096,127 @@ export default function App() {
 
   // Active Embedded Player
   // Can be 'movie' | 'tv' | 'youtube' | null
+  const manualServerPickedRef = useRef<boolean>(false);
   const [currentEmbedServer, setCurrentEmbedServer] = useState<string>(() => {
     const saved = safeGetStorage("arena_default_server");
-    if (saved) return normalizeServerId(saved);
-    return "vidlink";
+    if (saved) {
+      const norm = normalizeServerId(saved);
+      if (norm !== "twoembed" && norm !== "moviesapi") return norm;
+    }
+    return "nontongo";
   });
+  const [streamServerHealth, setStreamServerHealth] = useState<Record<string, { ok: boolean; status: number | null; latencyMs: number; reason: string }>>({});
+  const [streamHealthSummary, setStreamHealthSummary] = useState<{ onlineCount: number; total: number; checkedAt: string | null }>({
+    onlineCount: 0,
+    total: STREAMING_SERVERS.length,
+    checkedAt: null
+  });
+  const [isCheckingServerHealth, setIsCheckingServerHealth] = useState<boolean>(false);
+  const [catalogWakeMessage, setCatalogWakeMessage] = useState<string | null>(null);
+  const SERVER_FAILOVER_PRIORITY = ["nontongo", "vidsrc_fast", "autoembed", "vidrock", "vidlink", "vidsrc_to", "vidfast", "twoembed", "moviesapi"];
+
+  const getServerStatusInfo = (serverId: string) => streamServerHealth[normalizeServerId(serverId)] || null;
+
+  const pickBestNextServer = (excludeId?: string) => {
+    const excluded = excludeId ? normalizeServerId(excludeId) : "";
+    const hasProbe = Object.keys(streamServerHealth).length > 0;
+
+    if (hasProbe) {
+      const onlineCandidates = STREAMING_SERVERS
+        .filter((s) => s.id !== excluded && streamServerHealth[s.id]?.ok)
+        .sort((a, b) => {
+          const latA = streamServerHealth[a.id]?.latencyMs ?? 9999;
+          const latB = streamServerHealth[b.id]?.latencyMs ?? 9999;
+          const prioA = SERVER_FAILOVER_PRIORITY.indexOf(a.id);
+          const prioB = SERVER_FAILOVER_PRIORITY.indexOf(b.id);
+          // Prefer low latency while favoring reliable nodes over stub mirrors
+          return (latA + prioA * 120) - (latB + prioB * 120);
+        });
+      if (onlineCandidates.length > 0) return onlineCandidates[0];
+    }
+
+    const ordered = SERVER_FAILOVER_PRIORITY
+      .map((id) => STREAMING_SERVERS.find((s) => s.id === id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+    const currentIdx = ordered.findIndex((s) => s.id === excluded);
+    return ordered[(currentIdx + 1) % ordered.length] || STREAMING_SERVERS[0];
+  };
+
+  const fetchStreamServerHealth = async (forceRefresh = false) => {
+    setIsCheckingServerHealth(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      const url = forceRefresh ? "/api/streams/health?refresh=1" : "/api/streams/health";
+      const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.servers) {
+        setStreamServerHealth(data.servers);
+        setStreamHealthSummary({
+          onlineCount: Number(data.onlineCount) || 0,
+          total: Number(data.total) || STREAMING_SERVERS.length,
+          checkedAt: data.checkedAt || new Date().toISOString()
+        });
+        // If saved default server is currently unreachable DNS/down and user has not manually locked one, auto-switch to fastest healthy node
+        if (!manualServerPickedRef.current) {
+          setCurrentEmbedServer((prev) => {
+            const norm = normalizeServerId(prev);
+            const currentHealth = data.servers[norm];
+            if (currentHealth && !currentHealth.ok) {
+              const onlineBest = SERVER_FAILOVER_PRIORITY.find((id) => data.servers[id]?.ok);
+              if (onlineBest) {
+                safeSetStorage("arena_default_server", onlineBest);
+                return onlineBest;
+              }
+            }
+            return norm;
+          });
+        }
+        return data;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      setIsCheckingServerHealth(false);
+    }
+  };
+
+  const fetchWithColdStartRetry = async (url: string, attempts = 3): Promise<Response> => {
+    let lastError: any = null;
+    for (let i = 0; i < attempts; i++) {
+      const controller = new AbortController();
+      const timeoutMs = i === 0 ? 10000 : 14000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok || (res.status >= 400 && res.status < 408 && res.status !== 408)) {
+          if (i > 0) setCatalogWakeMessage(null);
+          return res;
+        }
+        if (i < attempts - 1 && (res.status === 408 || res.status === 502 || res.status === 503 || res.status === 504)) {
+          setCatalogWakeMessage("Waking up streaming server — loading catalog automatically...");
+          await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+          continue;
+        }
+        setCatalogWakeMessage(null);
+        return res;
+      } catch (err) {
+        clearTimeout(timer);
+        lastError = err;
+        if (i < attempts - 1) {
+          setCatalogWakeMessage("Waking up streaming server — retrying connection...");
+          await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+        }
+      }
+    }
+    setCatalogWakeMessage(null);
+    throw lastError || new Error("Network request timed out");
+  };
+
   const [showRecLetter, setShowRecLetter] = useState(false);
   const [vidsrcMeDomainSuffix, setVidsrcMeDomainSuffix] = useState<string>("pm");
   
@@ -2311,9 +2562,7 @@ export default function App() {
             }));
           if (missing.length === 0) return prev;
           const merged = [...missing, ...prev];
-          try {
-            localStorage.setItem("arena_offline_media", JSON.stringify(merged));
-          } catch {}
+          safeSetStorage("arena_offline_media", JSON.stringify(merged));
           return merged;
         });
       }
@@ -2510,11 +2759,7 @@ export default function App() {
   useEffect(() => {
     const userEmail = appProfile?.email && appProfile?.email !== "vip@moviearena.app" ? appProfile.email : (firebaseUser?.email || "guest");
     const storageKey = `arena_watch_history_${userEmail}`;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(watchHistory));
-    } catch (e) {
-      console.warn("Could not save watch history", e);
-    }
+    safeSetStorage(storageKey, JSON.stringify(watchHistory));
   }, [watchHistory, appProfile?.email, firebaseUser?.email]);
 
   // System Security Diagnostics & Anti-Intrusion logs state
@@ -2664,19 +2909,25 @@ export default function App() {
         return;
       }
       const start = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
       try {
-        const res = await fetch("/api/health", { cache: "no-store" });
+        const res = await fetch("/api/health", { cache: "no-store", signal: controller.signal });
         if (res.ok) {
           const ping = Date.now() - start;
           setNetworkPingMs(ping);
-          if (ping > 900) {
+          setIsOnline(true);
+          if (ping > 1600) {
             setNetworkQuality("slow");
           } else {
             setNetworkQuality("good");
+            setShowNetworkAlert(false);
           }
         }
       } catch (e) {
-        // Network test timeout
+        // Ignore transient timeout during Render spin-up unless navigator goes offline
+      } finally {
+        clearTimeout(timer);
       }
     }, isDataSaver ? 180000 : 90000);
 
@@ -4713,9 +4964,7 @@ export default function App() {
         setOfflineSavedMedia(prev => {
           const filtered = prev.filter(p => String(p.id) !== vaultId && p.title !== filename);
           const updated = [offlineItem, ...filtered];
-          try {
-            localStorage.setItem("arena_offline_media", JSON.stringify(updated));
-          } catch {}
+          safeSetStorage("arena_offline_media", JSON.stringify(updated));
           return updated;
         });
 
@@ -4798,9 +5047,7 @@ export default function App() {
           setOfflineSavedMedia(prev => {
             const filtered = prev.filter(p => String(p.id) !== vaultId && p.title !== filename);
             const updated = [offlineItem, ...filtered];
-            try {
-              localStorage.setItem("arena_offline_media", JSON.stringify(updated));
-            } catch {}
+            safeSetStorage("arena_offline_media", JSON.stringify(updated));
             return updated;
           });
         } catch {}
@@ -5098,6 +5345,11 @@ export default function App() {
       const room = params.get("room");
       const role = params.get("role");
       const tab = params.get("tab");
+      const playMovieId = params.get("play_movie");
+      const playTvId = params.get("play_tv");
+      const playSrv = params.get("srv") || undefined;
+      safeRemoveStorage("arena_strict_sandbox");
+
       if (room) {
         if (role === "tv" || role === "remote") {
           setTvPairCode(room);
@@ -5112,11 +5364,35 @@ export default function App() {
       } else if (tab === "sync") {
         setActiveTab("sync");
       }
+
+      if (playMovieId && /^\d+$/.test(playMovieId)) {
+        fetch(`/api/movies/details/${encodeURIComponent(playMovieId)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.id) {
+              handlePlayMovie(data, playSrv);
+            }
+          })
+          .catch(() => {});
+      } else if (playTvId && /^\d+$/.test(playTvId)) {
+        const s = Math.max(1, parseInt(params.get("s") || "1", 10) || 1);
+        const e = Math.max(1, parseInt(params.get("e") || "1", 10) || 1);
+        fetch(`/api/tv/details/${encodeURIComponent(playTvId)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.id) {
+              setPlayingTvDetails(data);
+              handlePlayTvEpisode(data.id, data.name || data.title || "TV Series", s, e, playSrv);
+            }
+          })
+          .catch(() => {});
+      }
     }
     // Network Bundle Conservation: Only fetch initial movies and upcoming releases on mount.
     // All other tabs (Cartoons, Anime, Swahili, Music, etc.) lazy-load dynamically when activeTab switches!
     fetchMovies();
     fetchUpcomingMovies();
+    fetchStreamServerHealth(false);
     if (activeTab === "tv") {
       fetchTvShows();
     } else if (activeTab === "swahili") {
@@ -5163,27 +5439,24 @@ export default function App() {
       fetchShortFilms(debouncedSearchQuery);
     } else if (activeTab === "highschool") {
       fetchHighSchool(debouncedSearchQuery, highSchoolCategoryFilter);
-    } else if (activeTab === "swahili") {
-      fetchLocalMovies(swahiliSearchQuery || searchQuery);
     }
-  }, [debouncedSearchQuery, activeTab, activeMovieGenre, activeMovieSort, activeTvGenre, activeTvSort, swahiliSearchQuery, searchQuery, highSchoolCategoryFilter]);
+  }, [debouncedSearchQuery, activeTab, activeMovieGenre, activeMovieSort, activeTvGenre, activeTvSort, highSchoolCategoryFilter]);
 
-  // Fetch DJ / Swahili commentary movies dynamically whenever DJ search or filters change
+  // Fetch DJ / Swahili commentary movies cleanly with single debounced trigger (no duplicate fetches)
   useEffect(() => {
-    if (activeTab === "swahili") {
-      const delayDebounce = setTimeout(() => {
-        let q = swahiliSearchQuery.trim();
-        if (!q && activeDjFilter) {
-          q = activeDjFilter;
-        }
-        if (!q && swahiliCategoryFilter !== "all") {
-          q = swahiliCategoryFilter;
-        }
-        fetchLocalMovies(q);
-      }, 300);
-      return () => clearTimeout(delayDebounce);
-    }
-  }, [swahiliSearchQuery, swahiliCategoryFilter, activeDjFilter, activeTab]);
+    if (activeTab !== "swahili") return;
+    const delayDebounce = setTimeout(() => {
+      let q = (swahiliSearchQuery || debouncedSearchQuery).trim();
+      if (!q && activeDjFilter) {
+        q = activeDjFilter;
+      }
+      if (!q && swahiliCategoryFilter !== "all") {
+        q = swahiliCategoryFilter;
+      }
+      fetchLocalMovies(q);
+    }, 300);
+    return () => clearTimeout(delayDebounce);
+  }, [swahiliSearchQuery, debouncedSearchQuery, swahiliCategoryFilter, activeDjFilter, activeTab]);
 
   // Fetch lists for Smart TV Receiver Direct Browse Mode based on TV search query
   useEffect(() => {
@@ -5567,7 +5840,7 @@ export default function App() {
       const endpoint = query 
         ? `/api/movies/search?query=${encodeURIComponent(query)}&page=1` 
         : `/api/movies/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
-      const res = await fetch(endpoint);
+      const res = await fetchWithColdStartRetry(endpoint);
       const data = await res.json();
       setMovies(data.results || []);
       setIsTMDBConfigured(data.configured !== false);
@@ -5969,7 +6242,7 @@ export default function App() {
       const endpoint = cleanQuery
         ? `/api/tv/search?query=${encodeURIComponent(cleanQuery)}&page=1`
         : `/api/tv/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
-      const res = await fetch(endpoint);
+      const res = await fetchWithColdStartRetry(endpoint);
       const data = await res.json();
       setTvShows(data.results || []);
     } catch (e) {
@@ -6186,22 +6459,44 @@ export default function App() {
     }
   };
 
+  const localMoviesAbortRef = useRef<AbortController | null>(null);
+  const lastLocalMoviesKeyRef = useRef<{ key: string; ts: number }>({ key: "", ts: 0 });
+
   const fetchLocalMovies = async (query = "", category = swahiliCategoryFilter, dj = activeDjFilter) => {
+    const q = (query || "").trim();
+    const cat = category || "all";
+    const djFilter = dj || "";
+    const fetchKey = `${q}|${cat}|${djFilter}`;
+    const now = Date.now();
+    if (lastLocalMoviesKeyRef.current.key === fetchKey && now - lastLocalMoviesKeyRef.current.ts < 450) {
+      return;
+    }
+    lastLocalMoviesKeyRef.current = { key: fetchKey, ts: now };
+
+    if (localMoviesAbortRef.current) {
+      localMoviesAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    localMoviesAbortRef.current = controller;
+
     setIsLocalMoviesLoading(true);
     setLocalMoviesPage(1);
     try {
-      const q = (query || "").trim();
-      const cat = category || "all";
-      const djFilter = dj || "";
-      const res = await fetch(`/api/local-movies?query=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&genre=${encodeURIComponent(cat)}&dj=${encodeURIComponent(djFilter)}&page=1`);
+      const res = await fetch(
+        `/api/local-movies?query=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&genre=${encodeURIComponent(cat)}&dj=${encodeURIComponent(djFilter)}&page=1`,
+        { signal: controller.signal }
+      );
       if (res.ok) {
         const data = await res.json();
         setLocalMovies(data.results || []);
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === "AbortError") return;
       // Graceful fallback
     } finally {
-      setIsLocalMoviesLoading(false);
+      if (localMoviesAbortRef.current === controller) {
+        setIsLocalMoviesLoading(false);
+      }
     }
   };
 
@@ -6416,7 +6711,10 @@ export default function App() {
 
   // Trigger Movie Playback - Instant Zero-Lag Launch
   const handlePlayMovie = (movie: Movie, serverOverride?: string) => {
-    const server = serverOverride || currentEmbedServer;
+    let server = serverOverride || currentEmbedServer;
+    if (!serverOverride && !manualServerPickedRef.current && streamServerHealth[normalizeServerId(server)]?.ok === false) {
+      server = pickBestNextServer(server).id;
+    }
 
     const titleLower = (movie.title || "").toLowerCase();
     const strId = String(movie.id);
@@ -6438,6 +6736,8 @@ export default function App() {
 
     // Immediately launch player with TMDB ID without waiting for asynchronous network round-trips
     const embedUrl = getEmbedIframeUrl(server, "movie", movie.id);
+    setIsSandboxMirrorActive(false);
+    setSandboxGuardDismissed(false);
     setActivePlayerTitle(movie.title);
     setPlayerType("movie");
     setActivePlayerUrl(embedUrl);
@@ -6492,7 +6792,10 @@ export default function App() {
   const handlePlayTvEpisode = (showId: number | string, rawTitle: string, season: number, episode: number, serverOverride?: string) => {
     const numericShowId = Number(showId) || showId;
     const cleanTitle = (rawTitle || "").replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
-    const server = serverOverride || currentEmbedServer;
+    let server = serverOverride || currentEmbedServer;
+    if (!serverOverride && !manualServerPickedRef.current && streamServerHealth[normalizeServerId(server)]?.ok === false) {
+      server = pickBestNextServer(server).id;
+    }
     const safeSeason = Number(season) || 1;
     const safeEpisode = Number(episode) || 1;
     
@@ -6503,6 +6806,8 @@ export default function App() {
 
     const embedUrl = getEmbedIframeUrl(server, "tv", playId, safeSeason, safeEpisode);
 
+    setIsSandboxMirrorActive(false);
+    setSandboxGuardDismissed(false);
     setPlayerType("tv");
     setActivePlayerUrl(embedUrl);
     setActivePlayerTitle(`${cleanTitle} (S${safeSeason} Ep${safeEpisode})`);
@@ -6666,7 +6971,7 @@ export default function App() {
     }
   };
 
-  const updateEmbedServer = (server: string) => {
+  const applyEmbedServerSwitch = (server: string) => {
     setCurrentEmbedServer(server);
     safeSetStorage("arena_default_server", server);
     if (playerType === "movie" && (selectedMovie || playingMovie)) {
@@ -6714,6 +7019,75 @@ export default function App() {
     }
   };
 
+  const updateEmbedServer = (server: string) => {
+    manualServerPickedRef.current = true;
+    setIsSandboxMirrorActive(false);
+    setSandboxGuardDismissed(true);
+    applyEmbedServerSwitch(server);
+  };
+
+  const handleActivateSandboxMirror = async () => {
+    const cleanTitle = (activePlayerTitle || playingMovie?.title || playingTvShow?.name || playingTvShow?.title || "")
+      .replace(/\s*\(S\d+\s*Ep\d+\)$/i, "")
+      .trim();
+    if (!cleanTitle) return;
+
+    setIsSandboxMirrorActive(true);
+    setSandboxMirrorState({
+      loading: true,
+      youtubeId: null,
+      dailymotionId: null,
+      isFullFeature: false,
+      useDailymotion: false,
+      title: cleanTitle
+    });
+
+    try {
+      if (playerType === "tv") {
+        const res = await fetch(
+          `/api/arena-tv/episode-stream?title=${encodeURIComponent(cleanTitle)}&season=${selectedSeason}&episode=${selectedEpisode}`
+        );
+        const data = await res.json();
+        setSandboxMirrorState({
+          loading: false,
+          youtubeId: data.youtubeId || null,
+          dailymotionId: data.dailymotionId || null,
+          isFullFeature: Boolean(data.youtubeId || data.dailymotionId),
+          useDailymotion: !data.youtubeId && Boolean(data.dailymotionId),
+          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle
+        });
+      } else {
+        const year = (playingMovie?.release_date || "").slice(0, 4);
+        const res = await fetch(
+          `/api/movies/sandbox-fallback?title=${encodeURIComponent(cleanTitle)}&type=movie&year=${encodeURIComponent(year)}`
+        );
+        const data = await res.json();
+        setSandboxMirrorState({
+          loading: false,
+          youtubeId: data.youtubeId || null,
+          dailymotionId: data.dailymotionId || null,
+          isFullFeature: Boolean(data.isFullFeature),
+          useDailymotion: !data.youtubeId && Boolean(data.dailymotionId),
+          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle
+        });
+      }
+    } catch {
+      setSandboxMirrorState((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  // If user pressed Play before initial health probe returned and their auto-selected server was down, seamlessly swap active player URL
+  useEffect(() => {
+    if (manualServerPickedRef.current || Object.keys(streamServerHealth).length === 0) return;
+    const norm = normalizeServerId(currentEmbedServer);
+    if (streamServerHealth[norm]?.ok === false) {
+      const onlineBest = SERVER_FAILOVER_PRIORITY.find((id) => streamServerHealth[id]?.ok);
+      if (onlineBest && onlineBest !== norm) {
+        applyEmbedServerSwitch(onlineBest);
+      }
+    }
+  }, [streamServerHealth]);
+
   const handleReloadCurrentStream = () => {
     const temp = activePlayerUrl;
     setActivePlayerUrl("");
@@ -6726,16 +7100,16 @@ export default function App() {
 
   const handleAutoOptimizeSpeed = () => {
     const normalizedCurrent = normalizeServerId(currentEmbedServer);
-    const currentIdx = STREAMING_SERVERS.findIndex(s => s.id === normalizedCurrent);
-    const nextServer = STREAMING_SERVERS[(currentIdx + 1) % STREAMING_SERVERS.length];
-    
+    const nextServer = pickBestNextServer(normalizedCurrent);
+    const statusInfo = getServerStatusInfo(nextServer.id);
+
     updateEmbedServer(nextServer.id);
 
     setAppNotifications(prev => [
       {
         id: String(Date.now()),
-        title: "⚡ Stream Speed Auto-Optimized",
-        text: `Switched stream node to ${nextServer.label} (${nextServer.name})! Buffer lag cleared.`,
+        title: "⚡ Switched to Fastest Verified Server",
+        text: `Switched to ${nextServer.label} (${nextServer.name})${statusInfo?.ok ? ` • Verified online (${statusInfo.latencyMs}ms)` : ""}. If blocked by DNS/ad-blocker, tap Open Stream Direct ↗.`,
         time: new Date().toLocaleTimeString(),
         read: false,
         icon: "Activity"
@@ -6744,11 +7118,13 @@ export default function App() {
     ]);
   };
 
-  const handleAutoFixCurrentStream = () => {
+  const handleAutoFixCurrentStream = async () => {
     const normalizedCurrent = normalizeServerId(currentEmbedServer);
-    const currentIdx = STREAMING_SERVERS.findIndex(s => s.id === normalizedCurrent);
-    const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % STREAMING_SERVERS.length : 0;
-    const nextServer = STREAMING_SERVERS[nextIdx];
+    if (Object.keys(streamServerHealth).length === 0) {
+      await fetchStreamServerHealth(false);
+    }
+    const nextServer = pickBestNextServer(normalizedCurrent);
+    const statusInfo = getServerStatusInfo(nextServer.id);
 
     // Clear active URL momentarily to break frozen iframe connections
     setActivePlayerUrl("");
@@ -6759,8 +7135,8 @@ export default function App() {
     setAppNotifications(prev => [
       {
         id: String(Date.now()),
-        title: "⚡ Stream Auto-Healed!",
-        text: `Switched stream node to ${nextServer.label} (${nextServer.name}). Verified 1080p stream initiated.`,
+        title: "⚡ Auto-Healed to Reachable Node",
+        text: `Moved stream to ${nextServer.label} (${nextServer.name})${statusInfo?.ok ? ` (${statusInfo.latencyMs}ms)` : ""}. If a network/DNS blocker stops embeds, use Open Stream Direct ↗.`,
         time: new Date().toLocaleTimeString(),
         read: false,
         icon: "Cpu"
@@ -7739,7 +8115,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
   if (connectedTvRole === "tv") {
     return (
-      <div id="arena-tv-receiver" className="min-h-screen bg-[#020204] text-white flex flex-col justify-between font-sans relative overflow-hidden select-none antialiased">
+      <div id="arena-tv-receiver" className="min-h-screen bg-[#020204] text-white flex flex-col justify-between font-sans relative overflow-x-clip select-none antialiased">
         {/* Neon Ambient Background */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-red-900/10 rounded-full blur-[140px] pointer-events-none"></div>
         <div className="absolute -top-10 -right-10 w-[400px] h-[400px] bg-cyan-600/5 rounded-full blur-[140px] pointer-events-none"></div>
@@ -8145,23 +8521,34 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* Sub-Bypass Servers layout for TV */}
                 {(playerType === "movie" || playerType === "tv") && (
                   <div className="space-y-1.5 pt-1">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">PRO STREAM SERVERS (9 Verified High-Speed 1080p/4K Nodes):</span>
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                      PRO STREAM SERVERS ({streamHealthSummary.checkedAt ? `${streamHealthSummary.onlineCount}/9 Reachable Live` : "9 Stream Nodes"}):
+                    </span>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-9 gap-2">
                       {STREAMING_SERVERS.map((srv) => {
                         const isActive = normalizeServerId(currentEmbedServer) === srv.id;
+                        const statusInfo = getServerStatusInfo(srv.id);
                         return (
                           <button
                             key={srv.id}
                             onClick={() => {
                               handleTvChangeServer(srv.id);
                             }}
-                            className={`px-2 py-2.5 rounded-lg border text-center transition-all cursor-pointer text-[10px] flex flex-col items-center justify-center ${
+                            className={`px-2 py-2.5 rounded-lg border text-center transition-all cursor-pointer text-[10px] flex flex-col items-center justify-center relative ${
                               isActive 
                                 ? "bg-amber-500 border-amber-400 text-black shadow-md shadow-amber-500/20 font-extrabold" 
                                 : "bg-black/40 border-white/5 hover:border-amber-500/40 hover:bg-amber-500/5 text-zinc-200"
                             }`}
                           >
-                            <span className="font-extrabold block truncate leading-none mb-0.5">{srv.label}</span>
+                            <span className="font-extrabold truncate leading-none mb-0.5 flex items-center gap-1">
+                              {statusInfo && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.ok ? "bg-emerald-400" : "bg-red-400"}`}
+                                  title={statusInfo.reason}
+                                />
+                              )}
+                              <span>{srv.label}</span>
+                            </span>
                             <span className="text-[8px] opacity-80 font-mono scale-[0.95] leading-none">{srv.name}</span>
                           </button>
                         );
@@ -8640,10 +9027,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             
             {/* Player Header Panel */}
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
-              <div className="flex items-center space-x-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
-                <span className="font-display font-medium text-xs tracking-wider text-gray-400 uppercase">Interactive Theatre Stream</span>
-                <span className="text-white font-semibold text-sm ml-2">| {activePlayerTitle}</span>
+              <div className="flex items-center justify-between w-full md:w-auto gap-2">
+                <div className="flex items-center space-x-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse shrink-0"></span>
+                  <span className="font-display font-medium text-xs tracking-wider text-gray-400 uppercase shrink-0">Theatre</span>
+                  <span className="text-white font-semibold text-sm truncate">| {activePlayerTitle}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = document.getElementById("main-navigation-header");
+                    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                  className="md:hidden px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 text-[10px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  Browse Catalog ↓
+                </button>
               </div>
               
               <div className="flex items-center space-x-2 flex-wrap gap-2">
@@ -8653,14 +9052,24 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <span className="px-2 text-amber-400 text-[10px] hidden lg:inline-block font-mono font-bold tracking-wider">⚡ SERVERS:</span>
                     {STREAMING_SERVERS.map((srv) => {
                       const isActive = normalizeServerId(currentEmbedServer) === srv.id;
+                      const statusInfo = getServerStatusInfo(srv.id);
                       return (
                         <button
                           key={srv.id}
                           onClick={() => updateEmbedServer(srv.id)}
-                          className={`px-2.5 py-1 rounded-lg transition-all text-[10px] cursor-pointer ${isActive ? "bg-amber-500 text-black font-extrabold shadow-sm shadow-amber-500/30" : "bg-white/5 text-zinc-300 hover:text-white hover:bg-white/10"}`}
-                          title={`${srv.label}: ${srv.name} — ${srv.description}`}
+                          className={`px-2.5 py-1 rounded-lg transition-all text-[10px] cursor-pointer flex items-center gap-1.5 ${
+                            isActive
+                              ? "bg-amber-500 text-black font-extrabold shadow-sm shadow-amber-500/30"
+                              : statusInfo && !statusInfo.ok
+                                ? "bg-red-950/30 border border-red-500/25 text-zinc-400 hover:text-white"
+                                : "bg-white/5 text-zinc-300 hover:text-white hover:bg-white/10"
+                          }`}
+                          title={`${srv.label}: ${srv.name} — ${statusInfo ? `${statusInfo.reason} (${statusInfo.latencyMs}ms)` : srv.description}`}
                         >
-                          {srv.label} ({srv.name})
+                          {statusInfo && (
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusInfo.ok ? (isActive ? "bg-emerald-900" : "bg-emerald-400") : "bg-red-400"}`} />
+                          )}
+                          <span>{srv.label} ({srv.name})</span>
                         </button>
                       );
                     })}
@@ -8668,16 +9077,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button 
                       onClick={handleAutoFixCurrentStream}
                       className="px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-emerald-500/20"
-                      title="Player stuck or showing 'Media not found'? Click to auto-heal and switch to the best active node instantly!"
+                      title="Player stuck or showing 'Server Network Down'? Click to auto-heal and switch to the best reachable node instantly!"
                     >
-                      <Sparkles className="w-3 h-3 text-white animate-spin" />
+                      <Sparkles className="w-3 h-3 text-white" />
                       <span>⚡ Auto-Fix Stream</span>
                     </button>
                     
                     <button 
                       onClick={handleAutoOptimizeSpeed}
                       className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-amber-500/20"
-                      title="Hanging or buffering? Click here to auto-benchmark and switch to the lowest latency stream node!"
+                      title="Hanging or buffering? Switch to the fastest online server node!"
                     >
                       <span>⚡ Next Fast Node</span>
                     </button>
@@ -9216,18 +9625,105 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     )}
                   </AnimatePresence>
 
-                  <iframe 
-                    key={`theatre-frame-${playerType}-${playingMovie?.id || playingTvShow?.id || selectedLocalMovie?.id || currentSong?.id || 'media'}-${currentEmbedServer}-${activePlayerUrl}`}
-                    id="media-iframe"
-                    src={activePlayerUrl} 
-                    className="w-full h-full min-h-[220px] transition-all duration-300"
-                    style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
-                    allowFullScreen
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                    title={activePlayerTitle}
-                    referrerPolicy="no-referrer-when-downgrade"
-                    loading="eager"
-                  ></iframe>
+                  {isSandboxMirrorActive && (playerType === "movie" || playerType === "tv") ? (
+                    sandboxMirrorState.loading ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
+                        <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
+                        <p className="text-xs font-semibold text-zinc-200">
+                          Finding sandbox-free video mirror for &ldquo;{activePlayerTitle}&rdquo;...
+                        </p>
+                      </div>
+                    ) : (sandboxMirrorState.useDailymotion && sandboxMirrorState.dailymotionId) || sandboxMirrorState.youtubeId ? (
+                      <iframe
+                        key={`mirror-frame-${sandboxMirrorState.useDailymotion ? "dm" : "yt"}-${sandboxMirrorState.youtubeId || sandboxMirrorState.dailymotionId}`}
+                        id="media-iframe"
+                        src={
+                          sandboxMirrorState.useDailymotion && sandboxMirrorState.dailymotionId
+                            ? `https://www.dailymotion.com/embed/video/${encodeURIComponent(sandboxMirrorState.dailymotionId)}?autoplay=1`
+                            : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(sandboxMirrorState.youtubeId || "")}?autoplay=1&rel=0`
+                        }
+                        className="w-full h-full min-h-[220px] transition-all duration-300"
+                        style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
+                        allowFullScreen
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                        title={sandboxMirrorState.title || activePlayerTitle}
+                        referrerPolicy="origin"
+                        loading="eager"
+                      ></iframe>
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
+                        <p className="text-sm font-bold text-white">No in-preview mirror found for this title.</p>
+                        <p className="text-xs text-zinc-400 max-w-md">
+                          Open the player in a full browser tab so all 9 streaming servers play without parent-frame sandbox restrictions.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setIsSandboxMirrorActive(false)}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs cursor-pointer"
+                        >
+                          Back to 9 Servers
+                        </button>
+                      </div>
+                    )
+                  ) : detectInsideIframe() && (playerType === "movie" || playerType === "tv") && !sandboxGuardDismissed ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-5 sm:p-8 gap-4">
+                      <div className="max-w-lg space-y-2">
+                        <h4 className="text-base sm:text-lg font-bold text-white">
+                          Open in a Full Browser Tab to Play All 9 Servers
+                        </h4>
+                        <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                          This preview window runs inside an embedded sandboxed frame, so external streaming servers block playback here. Open this exact title in a regular browser tab, or play our preview mirror below.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <a
+                          href={(() => {
+                            const base = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}` : "/";
+                            const srv = encodeURIComponent(normalizeServerId(currentEmbedServer));
+                            if (playerType === "tv" && (playingTvShow?.id || selectedTvShow?.id)) {
+                              const tid = encodeURIComponent(String(playingTvShow?.id || selectedTvShow?.id));
+                              return `${base}?play_tv=${tid}&s=${selectedSeason}&e=${selectedEpisode}&srv=${srv}`;
+                            }
+                            const mid = encodeURIComponent(String(playingMovie?.id || selectedMovie?.id || ""));
+                            return mid ? `${base}?play_movie=${mid}&srv=${srv}` : base;
+                          })()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all shadow-lg"
+                        >
+                          <ExternalLink className="w-4 h-4 shrink-0" />
+                          <span>Open Full Player (All 9 Servers)</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={handleActivateSandboxMirror}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs cursor-pointer transition-all"
+                        >
+                          Play Preview Mirror Here
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSandboxGuardDismissed(true)}
+                          className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 font-semibold text-xs cursor-pointer transition-all"
+                        >
+                          Try Server Embed Anyway
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <iframe 
+                      key={`theatre-frame-${playerType}-${playingMovie?.id || playingTvShow?.id || selectedLocalMovie?.id || currentSong?.id || 'media'}-${currentEmbedServer}-${activePlayerUrl}`}
+                      id="media-iframe"
+                      src={activePlayerUrl} 
+                      className="w-full h-full min-h-[220px] transition-all duration-300"
+                      style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
+                      allowFullScreen
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                      title={activePlayerTitle}
+                      referrerPolicy="no-referrer-when-downgrade"
+                      loading="eager"
+                    ></iframe>
+                  )}
                 </>
               )}
 
@@ -9326,14 +9822,78 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               })()}
             </div>
 
+            {/* Embedded Preview Sandbox Notice + Direct Unsandboxed Launch Bar */}
+            {activePlayerUrl && (playerType === "movie" || playerType === "tv") && detectInsideIframe() && (
+              <div className="mt-2.5 px-4 py-3 bg-[#121624] border border-amber-500/40 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-lg text-left">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-bold text-amber-300 text-xs">
+                    Embedded Preview Sandboxing Detected
+                  </p>
+                  <p className="text-[11px] text-zinc-300 leading-snug">
+                    {isSandboxMirrorActive
+                      ? `Playing sandbox-free mirror (${sandboxMirrorState.isFullFeature ? "Full Feature/Episode" : "Preview / Trailer"}). Open in a full browser tab to unlock all 9 streaming servers.`
+                      : "External film servers block playback when this site is inside a sandboxed preview frame. Open in a full browser tab or switch to the in-preview mirror."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={(() => {
+                      const base = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}` : "/";
+                      const srv = encodeURIComponent(normalizeServerId(currentEmbedServer));
+                      if (playerType === "tv" && (playingTvShow?.id || selectedTvShow?.id)) {
+                        const tid = encodeURIComponent(String(playingTvShow?.id || selectedTvShow?.id));
+                        return `${base}?play_tv=${tid}&s=${selectedSeason}&e=${selectedEpisode}&srv=${srv}`;
+                      }
+                      const mid = encodeURIComponent(String(playingMovie?.id || selectedMovie?.id || ""));
+                      return mid ? `${base}?play_movie=${mid}&srv=${srv}` : base;
+                    })()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all shadow"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>Open App in Full Tab</span>
+                  </a>
+                  {!isSandboxMirrorActive ? (
+                    <button
+                      type="button"
+                      onClick={handleActivateSandboxMirror}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs cursor-pointer transition-all"
+                    >
+                      Play Sandbox-Free Mirror
+                    </button>
+                  ) : (
+                    <>
+                      {sandboxMirrorState.dailymotionId && sandboxMirrorState.youtubeId && (
+                        <button
+                          type="button"
+                          onClick={() => setSandboxMirrorState((prev) => ({ ...prev, useDailymotion: !prev.useDailymotion }))}
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer transition-all"
+                        >
+                          {sandboxMirrorState.useDailymotion ? "Use YouTube Mirror" : "Try Dailymotion Mirror"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsSandboxMirrorActive(false)}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer transition-all"
+                      >
+                        Back to 9 Servers
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 📱 IMMEDIATE BELOW-PLAYER QUICK PLAYBACK & BLANK-SCREEN RESCUE STRIP */}
             {activePlayerUrl && (
               <div className="mt-2.5 px-3.5 py-2.5 bg-[#0e121e] border border-amber-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs shadow-lg">
                 <div className="flex items-center gap-2 text-left min-w-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
                   <p className="text-[11px] text-zinc-200 leading-snug">
-                    <strong className="text-amber-300">Blank or stuck on phone?</strong>{" "}
-                    Try another server or tap <strong className="text-emerald-300">Open Stream Direct</strong> to bypass mobile browser embed blocks.
+                    <strong className="text-amber-300">Seeing &ldquo;Can&rsquo;t play in sandbox iframe&rdquo; or &ldquo;Server Network Down&rdquo;?</strong>{" "}
+                    Tap <strong className="text-amber-200">Next Server</strong> or <strong className="text-emerald-300">Open Stream Direct</strong>.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -9341,7 +9901,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       type="button"
                       onClick={handleAutoOptimizeSpeed}
-                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] uppercase cursor-pointer transition-all active:scale-95"
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] uppercase cursor-pointer transition-all active:scale-95"
                     >
                       ⚡ Next Server
                     </button>
@@ -9349,9 +9909,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     type="button"
                     onClick={handleReloadCurrentStream}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] cursor-pointer transition-all active:scale-95"
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] cursor-pointer transition-all active:scale-95"
                   >
                     🔄 Reload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = document.getElementById("main-navigation-header");
+                      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 font-bold text-[11px] cursor-pointer transition-all"
+                  >
+                    ↓ Catalog
                   </button>
                   <a
                     href={
@@ -9363,7 +9933,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     }
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] uppercase inline-flex items-center gap-1 transition-all active:scale-95 shadow"
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] uppercase inline-flex items-center gap-1 transition-all active:scale-95 shadow"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open Stream Direct ↗</span>
@@ -9615,14 +10185,27 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="mt-4 p-4 bg-gradient-to-br from-[#0c0f17] to-[#04060b] border border-blue-500/20 rounded-xl space-y-3.5 shadow-xl animate-fadeIn">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-white/5 pb-2.5 gap-2">
                   <div className="flex items-center space-x-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span className={`w-2 h-2 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}></span>
                     <h4 className="text-xs font-bold text-white uppercase tracking-wider font-sans">
                       ⚡ Playback Rescue &amp; Active Server Switcher
                     </h4>
                   </div>
-                  <span className="text-[10px] font-mono font-medium text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded animate-pulse">
-                    Active CDN Nodes: 9/9 Verified Live
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono font-medium text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded">
+                      {isCheckingServerHealth
+                        ? "Checking 9 Nodes..."
+                        : streamHealthSummary.checkedAt
+                          ? `Reachable Nodes: ${streamHealthSummary.onlineCount}/${streamHealthSummary.total} Online`
+                          : "9 Streaming Nodes Ready"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fetchStreamServerHealth(true)}
+                      className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-zinc-300 cursor-pointer"
+                    >
+                      Re-Check
+                    </button>
+                  </div>
                 </div>
                 
                 {/* 1-Click Instant Rescue Banner for Any Stream Issue */}
@@ -9630,29 +10213,29 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="flex items-center space-x-2.5 text-left">
                     <span className="text-lg">🛠️</span>
                     <div>
-                      <h5 className="text-xs font-bold text-amber-300">Film saying "Content Not Found" or Buffering?</h5>
-                      <p className="text-[11px] text-zinc-300">Tap below to immediately swap to another live-verified 4K/1080p server node.</p>
+                      <h5 className="text-xs font-bold text-amber-300">Seeing &ldquo;Server Network Down&rdquo;, Content Not Found, or Buffering?</h5>
+                      <p className="text-[11px] text-zinc-300">Tap Auto-Fix Stream to switch straight to the fastest reachable server node.</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                     <button
-                      onClick={() => updateEmbedServer(normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "vidlink" : "vidsrc_fast")}
+                      onClick={() => updateEmbedServer(normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "nontongo" : "vidsrc_fast")}
                       className="flex-1 sm:flex-none px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-[11px] rounded-lg shadow-lg cursor-pointer transition-all active:scale-95 flex items-center justify-center space-x-1"
                     >
-                      <span>🚀 {normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "Switch to Server 1 (VidLink PRO)" : "Switch to Server 2 (VidSrc Fast ⚡)"}</span>
+                      <span>🚀 {normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "Switch to Server 6 (NontonGo VIP)" : "Switch to Server 2 (VidSrc Fast ⚡)"}</span>
                     </button>
                     <button
                       onClick={handleAutoFixCurrentStream}
                       className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-[11px] rounded-lg shadow-md cursor-pointer transition-all active:scale-95 flex items-center space-x-1"
-                      title="Auto-fixes broken or black screens by switching to the next verified cinema server"
+                      title="Auto-fixes broken screens by switching to the best reachable cinema server"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-white animate-spin" />
+                      <Sparkles className="w-3.5 h-3.5 text-white" />
                       <span>⚡ Auto-Fix Stream</span>
                     </button>
                     <button
                       onClick={handleAutoOptimizeSpeed}
                       className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] rounded-lg shadow-md cursor-pointer transition-all active:scale-95"
-                      title="Cycles through all fast CDN nodes"
+                      title="Cycles through online CDN nodes"
                     >
                       ⚡ Next Server
                     </button>
@@ -9662,6 +10245,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-9 gap-2 pt-1 items-stretch">
                   {STREAMING_SERVERS.map((srv) => {
                     const isActive = normalizeServerId(currentEmbedServer) === srv.id;
+                    const statusInfo = getServerStatusInfo(srv.id);
                     return (
                       <button
                         key={srv.id}
@@ -9669,13 +10253,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition-all duration-200 cursor-pointer ${
                           isActive 
                             ? "bg-gradient-to-b from-amber-500/25 to-amber-950/40 border-amber-500 text-amber-200 shadow-lg shadow-amber-500/15 scale-[1.03]" 
-                            : "bg-[#111420] hover:bg-[#181d2e] border-white/10 text-zinc-300 hover:text-white hover:border-amber-500/30"
+                            : statusInfo && !statusInfo.ok
+                              ? "bg-red-950/20 hover:bg-[#181d2e] border-red-500/25 text-zinc-400 hover:text-white"
+                              : "bg-[#111420] hover:bg-[#181d2e] border-white/10 text-zinc-300 hover:text-white hover:border-amber-500/30"
                         }`}
                       >
-                        <span className="text-[10px] font-bold tracking-tight uppercase">{srv.label}</span>
+                        <span className="text-[10px] font-bold tracking-tight uppercase flex items-center gap-1">
+                          {statusInfo && (
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.ok ? "bg-emerald-400" : "bg-red-400"}`} />
+                          )}
+                          <span>{srv.label}</span>
+                        </span>
                         <span className={`text-[8px] font-mono mt-0.5 ${isActive ? "text-amber-300/90 font-semibold" : "text-zinc-500"}`}>{srv.name}</span>
-                        {isActive && (
-                          <span className="w-1.5 h-1.5 bg-amber-400 rounded-full mt-1.5 animate-ping"></span>
+                        {statusInfo && (
+                          <span className={`text-[7px] font-mono mt-0.5 ${statusInfo.ok ? "text-emerald-400/90" : "text-red-400/90"}`}>
+                            {statusInfo.ok ? `${statusInfo.latencyMs}ms` : statusInfo.reason}
+                          </span>
                         )}
                       </button>
                     );
@@ -9940,73 +10533,64 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
 
-            {/* Premium Scraping Intelligence and Crawled Mirror Databases */}
+            {/* Live Server Reachability Monitor */}
             <div className="mt-3 p-4 bg-neutral-900/60 border border-white/5 rounded-xl space-y-3.5">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-white/5 pb-2.5">
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 text-left">
                   <div className="flex items-center space-x-1.5">
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping"></span>
-                    <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">Scraping Intelligence Console Active</span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}></span>
+                    <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">Live Stream Node Diagnostics</span>
                   </div>
-                  <h4 className="text-[11px] text-gray-400">Status: Currently crawling 12 web & server-side streaming indices to resolve full movies:</h4>
+                  <h4 className="text-[11px] text-gray-400">Real-time reachability check across the 9 embed stream clusters (DNS, carrier &amp; CDN response):</h4>
                 </div>
-                <span className="text-[10px] font-mono font-bold text-gray-500 bg-white/5 px-2 py-0.5 rounded">Scraped: 12/12 Mirrors OK</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold text-gray-300 bg-white/5 px-2 py-0.5 rounded">
+                    {isCheckingServerHealth
+                      ? "Probing..."
+                      : streamHealthSummary.checkedAt
+                        ? `Live: ${streamHealthSummary.onlineCount}/${streamHealthSummary.total} Online`
+                        : "9 Stream Nodes"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fetchStreamServerHealth(true)}
+                    className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 cursor-pointer"
+                  >
+                    Re-Test Nodes
+                  </button>
+                </div>
               </div>
 
-              {/* Crawled Index Grid */}
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 text-[10px] text-gray-400">
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">vidlink.pro</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">vidsrc.sh</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">autoembed.me</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">vidfast.vc</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">nontongo.win</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">moviesapi.to</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Live</div>
-                  <span className="text-[9px]">2embed.skin</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-purple-400 font-bold font-sans">✔️ Crawled</div>
-                  <span className="text-[9px]">Goojara Net</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-purple-400 font-bold font-sans">✔️ Crawled</div>
-                  <span className="text-[9px]">NetNaija Hub</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono text-emerald-300">
-                  <div className="text-emerald-400 font-bold font-sans">✔️ Active</div>
-                  <span className="text-[9px]">Google Drive</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-yellow-400 font-bold font-sans">✔️ Scanned</div>
-                  <span className="text-[9px]">Archive.org</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-yellow-400 font-bold font-sans">✔️ Scanned</div>
-                  <span className="text-[9px]">Reddit Threads</span>
-                </div>
-                <div className="bg-white/5 border border-white/5 p-1.5 rounded text-center font-mono">
-                  <div className="text-blue-400 font-bold font-sans">✔️ Scanned</div>
-                  <span className="text-[9px]">HTTP Directory</span>
-                </div>
+              {/* Real Node Status Grid */}
+              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-2 text-[10px] text-gray-400">
+                {STREAMING_SERVERS.map((srv) => {
+                  const statusInfo = getServerStatusInfo(srv.id);
+                  const hostName = statusInfo?.host || srv.name;
+                  return (
+                    <button
+                      type="button"
+                      key={srv.id}
+                      onClick={() => updateEmbedServer(srv.id)}
+                      className={`border p-1.5 rounded text-center font-mono transition-all cursor-pointer ${
+                        statusInfo
+                          ? statusInfo.ok
+                            ? "bg-emerald-950/20 border-emerald-500/25 hover:border-emerald-400"
+                            : "bg-red-950/20 border-red-500/25 hover:border-red-400"
+                          : "bg-white/5 border-white/10 hover:border-white/25"
+                      }`}
+                    >
+                      <div className={`font-bold font-sans ${statusInfo ? (statusInfo.ok ? "text-emerald-400" : "text-red-400") : "text-zinc-300"}`}>
+                        {statusInfo ? (statusInfo.ok ? "● Online" : "○ Offline") : "● Ready"}
+                      </div>
+                      <span className="text-[9px] text-zinc-300 block truncate">{hostName}</span>
+                      {statusInfo && (
+                        <span className="text-[8px] text-zinc-500 block truncate">
+                          {statusInfo.ok ? `${statusInfo.latencyMs}ms` : statusInfo.reason}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Whole Internet Upload Finder - Dynamic Search Queries */}
@@ -10162,35 +10746,40 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             )}
           </div>
 
-          {/* Center (Desktop): Clean Primary Links + Compact Search */}
-          <nav className="hidden lg:flex items-center gap-1 shrink-0" aria-label="Primary Hubs">
+          {/* Center (Desktop): Clean 4-Hub Primary Navigation + All Hubs Trigger */}
+          <nav className="hidden lg:flex items-center gap-6 shrink-0" aria-label="Primary Hubs">
             {[
-              { id: "movies", label: "Movies" },
-              { id: "tv", label: "TV Shows" },
-              { id: "football_center", label: "Live Sports" },
-              { id: "wildlife", label: "Wildlife" },
-            ].map((item) => {
-              const active = activeTab === item.id;
+              { id: "watch" as const, defaultTab: "movies", label: "Watch" },
+              { id: "live" as const, defaultTab: "football_center", label: "Live" },
+              { id: "music" as const, defaultTab: "music", label: "Music" },
+              { id: "library" as const, defaultTab: "history", label: "Library" }
+            ].map((hub) => {
+              const active = activeMainHub === hub.id;
               return (
                 <button
-                  key={item.id}
+                  key={hub.id}
                   type="button"
-                  onClick={() => { switchTabWithAnimation(item.id); setSearchQuery(""); }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? "bg-amber-500 text-black" : "text-zinc-300 hover:text-white hover:bg-white/5"
+                  onClick={() => {
+                    switchTabWithAnimation(hub.defaultTab);
+                    setSearchQuery("");
+                  }}
+                  className={`py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                    active
+                      ? "text-amber-400 border-amber-400"
+                      : "text-zinc-300 hover:text-white border-transparent hover:border-white/25"
                   }`}
                 >
-                  {item.label}
+                  {hub.label}
                 </button>
               );
             })}
             <button
               type="button"
               onClick={() => setIsExploreDrawerOpen(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Layers className="w-3.5 h-3.5 text-amber-400" />
-              <span>Explore</span>
+              <span>All Channels</span>
             </button>
           </nav>
 
@@ -10463,6 +11052,64 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
       {/* Main Container Workspace Grid */}
       <main id="main-content-workspace" className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 pb-24 md:pb-8">
+        {catalogWakeMessage && (
+          <div className="bg-amber-500/15 border border-amber-500/35 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-amber-200 animate-fadeIn">
+            <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+            <span>{catalogWakeMessage}</span>
+          </div>
+        )}
+        {/* Contextual Hub Sub-Navigation Strip (Simplifies 23 sections under the 4 Main Hubs) */}
+        {!isEmbeddedMode && activeMainHub !== "music" && (() => {
+          const baseItems =
+            activeMainHub === "live"
+              ? LIVE_HUB_TABS
+              : activeMainHub === "library"
+                ? LIBRARY_HUB_TABS
+                : WATCH_HUB_TABS;
+          const extendedCurrent =
+            activeMainHub === "watch"
+              ? WATCH_EXTENDED_TABS.find((tItem) => tItem.id === activeTab)
+              : null;
+          const subItems = extendedCurrent ? [extendedCurrent, ...baseItems] : baseItems;
+
+          return (
+            <div className="flex items-center justify-between gap-2 bg-[#0c0f18] border border-white/10 rounded-xl p-1.5">
+              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0">
+                {subItems.map((sub) => {
+                  const isCurrent = activeTab === sub.id || (sub.id === "cartoons" && activeTab === "animations");
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => {
+                        switchTabWithAnimation(sub.id);
+                        setSearchQuery("");
+                      }}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        isCurrent
+                          ? "bg-amber-500 text-black font-bold"
+                          : "text-zinc-300 hover:text-white hover:bg-white/5"
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeMainHub === "watch" && (
+                <button
+                  type="button"
+                  onClick={() => setIsExploreDrawerOpen(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 hover:bg-white/5 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 border-l border-white/10 pl-3"
+                >
+                  <span>More</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
         <Suspense fallback={<div className="py-16 flex flex-col items-center justify-center gap-3"><Loader2 className="w-7 h-7 animate-spin text-amber-400" /><span className="text-xs font-mono text-zinc-400">Loading Arena Hub...</span></div>}>
 
         {/* 🍿 CONTINUOUS WATCH HISTORY & CONTINUE WATCHING SHELF */}
@@ -12082,8 +12729,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Main Interactive IPTV Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               
-              {/* Left 2 Columns: Video Player & Controls & Chat */}
-              <div className="lg:col-span-2 space-y-6">
+              {/* Left 2 Columns: Video Player & Controls */}
+              <div ref={liveTvPlayerRef} className="lg:col-span-2 space-y-4 scroll-mt-20">
                 
                 {/* Stream Player Viewport */}
                 {activeChannel ? (
@@ -12115,7 +12762,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           (activeChannelServer === "server1" ? activeChannel.streamUrl : "") || 
                           "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8";
                         return (
-                          <div key={String(srvUrl)} className="w-full h-full">
+                          <div key={`${activeChannel.id || "chan"}-${String(srvUrl)}`} className="w-full h-full">
                             <SportStreamPlayer 
                               url={String(srvUrl)} 
                               title={String(activeChannel.name || "Live TV Channel")} 
@@ -12124,21 +12771,99 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         );
                       })()}
                       
-                      {/* Floating Custom HUD bar */}
-                      <div className="absolute top-3 left-3 bg-black/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 text-xs flex items-center space-x-2 font-bold font-mono text-white opacity-90 transition-opacity hover:opacity-100 shadow-xl">
-                         <span className="w-2 h-2 bg-cyan-400 rounded-full animate-ping"></span>
+                      {/* Floating Custom HUD bar (non-blocking for mobile video taps) */}
+                      <div className="pointer-events-none absolute top-2.5 left-2.5 max-w-[58%] sm:max-w-[70%] bg-black/85 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[11px] sm:text-xs flex items-center space-x-1.5 font-bold font-mono text-white opacity-90 shadow-xl">
+                         <span className="w-2 h-2 bg-cyan-400 rounded-full animate-ping shrink-0"></span>
                          <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
-                         <span>{activeChannel.name}</span>
-                         <span className="text-zinc-550">•</span>
-                         <span className="text-cyan-400 text-[10px] bg-cyan-950/40 px-1.5 py-0.5 rounded uppercase font-bold">{activeChannel.group}</span>
+                         <span className="truncate">{activeChannel.name}</span>
+                         <span className="hidden sm:inline text-zinc-550">•</span>
+                         <span className="hidden sm:inline text-cyan-400 text-[10px] bg-cyan-950/40 px-1.5 py-0.5 rounded uppercase font-bold shrink-0">{activeChannel.group}</span>
                       </div>
 
                       {/* Playback status HUD info */}
-                      <div className="absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-cyan-400 flex items-center space-x-1 shadow">
+                      <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-cyan-400 items-center space-x-1 shadow">
                         <span className="w-1.5 h-1.5 bg-cyan-500 rounded-full animate-pulse"></span>
                         <span>Demuxed IPTV Feed ({activeChannelServer.toUpperCase()})</span>
                       </div>
                     </div>
+
+                    {/* ⚡ QUICK MOBILE & TV CHANNEL SWITCHER BAR (Always right below the video screen!) */}
+                    {(() => {
+                      const fallbackVip = [
+                        { id: "k24_tv_kenya", name: "K24 TV Kenya 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+                        { id: "inooro_tv_ke", name: "Inooro TV 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
+                        { id: "citizen_tv_ke", name: "Citizen TV KE 🇰🇪", group: "Kenyan LIVE TV", logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
+                        { id: "akili_kids_ke", name: "Akili Kids! 🧸", group: "Kids & Entertainment", logo: "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&q=80&w=150", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
+                        { id: "fifa_plus_live", name: "FIFA+ HD ⚽", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" },
+                        { id: "redbull_tv_extreme", name: "Red Bull TV", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8" }
+                      ];
+                      const poolMap = new Map<string, any>();
+                      [...iptvChannels, ...(premiumVipChannels.length > 0 ? premiumVipChannels : fallbackVip)].forEach((c: any) => {
+                        if (c?.id && !poolMap.has(String(c.id))) poolMap.set(String(c.id), c);
+                      });
+                      const quickList = Array.from(poolMap.values());
+                      const currentIdx = quickList.findIndex((c: any) => c.id === activeChannel?.id);
+                      const prevChan = quickList.length > 0 ? quickList[(currentIdx <= 0 ? quickList.length : currentIdx) - 1] : null;
+                      const nextChan = quickList.length > 0 ? quickList[(currentIdx + 1) % quickList.length] : null;
+
+                      return (
+                        <div className="px-3 sm:px-5 pt-1 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 bg-[#101422] border border-cyan-500/25 rounded-2xl p-2">
+                            <button
+                              type="button"
+                              onClick={() => prevChan && handleSelectLiveChannel(prevChan, false)}
+                              disabled={!prevChan}
+                              className="min-h-[42px] px-3 rounded-xl bg-white/5 hover:bg-cyan-600/25 border border-white/10 text-xs font-bold text-zinc-200 hover:text-white flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 disabled:opacity-40"
+                              aria-label="Previous TV Channel"
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                              <span>Prev</span>
+                            </button>
+
+                            <div className="min-w-0 flex-1 text-center px-1">
+                              <p className="text-[10px] font-mono uppercase tracking-wider text-cyan-400">
+                                Channel {currentIdx >= 0 ? currentIdx + 1 : 1} of {Math.max(1, quickList.length)}
+                              </p>
+                              <p className="text-xs font-black text-white truncate">{activeChannel.name}</p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => nextChan && handleSelectLiveChannel(nextChan, false)}
+                              disabled={!nextChan}
+                              className="min-h-[42px] px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 shadow-md disabled:opacity-40"
+                              aria-label="Next TV Channel"
+                            >
+                              <span>Next</span>
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {quickList.length > 1 && (
+                            <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-thin">
+                              {quickList.map((chan: any) => {
+                                const isSel = activeChannel?.id === chan.id;
+                                return (
+                                  <button
+                                    key={`quick-${chan.id}`}
+                                    type="button"
+                                    onClick={() => handleSelectLiveChannel(chan, false)}
+                                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer touch-manipulation transition-all ${
+                                      isSel
+                                        ? "bg-cyan-500 text-black border-cyan-300 font-black shadow-md"
+                                        : "bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-white/10"
+                                    }`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSel ? "bg-black animate-pulse" : "bg-emerald-400"}`} />
+                                    <span>{chan.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Channel Details & Server Switches */}
                     <div className="p-5 text-left space-y-4 font-sans">
@@ -12322,7 +13047,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <span className="text-[8px] bg-amber-950 px-1.5 py-0.5 rounded font-mono font-bold text-amber-500 border border-amber-500/20">PRE-UNLOCKED</span>
                       </div>
                       
-                      <div className="grid grid-cols-2 gap-1.5 max-h-[160px] overflow-y-auto scrollbar-none">
+                      <div className="grid grid-cols-2 gap-2 lg:max-h-[190px] lg:overflow-y-auto scrollbar-none">
                         {(premiumVipChannels.length > 0 ? premiumVipChannels : [
                           { id: "k24_tv_kenya", name: "K24 TV Kenya (Direct HD) 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8", category: "News" },
                           { id: "inooro_tv_ke", name: "Inooro TV Royal Media 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8", category: "News" },
@@ -12340,17 +13065,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           return (
                             <button
                               key={chan.id}
-                              onClick={() => {
-                                setActiveChannel(chan);
-                                setActiveChannelServer("server1");
-                              }}
-                              className={`p-2 rounded-xl text-left border flex items-center space-x-2 transition-all cursor-pointer ${
+                              type="button"
+                              onClick={() => handleSelectLiveChannel(chan, true)}
+                              className={`min-h-[46px] p-2 rounded-xl text-left border flex items-center space-x-2 transition-all cursor-pointer touch-manipulation ${
                                 isActive 
-                                  ? "bg-amber-500/10 border-amber-500/50 text-amber-300 font-bold"
+                                  ? "bg-amber-500/15 border-amber-500/60 text-amber-300 font-bold" 
                                   : "bg-zinc-900 border-white/5 text-zinc-300 hover:bg-neutral-800"
                               }`}
                             >
-                              <img src={chan.logo} alt="" className="w-5 h-5 rounded object-cover border border-white/10" referrerPolicy="no-referrer" />
+                              <img src={chan.logo} alt="" className="w-5 h-5 rounded object-cover border border-white/10 shrink-0 pointer-events-none" referrerPolicy="no-referrer" />
                               <div className="truncate min-w-0">
                                 <p className="text-[10px] font-extrabold truncate uppercase font-sans">{chan.name}</p>
                                 <p className="text-[8px] text-zinc-500 truncate uppercase mt-0.5 font-mono">{chan.category}</p>
@@ -12379,8 +13102,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           return (
                             <button
                               key={item.id}
+                              type="button"
                               onClick={() => setSelectedIptvCountry(item.id)}
-                              className={`px-3 py-1 rounded-full border transition-all cursor-pointer font-extrabold uppercase shrink-0 ${
+                              className={`min-h-[36px] px-3 py-1 rounded-full border transition-all cursor-pointer touch-manipulation font-extrabold uppercase shrink-0 ${
                                 active 
                                   ? "bg-cyan-600 border-cyan-500/50 text-white shadow-sm font-black" 
                                   : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
@@ -12410,8 +13134,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           return (
                             <button
                               key={item.id}
+                              type="button"
                               onClick={() => setSelectedIptvCategory(item.id)}
-                              className={`px-3 py-1 rounded-full border transition-all cursor-pointer font-extrabold uppercase shrink-0 ${
+                              className={`min-h-[36px] px-3 py-1 rounded-full border transition-all cursor-pointer touch-manipulation font-extrabold uppercase shrink-0 ${
                                 active 
                                   ? "bg-emerald-600 border-emerald-500/50 text-white shadow-sm font-black" 
                                   : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
@@ -12426,7 +13151,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </div>
 
                   {/* Channel list */}
-                  <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1 font-sans">
+                  <div className="space-y-2 lg:max-h-[380px] lg:overflow-y-auto pr-1 font-sans">
                     {(() => {
                       const filtered = iptvChannels.filter((c: any) => {
                         const matchesQ = c.name.toLowerCase().includes(channelsSearch.toLowerCase()) || 
@@ -12448,13 +13173,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         return (
                           <button
                             key={`${chan.id}-${idx}`}
-                            onClick={() => {
-                              setActiveChannel(chan);
-                              setActiveChannelServer("server1");
-                            }}
-                            className={`w-full p-2.5 rounded-2xl text-left border transition-all flex items-center space-x-3 cursor-pointer ${
+                            type="button"
+                            onClick={() => handleSelectLiveChannel(chan, true)}
+                            className={`min-h-[52px] w-full p-2.5 rounded-2xl text-left border transition-all flex items-center space-x-3 cursor-pointer touch-manipulation ${
                               isActive 
-                                ? "bg-cyan-500/10 border-cyan-500/40 shadow-inner" 
+                                ? "bg-cyan-500/15 border-cyan-500/50 shadow-inner" 
                                 : "bg-neutral-900/60 hover:bg-neutral-850 border-white/5 hover:border-white/10"
                             }`}
                           >
@@ -12462,7 +13185,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <div className="min-w-0 flex-grow">
                               <div className="flex items-center justify-between">
                                 <span className="text-[9px] text-cyan-400 font-mono font-bold uppercase shrink-0">{chan.group}</span>
-                                <span className="font-mono text-[8px] bg-emerald-500/10 text-emerald-400 px-1 rounded font-bold">24/7 LIVE</span>
+                                <span className="font-mono text-[8px] bg-emerald-500/10 text-emerald-400 px-1 rounded font-bold">{isActive ? "PLAYING" : "24/7 LIVE"}</span>
                               </div>
                               <h5 className="text-xs font-bold text-white truncate uppercase tracking-tight mt-0.5 animate-fadeIn">
                                 {chan.name}
@@ -15939,7 +16662,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             });
                             setOfflineSavedMedia((prev) => {
                               const updated = prev.filter((p) => String(p.id) !== String(item.id));
-                              try { localStorage.setItem("arena_offline_media", JSON.stringify(updated)); } catch {}
+                              safeSetStorage("arena_offline_media", JSON.stringify(updated));
                               return updated;
                             });
                             showToast(`Removed "${item.title}" from offline vault.`, "info");
@@ -16105,7 +16828,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
         {/* GET TO KNOW CREATOR */}
         {activeTab === "creator" && (
-          <div className="space-y-8 animate-fadeIn relative overflow-hidden min-h-[500px]">
+          <div className="space-y-8 animate-fadeIn relative overflow-x-clip min-h-[500px]">
             {/* Floating Hearts Stage inside tab container */}
             <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden">
               {floatHearts.map((h) => (
@@ -17314,7 +18037,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           </div>
         )}
         {activeTab === "guide" && (
-          <div className="space-y-6 animate-fadeIn relative overflow-hidden min-h-[500px] text-left">
+          <div className="space-y-6 animate-fadeIn relative overflow-x-clip min-h-[500px] text-left">
             {/* Manual Header */}
             <div className="bg-gradient-to-r from-[#0d111d] via-[#0a0d16] to-[#0f1626] border border-cyan-500/25 rounded-2xl p-6 sm:p-8 space-y-4 relative overflow-hidden shadow-2xl">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
@@ -17421,15 +18144,23 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
-                {STREAMING_SERVERS.map((srv) => (
-                  <div key={srv.id} className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2">
-                    <div>
-                      <span className="font-black text-amber-300">{srv.label}:</span>{" "}
-                      <span className="font-bold text-white">{srv.name}</span>
-                      <p className="text-[10px] text-zinc-400 mt-0.5">{srv.description}</p>
+                {STREAMING_SERVERS.map((srv) => {
+                  const statusInfo = getServerStatusInfo(srv.id);
+                  return (
+                    <div key={srv.id} className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-black text-amber-300">{srv.label}:</span>{" "}
+                        <span className="font-bold text-white">{srv.name}</span>
+                        <p className="text-[10px] text-zinc-400 mt-0.5">{srv.description}</p>
+                      </div>
+                      {statusInfo && (
+                        <span className={`text-[9px] font-mono px-2 py-0.5 rounded shrink-0 ${statusInfo.ok ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
+                          {statusInfo.ok ? `${statusInfo.latencyMs}ms` : statusInfo.reason}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -17852,7 +18583,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
         {/* COMING SOON CINEMA & UNRELEASED CONTENT VAULT */}
         {activeTab === "coming_soon" && (
-          <div className="space-y-8 animate-fadeIn relative overflow-hidden min-h-[500px]">
+          <div className="space-y-8 animate-fadeIn relative overflow-x-clip min-h-[500px]">
             {/* Ambient Background Aura Glows */}
             <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none animate-pulse"></div>
             <div className="absolute top-1/2 right-10 w-[500px] h-[500px] bg-purple-600/10 rounded-full blur-[120px] pointer-events-none"></div>
@@ -18449,12 +19180,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* SINGLE MOVIE DETAILS MODAL SCREEN */}
       {selectedMovie && (
-        <div id="movie-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text">
+        <div id="movie-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
           <motion.div 
             initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
             transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90vh] md:max-h-[85vh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
+            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
           >
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
@@ -18941,12 +19672,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* SINGLE TV SHOW & SEASONS/EPISODES MODAL */}
       {selectedTvShow && (
-        <div id="tv-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text">
+        <div id="tv-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
           <motion.div 
             initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
             transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90vh] md:max-h-[85vh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
+            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
           >
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
@@ -19537,8 +20268,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* 📺 Premium Teaser dynamic Youtube Trailer Dialog */}
       {activeTeaserTrailerKey && (
-        <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-neutral-950 border border-pink-500/25 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
+        <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn overflow-y-auto overscroll-contain">
+          <div className="bg-neutral-950 border border-pink-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4.5 py-3 bg-neutral-900/50">
               <div className="flex items-center space-x-2.5">
@@ -19615,8 +20346,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* 📺 Upcoming Series Episode/Season Schedule Dialog */}
       {activeEpisodesScheduleItem && (
-        <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-neutral-950 border border-cyan-500/30 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
+        <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn overflow-y-auto overscroll-contain">
+          <div className="bg-neutral-950 border border-cyan-500/30 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4.5 py-4 bg-neutral-900/50">
               <div className="flex items-center space-x-2.5">
@@ -19846,13 +20577,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* 🔔 Notifications Center Slide-out/Center Panel */}
       {isNotificationsOpen && (
-        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex justify-end animate-fadeIn">
+        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex justify-end animate-fadeIn overscroll-contain">
           {/* Main Panel Content */}
-          <div className="bg-neutral-950 border-l border-white/10 w-full max-w-md h-full flex flex-col justify-between relative shadow-2xl animate-slideLeft">
+          <div className="bg-neutral-950 border-l border-white/10 w-full max-w-md h-full min-h-0 flex flex-col justify-between relative shadow-2xl animate-slideLeft">
             <div className="absolute top-0 left-0 w-32 h-32 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none"></div>
             
             {/* Drawer Header */}
-            <div className="p-5 border-b border-white/10 bg-neutral-900/40 flex items-center justify-between">
+            <div className="p-5 border-b border-white/10 bg-neutral-900/40 flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2.5">
                 <div className="p-1.5 bg-cyan-500/10 rounded-lg text-cyan-400 border border-cyan-500/20">
                   <Bell className="w-4 h-4" />
@@ -19877,7 +20608,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </div>
 
             {/* Notification List Scroll Body */}
-            <div className="p-5 flex-grow overflow-y-auto space-y-5 text-left">
+            <div className="p-5 flex-grow min-h-0 overflow-y-auto overscroll-contain space-y-5 text-left">
               
               {/* Native Push Authorization Quick Console */}
               <div className="bg-[#121c22] border border-cyan-500/20 rounded-xl p-3.5 space-y-2.5">
@@ -20199,8 +20930,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* Dynamic Tubidy-Style Premium MP3 Downloader Dialog */}
       {activeDownloadSong && (
-        <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-neutral-950 border border-emerald-500/30 rounded-2xl w-full max-w-lg p-6 relative overflow-hidden shadow-2xl space-y-6">
+        <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn overflow-y-auto overscroll-contain">
+          <div className="bg-neutral-950 border border-emerald-500/30 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto p-6 relative shadow-2xl space-y-6">
             <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none"></div>
             
             {/* Header with Close */}
@@ -20407,7 +21138,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* 🎬 UNIVERSAL MOVIE & VIDEO DOWNLOADER MODAL */}
       {activeDownloadMedia && (
-        <div className="fixed inset-0 z-[600] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[600] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain">
           <div className="bg-[#0b0d16] border border-amber-500/30 rounded-3xl w-full max-w-xl p-5 sm:p-6 space-y-4 shadow-2xl relative my-auto animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -20758,8 +21489,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* STANDALONE IN-APP DIRECT DOWNLOAD PROGRESS & CANCEL HUD */}
       {isDownloadingState === "downloading-file" && !activeDownloadSong && (
-        <div className="fixed inset-0 z-[700] bg-black/85 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
-          <div className="bg-[#0b0d13] border border-emerald-500/40 rounded-3xl w-full max-w-md p-6 space-y-5 shadow-2xl relative overflow-hidden">
+        <div className="fixed inset-0 z-[700] bg-black/85 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200 overflow-y-auto overscroll-contain">
+          <div className="bg-[#0b0d13] border border-emerald-500/40 rounded-3xl w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto p-6 space-y-5 shadow-2xl relative">
             <div className="flex flex-col items-center justify-center space-y-4">
               <div className="relative w-20 h-20 flex items-center justify-center">
                 <Loader2 className="w-16 h-16 text-emerald-400 animate-spin absolute" />
@@ -20795,12 +21526,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* BUILT-IN OFFLINE & DIRECT MP4 PLAYER OVERLAY */}
       {offlinePlayerItem && (
         <div
-          className="fixed inset-0 z-[720] bg-black/95 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[720] bg-black/95 flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
           onClick={handleCloseOfflinePlayer}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl bg-[#0b0d14] border border-emerald-500/40 rounded-3xl overflow-hidden shadow-2xl"
+            className="w-full max-w-4xl max-h-[92dvh] overflow-y-auto my-auto bg-[#0b0d14] border border-emerald-500/40 rounded-3xl shadow-2xl"
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <div className="min-w-0 pr-3">
@@ -20857,8 +21588,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <span className="w-1.5 h-1.5 bg-gray-700 rounded-full hidden sm:inline-block"></span>
             
             <div className="flex items-center space-x-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-gray-300 font-mono text-[10px]">TMDB Live Synced • All 12 Servers Operational</span>
+              <span className={`w-2 h-2 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}></span>
+              <span className="text-gray-300 font-mono text-[10px]">
+                {streamHealthSummary.checkedAt
+                  ? `TMDB Synced • ${streamHealthSummary.onlineCount}/${streamHealthSummary.total} Stream Nodes Online`
+                  : "TMDB Synced • 9 Stream Nodes Ready"}
+              </span>
             </div>
           </div>
 
@@ -20876,7 +21611,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               TV Shows
             </button>
             <button 
-              onClick={() => switchTabWithAnimation("local")}
+              onClick={() => switchTabWithAnimation("swahili")}
               className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
             >
               Swahili Dubs
@@ -20991,40 +21726,40 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           type="button"
           onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeTab === "movies" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeMainHub === "watch" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
           <Film className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Movies</span>
+          <span className="text-[11px] leading-none">Watch</span>
         </button>
 
         <button
           type="button"
-          onClick={() => { switchTabWithAnimation("football_center"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          onClick={() => { switchTabWithAnimation(activeMainHub === "live" && activeTab === "football_center" ? "channels" : "football_center"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeTab === "football_center" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeMainHub === "live" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Trophy className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Sports</span>
+          <Tv className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Live</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setIsExploreDrawerOpen(true)}
+          onClick={() => { switchTabWithAnimation("music"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            isExploreDrawerOpen || !["movies", "football_center", "history"].includes(activeTab) ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeMainHub === "music" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
-          <Layers className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Explore</span>
+          <Music className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Music</span>
         </button>
 
         <button
           type="button"
           onClick={() => { switchTabWithAnimation("history"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeTab === "history" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeMainHub === "library" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
           }`}
         >
           <Bookmark className="w-5 h-5" />
@@ -21035,19 +21770,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* Slide-Up Explore All Hubs Drawer */}
       {isExploreDrawerOpen && (
         <div
-          className="fixed inset-0 z-[70] bg-black/75 flex items-end md:items-center justify-center p-0 md:p-6 animate-fadeIn"
+          className="fixed inset-0 z-[70] bg-black/75 flex items-end md:items-center justify-center p-0 md:p-6 animate-fadeIn overscroll-contain"
           onClick={() => setIsExploreDrawerOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-2xl max-h-[85vh] bg-[#0b0e17] border-t md:border border-white/15 rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col shadow-2xl"
+            className="w-full md:max-w-2xl max-h-[85vh] bg-[#0b0e17] border-t md:border border-white/15 rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col shadow-2xl min-h-0"
           >
             <div className="pt-3 pb-3 px-5 border-b border-white/10 flex flex-col items-center gap-2 shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-white/20 md:hidden" />
               <div className="w-full flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-black text-white uppercase tracking-wide font-display">Explore Movie Arena</h3>
-                  <p className="text-xs text-zinc-400">Tap any section to jump directly inside</p>
+                  <h3 className="text-base font-black text-white uppercase tracking-wide font-display">All Hubs & Channels</h3>
+                  <p className="text-xs text-zinc-400">Organized into Watch, Live, Music, and Library</p>
                 </div>
                 <button
                   type="button"
@@ -21060,41 +21795,41 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-left">
+            <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain min-h-0 space-y-5 text-left">
               {[
                 {
-                  group: "Watch & Live",
+                  group: "1. Watch Hub",
                   items: [
                     { id: "movies", label: "Full Movies", icon: "🎬" },
                     { id: "tv", label: "TV Shows & Series", icon: "📺" },
-                    { id: "football_center", label: "Football Center Live", icon: "⚽" },
-                    { id: "channels", label: "Live TV (KE & World)", icon: "📺" },
-                    { id: "wildlife", label: "Wildlife Docs 4K", icon: "🦁" },
-                    { id: "coming_soon", label: "Coming Soon", icon: "📅" }
-                  ]
-                },
-                {
-                  group: "Specialized & Kids",
-                  items: [
                     { id: "swahili", label: "Swahili DJ Dubs", icon: "🇰🇪" },
                     { id: "anime", label: "Anime Universe", icon: "🥷" },
                     { id: "kdrama", label: "K-Drama & C-Drama", icon: "🫰" },
                     { id: "cartoons", label: "Cartoons & Toons", icon: "🎨" },
-                    { id: "j_kids", label: "J Kids Channel", icon: "🧸" },
                     { id: "arena_tv", label: "Arena TV 24/7", icon: "👑" },
+                    { id: "j_kids", label: "J Kids Channel", icon: "🧸" },
                     { id: "highschool", label: "High School & Teen", icon: "🎒" },
                     { id: "reality", label: "Reality TV", icon: "🏆" },
-                    { id: "short_films", label: "Short Films", icon: "🎞️" }
+                    { id: "short_films", label: "Short Films", icon: "🎞️" },
+                    { id: "coming_soon", label: "Coming Soon", icon: "📅" }
                   ]
                 },
                 {
-                  group: "Music, Social & Library",
+                  group: "2. Live Hub",
+                  items: [
+                    { id: "football_center", label: "Football Center Live", icon: "⚽" },
+                    { id: "channels", label: "Live TV (KE & World)", icon: "📡" },
+                    { id: "wildlife", label: "Wildlife Docs 4K", icon: "🦁" }
+                  ]
+                },
+                {
+                  group: "3. Music & 4. Library Hub",
                   items: [
                     { id: "music", label: "Music & OSTs", icon: "🎵" },
-                    { id: "sync", label: "Watch Party Room", icon: "👥" },
-                    { id: "cast", label: "Link Smart TV", icon: "📡" },
                     { id: "history", label: "History & Saved", icon: "🍿" },
                     { id: "downloads", label: "Offline Downloads", icon: "📥" },
+                    { id: "sync", label: "Watch Party Room", icon: "👥" },
+                    { id: "cast", label: "Link Smart TV", icon: "📺" },
                     { id: "guide", label: "App Guide", icon: "📖" },
                     { id: "creator", label: "Meet Creator", icon: "❤️" }
                   ]
@@ -21166,11 +21901,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         <div 
           id="pwa-install-overlay" 
           onClick={() => setShowInstallGuide(false)}
-          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-fadeIn cursor-pointer"
+          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-fadeIn cursor-pointer overflow-y-auto overscroll-contain"
         >
           <div 
             onClick={(e) => e.stopPropagation()} 
-            className="bg-[#0b0e17] border border-amber-500/30 rounded-3xl max-w-md w-full p-6 space-y-5 relative shadow-2xl shadow-black/80 cursor-default text-center"
+            className="bg-[#0b0e17] border border-amber-500/30 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto my-auto p-6 space-y-5 relative shadow-2xl shadow-black/80 cursor-default text-center"
           >
             <button 
               type="button"
@@ -21269,11 +22004,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         <div 
           id="share-overlay" 
           onClick={() => setShowShareModal(false)}
-          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-fadeIn cursor-pointer"
+          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-fadeIn cursor-pointer overflow-y-auto overscroll-contain"
         >
           <div 
             onClick={(e) => e.stopPropagation()} 
-            className="bg-neutral-950 border border-white/10 rounded-2xl max-w-lg w-full p-6 space-y-6 relative shadow-2xl cursor-default max-h-[90vh] overflow-y-auto scrollbar-thin"
+            className="bg-neutral-950 border border-white/10 rounded-2xl max-w-lg w-full p-6 space-y-6 relative shadow-2xl cursor-default max-h-[90dvh] overflow-y-auto my-auto scrollbar-thin"
           >
             {/* Close Button */}
             <button 
@@ -21939,7 +22674,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* 📡 REAL-TIME NETWORK OFFLINE OVERLAY SCREEN */}
       {isNetworkOffline && (
-        <div className="fixed inset-0 z-[999999] bg-[#030508]/96 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center select-none animate-fadeIn">
+        <div className="fixed inset-0 z-[999999] bg-[#030508]/96 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center select-none animate-fadeIn overflow-y-auto overscroll-contain">
           {/* Animated Radar Pulse circles */}
           <div className="relative flex items-center justify-center mb-8">
             <div className="absolute w-48 h-48 rounded-full bg-red-600/15 border border-red-500/20 animate-ping"></div>

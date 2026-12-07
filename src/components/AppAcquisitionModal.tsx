@@ -107,12 +107,12 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto">
+    <div className="fixed inset-0 z-[99999] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 select-none overflow-y-auto overscroll-contain">
       <motion.div 
         initial={{ scale: 0.94, opacity: 0, y: 15 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.94, opacity: 0, y: 15 }}
-        className="bg-neutral-950 border border-amber-500/30 w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative"
+        className="bg-neutral-950 border border-amber-500/30 w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] my-auto overflow-hidden relative"
       >
         {/* Top Header Bar */}
         <div className="bg-gradient-to-r from-amber-950/50 via-neutral-950 to-neutral-950 p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">

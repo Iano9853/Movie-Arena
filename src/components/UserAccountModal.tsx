@@ -486,8 +486,8 @@ export default function UserAccountModal({
   const activeAvatarObj = AVATARS.find(a => a.id === (appProfile?.avatar || selectedAvatar)) || AVATARS[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#0b0d14] border border-white/10 rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative font-sans text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn overflow-y-auto overscroll-contain">
+      <div className="bg-[#0b0d14] border border-white/10 rounded-3xl w-full max-w-2xl max-h-[92dvh] my-auto flex flex-col shadow-2xl overflow-hidden relative font-sans text-white">
         
         {/* Header Bar */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-cyan-950/40 via-neutral-900/80 to-pink-950/30 border-b border-white/10 flex items-center justify-between">

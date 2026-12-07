@@ -451,8 +451,23 @@ export default function ArenaChannelPlayer({
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      const onLoaded = () => {
+        setIsBuffering(false);
+        video.play().catch(() => {});
+      };
+      video.addEventListener("loadedmetadata", onLoaded);
       video.src = proxiedUrl;
+      video.load();
       video.play().catch(() => {});
+      return () => {
+        video.removeEventListener("loadedmetadata", onLoaded);
+        video.removeEventListener("waiting", onWaiting);
+        video.removeEventListener("playing", onPlaying);
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+      };
     }
 
     return () => {
@@ -589,12 +604,12 @@ export default function ArenaChannelPlayer({
         </div>
 
         {/* CHANNEL & PLAYBACK MODE SWITCHER */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mt-5 border-t border-white/5 pt-4">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 mt-5 border-t border-white/5 pt-4">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setActiveChannel("Arena TV")}
-              className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none ${
+              className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none touch-manipulation ${
                 activeChannel === "Arena TV"
                   ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-500/20 border-b-2 border-purple-400"
                   : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
@@ -607,25 +622,25 @@ export default function ArenaChannelPlayer({
             <button
               type="button"
               onClick={() => setActiveChannel("Arena Kids")}
-              className={`flex items-center space-x-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none ${
+              className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none touch-manipulation ${
                 activeChannel === "Arena Kids"
                   ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-xl shadow-orange-500/20 border-b-2 border-orange-400"
                   : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
               }`}
             >
               <Smile className="w-4 h-4 text-orange-300 shrink-0" />
-              <span>Arena Kids Network 🧸</span>
+              <span>Arena Kids 🧸</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 p-1 rounded-xl text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-1.5 bg-black/50 border border-white/10 p-1 rounded-xl text-[11px] font-bold w-full sm:w-auto">
             <button
               type="button"
               onClick={() => {
                 setBroadcastMode("live_hls");
                 setHlsError(null);
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
                 broadcastMode === "live_hls"
                   ? isKidsChannel
                     ? "bg-orange-500 text-black font-black shadow"
@@ -633,12 +648,12 @@ export default function ArenaChannelPlayer({
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              {isKidsChannel ? "📡 Live Kids TV (HLS)" : "📡 Live Nick TV (HLS)"}
+              {isKidsChannel ? "📡 Live Kids TV" : "📡 Live Nick TV"}
             </button>
             <button
               type="button"
               onClick={() => setBroadcastMode("schedule")}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
                 broadcastMode === "schedule"
                   ? isKidsChannel
                     ? "bg-orange-500 text-black font-black shadow"
@@ -646,40 +661,42 @@ export default function ArenaChannelPlayer({
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              {isKidsChannel ? "🎬 Cartoon Schedule (Full Eps)" : "🎬 Show Schedule (Full Eps)"}
+              {isKidsChannel ? "🎬 Cartoon Schedule" : "🎬 Show Schedule"}
             </button>
           </div>
         </div>
 
         {/* LIVE HLS FEED CHIPS (Available on BOTH Arena TV & Arena Kids!) */}
         {isLiveHlsMode && (
-          <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-white/5">
-            <span className={`text-[10px] font-mono font-bold uppercase ${isKidsChannel ? "text-orange-300" : "text-purple-300"}`}>
-              {isKidsChannel ? "Kids Channels:" : "Nickelodeon & Family Channels:"}
+          <div className="mt-3 pt-3 border-t border-white/5 space-y-2">
+            <span className={`block text-[10px] font-mono font-bold uppercase ${isKidsChannel ? "text-orange-300" : "text-purple-300"}`}>
+              {isKidsChannel ? "Tap to Switch Kids Channel:" : "Tap to Switch Nick & Family Channel:"}
             </span>
-            {activeFeedList.map((feed) => {
-              const active = selectedLiveFeed.id === feed.id;
-              return (
-                <button
-                  key={feed.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedLiveFeed(feed);
-                    setHlsError(null);
-                  }}
-                  className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    active
-                      ? isKidsChannel
-                        ? "bg-orange-500 text-black shadow"
-                        : "bg-purple-500 text-white shadow"
-                      : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white" : "bg-emerald-400 animate-pulse"}`} />
-                  <span>{feed.name}</span>
-                </button>
-              );
-            })}
+            <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap pb-1 scrollbar-thin">
+              {activeFeedList.map((feed) => {
+                const active = selectedLiveFeed.id === feed.id;
+                return (
+                  <button
+                    key={feed.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLiveFeed(feed);
+                      setHlsError(null);
+                    }}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer touch-manipulation shrink-0 flex items-center gap-1.5 ${
+                      active
+                        ? isKidsChannel
+                          ? "bg-orange-500 text-black shadow"
+                          : "bg-purple-500 text-white shadow"
+                        : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white" : "bg-emerald-400 animate-pulse"}`} />
+                    <span>{feed.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -687,9 +704,9 @@ export default function ArenaChannelPlayer({
       {/* MAIN TELEVISION CHASSIS */}
       <div className="space-y-4">
         <div className="bg-[#06070a] border-4 border-neutral-800 rounded-3xl p-3 sm:p-5 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] relative overflow-hidden">
-          {/* TV Bezel Top Status Bar */}
-          <div className="flex items-center justify-between pb-3 px-2 border-b border-white/10 mb-3 text-[10px] font-mono tracking-widest text-zinc-400 gap-2">
-            <div className="flex items-center space-x-2 min-w-0">
+          {/* TV Bezel Top Status Bar + Quick Prev/Next Channel Switcher */}
+          <div className="flex flex-wrap items-center justify-between pb-3 px-1 sm:px-2 border-b border-white/10 mb-3 text-[10px] font-mono tracking-widest text-zinc-400 gap-2">
+            <div className="flex items-center space-x-2 min-w-0 flex-1">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981] shrink-0" />
               <span className="text-white font-extrabold uppercase tracking-wider truncate">
                 {isLiveHlsMode
@@ -698,13 +715,47 @@ export default function ArenaChannelPlayer({
               </span>
             </div>
 
-            <div className="flex items-center space-x-3 shrink-0">
+            <div className="flex items-center space-x-1.5 shrink-0">
+              {isLiveHlsMode && activeFeedList.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
+                      const prevIdx = idx <= 0 ? activeFeedList.length - 1 : idx - 1;
+                      setSelectedLiveFeed(activeFeedList[prevIdx]);
+                      setHlsError(null);
+                    }}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center gap-1 cursor-pointer touch-manipulation"
+                    aria-label="Previous Live Feed"
+                  >
+                    <SkipBack className="w-3 h-3" />
+                    <span>Prev CH</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
+                      const nextIdx = (idx + 1) % activeFeedList.length;
+                      setSelectedLiveFeed(activeFeedList[nextIdx]);
+                      setHlsError(null);
+                    }}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg font-black flex items-center gap-1 cursor-pointer touch-manipulation ${
+                      isKidsChannel ? "bg-orange-500 text-black" : "bg-purple-500 text-white"
+                    }`}
+                    aria-label="Next Live Feed"
+                  >
+                    <span>Next CH</span>
+                    <SkipForward className="w-3 h-3" />
+                  </button>
+                </>
+              )}
               <span
                 className={`${
                   isKidsChannel
                     ? "bg-orange-950/60 border-orange-500/30 text-orange-300"
                     : "bg-purple-950/60 border-purple-500/30 text-purple-300"
-                } border px-2 py-0.5 rounded font-bold uppercase`}
+                } border px-2 py-0.5 rounded font-bold uppercase hidden sm:inline-block`}
               >
                 {isLiveHlsMode ? selectedLiveFeed.badge : `S${selectedSeason} E${selectedEpisode}`}
               </span>
@@ -808,7 +859,7 @@ export default function ArenaChannelPlayer({
 
             {/* Buffering badge for native HLS */}
             {isBuffering && isLiveHlsMode && !hlsError && (
-              <div className="absolute top-4 left-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-purple-500/30 text-purple-200 text-[11px] font-mono flex items-center gap-2">
+              <div className="pointer-events-none absolute bottom-14 left-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-purple-500/30 text-purple-200 text-[11px] font-mono flex items-center gap-2">
                 <Activity className="w-3.5 h-3.5 animate-spin" />
                 <span>Buffering 24/7 Live Broadcast...</span>
               </div>
