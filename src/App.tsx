@@ -121,6 +121,7 @@ const FootballCenter = lazy(() => import("./components/FootballCenter"));
 const WildlifeDocumentariesHub = lazy(() => import("./components/WildlifeDocumentariesHub"));
 const AppAcquisitionModal = lazy(() => import("./components/AppAcquisitionModal"));
 const BirthdayTributeModal = lazy(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
+const JosephineTechAdModal = lazy(() => import("./components/JosephineTechAdModal"));
 const creatorPortrait = "/creator_portrait_1779886205227.png";
 
 // Module-level static state variables to ensure identity persistence across hot unmounts and hot-reloads
@@ -146,6 +147,24 @@ function safeSetStorage(key: string, value: string): void {
   } catch {
     // Restricted storage context
   }
+}
+
+async function safeReadJson<T = any>(res: Response, fallback: any = undefined): Promise<T> {
+  if (!res.ok) {
+    if (fallback !== undefined) return fallback;
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const ct = String(res.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/json") && !ct.includes("+json")) {
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      if (fallback !== undefined) return fallback;
+      throw new Error("Invalid JSON response");
+    }
+  }
+  return res.json() as Promise<T>;
 }
 
 function SportStreamPlayer({ url, title }: { url: string; title: string }) {
@@ -183,62 +202,157 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
         ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(url)}` 
         : url;
       
+      let retryTimer: ReturnType<typeof setTimeout> | null = null;
+      let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+      let destroyed = false;
+
       if (Hls.isSupported()) {
         hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
-          backBufferLength: 90,
-          manifestLoadingMaxRetry: 6, // Increase retries for unstable public streams
-          manifestLoadingRetryDelay: 1000,
+          enableWorker: false,
+          lowLatencyMode: false,
+          liveSyncDurationCount: 3,
+          liveMaxLatencyDurationCount: 10,
+          capLevelToPlayerSize: true,
+          abrEwmaDefaultEstimate: 1_200_000,
+          maxBufferLength: 24,
+          maxMaxBufferLength: 40,
+          backBufferLength: 60,
+          maxBufferHole: 1.0,
+          nudgeOffset: 0.3,
+          nudgeMaxRetry: 15,
+          manifestLoadingMaxRetry: 6,
+          manifestLoadingTimeOut: 15000,
+          manifestLoadingRetryDelay: 900,
           levelLoadingMaxRetry: 6,
-          levelLoadingRetryDelay: 1000,
+          levelLoadingTimeOut: 15000,
+          levelLoadingRetryDelay: 900,
           fragLoadingMaxRetry: 6,
-          fragLoadingRetryDelay: 1000
+          fragLoadingTimeOut: 20000,
+          fragLoadingRetryDelay: 800,
+          appendErrorMaxRetry: 6
         });
         hls.loadSource(finalUrl);
         hls.attachMedia(video);
-        
+
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           video.play().catch(e => {
             console.log("Hls playback auto-play request deferred", e);
           });
         });
-        
+
         let networkRetries = 0;
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) {
-            switch (data.type) {
-              case Hls.ErrorTypes.NETWORK_ERROR:
-                if (networkRetries < 3) {
-                  networkRetries++;
-                  hls?.startLoad();
-                } else if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
-                  autoDirectFallbackTriedRef.current = true;
-                  setUseProxy(false);
-                  hls?.destroy();
-                } else {
-                  setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
-                  hls?.destroy();
+        let mediaRecoveries = 0;
+        let lastTime = -1;
+        let stuckTicks = 0;
+
+        hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          networkRetries = 0;
+          mediaRecoveries = 0;
+          stuckTicks = 0;
+        });
+
+        watchdogTimer = setInterval(() => {
+          if (destroyed || !hls || video.paused || video.ended) return;
+          const ct = video.currentTime;
+          if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
+            stuckTicks++;
+            if (stuckTicks >= 2) {
+              const buffered = video.buffered;
+              let nudged = false;
+              for (let i = 0; i < buffered.length; i++) {
+                if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
+                  video.currentTime = buffered.start(i) + 0.15;
+                  video.play().catch(() => {});
+                  nudged = true;
+                  break;
                 }
-                break;
-              case Hls.ErrorTypes.MEDIA_ERROR:
-                console.warn("HLS media codec error, recovering...");
-                hls?.recoverMediaError();
-                break;
-              default:
-                console.error("Unrecoverable HLS error:", data);
-                if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
-                  autoDirectFallbackTriedRef.current = true;
-                  setUseProxy(false);
-                  hls?.destroy();
+              }
+              if (!nudged) {
+                hls.startLoad(-1);
+                video.play().catch(() => {});
+              }
+              if (stuckTicks >= 5) {
+                stuckTicks = 0;
+                if (hls.currentLevel > 0) {
+                  hls.currentLevel = 0;
                 } else {
-                  setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
-                  hls?.destroy();
+                  hls.recoverMediaError();
                 }
-                break;
+              }
             }
+          } else {
+            stuckTicks = 0;
+          }
+          lastTime = ct;
+        }, 2500);
+
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (destroyed) return;
+          if (!data.fatal) {
+            if (
+              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+              data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
+            ) {
+              const buffered = video.buffered;
+              if (buffered.length > 0) {
+                const ct = video.currentTime;
+                for (let i = 0; i < buffered.length; i++) {
+                  if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
+                    video.currentTime = buffered.start(i) + 0.15;
+                    video.play().catch(() => {});
+                    break;
+                  }
+                }
+              }
+            }
+            return;
+          }
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR:
+              if (networkRetries < 4) {
+                networkRetries++;
+                const delay = Math.min(2400, 600 * networkRetries);
+                if (retryTimer) clearTimeout(retryTimer);
+                retryTimer = setTimeout(() => {
+                  if (!destroyed) hls?.startLoad(-1);
+                }, delay);
+              } else if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
+                autoDirectFallbackTriedRef.current = true;
+                setUseProxy(false);
+                hls?.destroy();
+              } else {
+                setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
+                hls?.destroy();
+              }
+              break;
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              if (mediaRecoveries < 3) {
+                mediaRecoveries++;
+                hls?.recoverMediaError();
+              } else {
+                setLoadError("Stream media decoder hit an interruption. Please try another backup server.");
+                hls?.destroy();
+              }
+              break;
+            default:
+              if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
+                autoDirectFallbackTriedRef.current = true;
+                setUseProxy(false);
+                hls?.destroy();
+              } else {
+                setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
+                hls?.destroy();
+              }
+              break;
           }
         });
+        const prevCleanup = () => {
+          destroyed = true;
+          if (retryTimer) clearTimeout(retryTimer);
+          if (watchdogTimer) clearInterval(watchdogTimer);
+          hls?.destroy();
+        };
+        return prevCleanup;
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         const onLoadedMetadata = () => {
           video.play().catch(e => console.log("HTML5 native video autoplay trace:", e));
@@ -372,7 +486,7 @@ function MaintenanceView({ title, icon: Icon }: { title: string; icon: any }) {
           {/* Animated Central Core */}
           <div className="relative">
             <div className="absolute inset-0 rounded-full bg-amber-500/20 blur-xl animate-pulse"></div>
-            <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-500 via-yellow-500 to-rose-500 p-[1px] flex items-center justify-center relative">
+            <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-500 via-yellow-500 to-amber-500 p-[1px] flex items-center justify-center relative">
               <div className="w-full h-full bg-zinc-950 rounded-full flex items-center justify-center">
                 <Icon className="w-10 h-10 text-amber-500 animate-pulse" />
               </div>
@@ -397,8 +511,8 @@ function MaintenanceView({ title, icon: Icon }: { title: string; icon: any }) {
             <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed font-sans">
               Dear Valued Subscriber, we deeply apologize for any temporary inconvenience. To ensure you receive the most stable, high-definition, and buffer-free broadcasting experience possible, our engineers are currently migrating to upgraded premium satellite transponders and optimizing our direct streaming links.
             </p>
-            <p className="text-xs sm:text-sm font-semibold text-rose-400 font-sans flex items-center justify-center gap-2">
-              <Heart className="w-4 h-4 text-rose-500 fill-rose-500 animate-pulse shrink-0" />
+            <p className="text-xs sm:text-sm font-semibold text-amber-400 font-sans flex items-center justify-center gap-2">
+              <Heart className="w-4 h-4 text-amber-400 fill-rose-500 animate-pulse shrink-0" />
               Your uninterrupted premium entertainment is our utmost priority.
             </p>
           </div>
@@ -871,7 +985,7 @@ export default function App() {
       const q = encodeURIComponent(query);
       const c = encodeURIComponent(cat.toLowerCase());
       const res = await fetch(`/api/sports/scrape-live?category=${c}&search=${q}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.success && Array.isArray(data.results) && data.results.length > 0) {
         setLiveMatches(prev => {
           const existingIds = new Set(prev.map(m => m.id));
@@ -1628,9 +1742,9 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isAiDirectorActive, isAmbientGlowActive, activePlayerTitle]);
 
-  // Acoustic Beat Sync & Music Tone Pulse Engine - skip high-frequency state ticks on mobile devices to keep scrolling & touch responsive
+  // Acoustic Beat Sync & Music Tone Pulse Engine - active only during desktop playback with throttled cadence
   useEffect(() => {
-    if (!isAmbientGlowActive || ambilightPulseMode === "off" || isMobileDevice()) {
+    if (!isAmbientGlowActive || !playerType || ambilightPulseMode === "off" || isMobileDevice()) {
       setFlickerMultiplier(1.0);
       return;
     }
@@ -1641,7 +1755,7 @@ export default function App() {
         const time = Date.now() / 1200;
         const breath = 0.85 + Math.sin(time * Math.PI) * 0.25;
         setFlickerMultiplier(breath);
-      }, 420);
+      }, 1400);
       return () => clearInterval(interval);
     }
 
@@ -1656,7 +1770,7 @@ export default function App() {
         const rapidTrebleSpikes = Math.random() > 0.72 ? (0.20 + Math.random() * 0.40) : 0;
         const dynamicPulse = 0.55 + (baseBeat * 0.28) + subBass + vocalHarmonics + rapidTrebleSpikes;
         setFlickerMultiplier(Math.max(0.25, Math.min(2.4, dynamicPulse)));
-      }, 380);
+      }, 1100);
       return () => clearInterval(interval);
     }
 
@@ -1669,7 +1783,7 @@ export default function App() {
         const steadyHum = 0.30 + Math.sin(time * 4.5) * 0.15;
         const dynamicPulse = steadyHum + bassKick;
         setFlickerMultiplier(Math.max(0.15, Math.min(2.7, dynamicPulse)));
-      }, 380);
+      }, 1100);
       return () => clearInterval(interval);
     }
 
@@ -1697,10 +1811,10 @@ export default function App() {
           const wave = 0.90 + Math.sin(time * 0.4) * 0.22;
           setFlickerMultiplier(wave);
         }
-      }, 400);
+      }, 1200);
       return () => clearInterval(interval);
     }
-  }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene]);
+  }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene, playerType]);
 
   // Dynamic Cinematic Scene Sequencer - automatically rotates scenes during playback
   useEffect(() => {
@@ -2100,8 +2214,7 @@ export default function App() {
   const [currentEmbedServer, setCurrentEmbedServer] = useState<string>(() => {
     const saved = safeGetStorage("arena_default_server");
     if (saved) {
-      const norm = normalizeServerId(saved);
-      if (norm !== "twoembed" && norm !== "moviesapi") return norm;
+      return normalizeServerId(saved);
     }
     return "nontongo";
   });
@@ -2406,9 +2519,9 @@ export default function App() {
         await setDoc(docRef, {
           visitorId: effectiveVisitorId,
           lastActiveAt: new Date().toISOString(),
-          activeTab: activeTab || "movies",
-          activeMedia: currentMediaTrackName,
-          device: browserName,
+          activeTab: String(activeTab || "movies").slice(0, 60),
+          activeMedia: String(currentMediaTrackName || "Browsing Home").slice(0, 190),
+          device: String(browserName || "Unknown Browser").slice(0, 115),
           timestamp: Date.now()
         }, { merge: true });
       } catch (err) {
@@ -2585,6 +2698,8 @@ export default function App() {
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false);
   const [updateStatusNotice, setUpdateStatusNotice] = useState<string | null>(null);
   const [isBirthdayModalOpen, setIsBirthdayModalOpen] = useState(false);
+  const [showJosephineAd, setShowJosephineAd] = useState<boolean>(true);
+  const [josephineAdContext, setJosephineAdContext] = useState<"launch" | "signup" | "login">("launch");
   const initialBuildHashRef = useRef<string | null>(null);
 
   // Auto-check version endpoint on load & app resume to detect only genuine new server deployments
@@ -4230,7 +4345,7 @@ export default function App() {
       try {
         // Query TMDB Movie search
         const movieRes = await fetch(`/api/movies/search?query=${encodeURIComponent(comingSoonQuery)}`);
-        const movieData = await movieRes.json();
+        const movieData = await safeReadJson(movieRes, {});
         const movies = (movieData.results || []).map((m: any) => ({
           id: m.id,
           title: m.title,
@@ -4246,7 +4361,7 @@ export default function App() {
 
         // Query TMDB TV search
         const tvRes = await fetch(`/api/tv/search?query=${encodeURIComponent(comingSoonQuery)}`);
-        const tvData = await tvRes.json();
+        const tvData = await safeReadJson(tvRes, {});
         const tvs = (tvData.results || []).map((t: any) => {
           let relDate = "TBA / On Standby";
           let relRaw = "";
@@ -4360,7 +4475,7 @@ export default function App() {
     try {
       const endpoint = item.type === "series" ? `/api/tv/details/${item.id}` : `/api/movies/details/${item.id}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       
       let foundKey = "";
       if (data.videos?.results) {
@@ -4985,8 +5100,7 @@ export default function App() {
       if (
         targetUrl.startsWith("/api/video/file-stream") ||
         targetUrl.startsWith("/api/music/stream") ||
-        targetUrl.startsWith("/api/music/proxy") ||
-        targetUrl.startsWith("/api/media/proxy")
+        targetUrl.startsWith("/api/music/proxy")
       ) {
         const probeController = new AbortController();
         const probeTimeout = setTimeout(() => probeController.abort(), 12000);
@@ -5236,6 +5350,7 @@ export default function App() {
         const res = await fetch(`/api/sync/poll/${tvPairCode}`, {
           headers: { Authorization: `Bearer ${idToken}` }
         });
+        if (!res.ok) return;
         const data = await res.json();
         if (data.success && data.state) {
           const { activeMedia, playbackState, currentTime } = data.state;
@@ -5480,7 +5595,7 @@ export default function App() {
     setIsYoutubeMoviesLoading(true);
     try {
       const res = await fetch(`/api/youtube-movies/search?query=${encodeURIComponent(query)}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setYoutubeMovies(data.results || []);
     } catch (e) {
       console.warn("Error loaded youtube movie stream elements: ", e);
@@ -5703,7 +5818,7 @@ export default function App() {
     setIsActorLoading(true);
     try {
       const res = await fetch(`/api/actor/search?query=${encodeURIComponent(query)}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.actor) {
         setSearchedActor(data.actor);
         setActorCredits(data.credits || []);
@@ -5841,7 +5956,7 @@ export default function App() {
         ? `/api/movies/search?query=${encodeURIComponent(query)}&page=1` 
         : `/api/movies/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setMovies(data.results || []);
       setIsTMDBConfigured(data.configured !== false);
     } catch (e) {
@@ -5860,7 +5975,7 @@ export default function App() {
         ? `/api/movies/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}` 
         : `/api/movies/popular?page=${nextPage}&genre=${activeMovieGenre}&sort=${activeMovieSort}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setMovies(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -5914,7 +6029,7 @@ export default function App() {
         ? `/api/animations/search?query=${encodeURIComponent(query)}&page=1` 
         : "/api/animations/popular?page=1";
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       const results = (data.results || []).filter((item: any) => !isAsianOrAnime(item));
       setAnimations(results);
     } catch (e) {
@@ -5932,7 +6047,7 @@ export default function App() {
         ? `/api/cartoons/search?query=${encodeURIComponent(query)}&page=1` 
         : "/api/cartoons/popular?page=1";
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       const results = (data.results || []).filter((item: any) => !isAsianOrAnime(item));
       setCartoons(results);
     } catch (e) {
@@ -5951,7 +6066,7 @@ export default function App() {
         ? `/api/cartoons/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/cartoons/popular?page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         const cleanResults = data.results.filter((item: any) => !isAsianOrAnime(item));
         setCartoons(prev => {
@@ -5975,7 +6090,7 @@ export default function App() {
         ? `/api/anime/search?query=${encodeURIComponent(query)}&page=1` 
         : "/api/anime/popular?page=1";
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setAnimeList(data.results || []);
     } catch (e) {
       console.error(e);
@@ -5993,7 +6108,7 @@ export default function App() {
         ? `/api/anime/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/anime/popular?page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setAnimeList(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6016,7 +6131,7 @@ export default function App() {
         ? `/api/kdrama/search?query=${encodeURIComponent(query)}&page=1` 
         : `/api/kdrama/popular?category=${encodeURIComponent(category)}&page=1`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setKdramaList(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6034,7 +6149,7 @@ export default function App() {
         ? `/api/kdrama/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/kdrama/popular?category=${encodeURIComponent(kdramaCategoryFilter)}&page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setKdramaList(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6057,7 +6172,7 @@ export default function App() {
         ? `/api/reality/search?query=${encodeURIComponent(query)}&page=1` 
         : "/api/reality/popular?page=1";
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setRealityList(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6075,7 +6190,7 @@ export default function App() {
         ? `/api/reality/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/reality/popular?page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setRealityList(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6098,7 +6213,7 @@ export default function App() {
         ? `/api/short_films/search?query=${encodeURIComponent(query)}&page=1` 
         : "/api/short_films/popular?page=1";
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setShortFilmsList(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6116,7 +6231,7 @@ export default function App() {
         ? `/api/short_films/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/short_films/popular?page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setShortFilmsList(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6140,7 +6255,7 @@ export default function App() {
         ? `/api/highschool/search?query=${encodeURIComponent(query)}&page=1` 
         : `/api/highschool/popular?page=1${catParam}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setHighSchoolList(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6159,7 +6274,7 @@ export default function App() {
         ? `/api/highschool/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/highschool/popular?page=${nextPage}${catParam}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setHighSchoolList(prev => {
           const ids = new Set(prev.map(m => String(m.id)));
@@ -6183,7 +6298,7 @@ export default function App() {
         ? `/api/animations/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/animations/popular?page=${nextPage}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setAnimations(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6243,7 +6358,7 @@ export default function App() {
         ? `/api/tv/search?query=${encodeURIComponent(cleanQuery)}&page=1`
         : `/api/tv/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setTvShows(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6261,7 +6376,7 @@ export default function App() {
         ? `/api/tv/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
         : `/api/tv/popular?page=${nextPage}&genre=${activeTvGenre}&sort=${activeTvSort}`;
       const res = await fetch(endpoint);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setTvShows(prev => {
           const ids = new Set(prev.map(m => m.id));
@@ -6512,7 +6627,7 @@ export default function App() {
       const cat = swahiliCategoryFilter || "all";
       const djFilter = activeDjFilter || "";
       const res = await fetch(`/api/local-movies?query=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&genre=${encodeURIComponent(cat)}&dj=${encodeURIComponent(djFilter)}&page=${nextPage}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (data.results && data.results.length > 0) {
         setLocalMovies(prev => {
           const ids = new Set(prev.map(m => m.youtubeId || m.id));
@@ -6548,7 +6663,7 @@ export default function App() {
     setIsSongsLoading(true);
     try {
       const res = await fetch(`/api/music/search?query=${encodeURIComponent(query || "Trending hits 2026")}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       setSongs(data.results || []);
       setIsYouTubeConfigured(data.configured !== false);
     } catch (e) {
@@ -6563,7 +6678,7 @@ export default function App() {
     try {
       setMovieTrailerKey(null);
       const res = await fetch(`/api/tv/details/${id}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       if (
         data &&
         data.media_type === "movie" &&
@@ -6644,7 +6759,7 @@ export default function App() {
     setMovieTrailerKey(null);
     try {
       const res = await fetch(`/api/movies/details/${id}`);
-      const data = await res.json();
+      const data = await safeReadJson(res, {});
       
       // Only pivot to TV details if backend actually returned a multi-season TV series
       if (
@@ -6778,7 +6893,7 @@ export default function App() {
     // Non-blocking background fetch for supplemental metadata if not cached yet
     if (!resolvedImdbId) {
       fetch(`/api/movies/details/${movie.id}`)
-        .then(res => res.json())
+        .then(res => safeReadJson(res, {}))
         .then(data => {
           if (data && data.imdb_id) {
             setPlayingMovieImdbId(data.imdb_id);
@@ -6843,7 +6958,7 @@ export default function App() {
       setPlayingTvDetails(tvDetails);
     } else if (!playingTvDetails || (playingTvDetails.id !== numericShowId && Number(playingTvDetails.id) !== Number(numericShowId))) {
       fetch(`/api/tv/details/${numericShowId}`)
-        .then(res => res.json())
+        .then(res => safeReadJson(res, {}))
         .then(data => {
           if (data && !data.error) {
             setPlayingTvDetails(data);
@@ -7047,7 +7162,7 @@ export default function App() {
         const res = await fetch(
           `/api/arena-tv/episode-stream?title=${encodeURIComponent(cleanTitle)}&season=${selectedSeason}&episode=${selectedEpisode}`
         );
-        const data = await res.json();
+        const data = await safeReadJson(res, {});
         setSandboxMirrorState({
           loading: false,
           youtubeId: data.youtubeId || null,
@@ -7061,7 +7176,7 @@ export default function App() {
         const res = await fetch(
           `/api/movies/sandbox-fallback?title=${encodeURIComponent(cleanTitle)}&type=movie&year=${encodeURIComponent(year)}`
         );
-        const data = await res.json();
+        const data = await safeReadJson(res, {});
         setSandboxMirrorState({
           loading: false,
           youtubeId: data.youtubeId || null,
@@ -7412,12 +7527,12 @@ export default function App() {
     try {
       // First try searching tv
       const tvRes = await fetch(`/api/tv/search?query=${encodeURIComponent(rec.title)}`);
-      const tvData = await tvRes.json();
+      const tvData = await safeReadJson(tvRes, {});
       const tvMatch = tvData.results?.find((t: any) => t.name?.toLowerCase() === rec.title.toLowerCase() || t.title?.toLowerCase() === rec.title.toLowerCase()) || tvData.results?.[0];
       
       // Also try movie
       const movieRes = await fetch(`/api/movies/search?query=${encodeURIComponent(rec.title)}`);
-      const movieData = await movieRes.json();
+      const movieData = await safeReadJson(movieRes, {});
       const movieMatch = movieData.results?.find((m: any) => m.title?.toLowerCase() === rec.title.toLowerCase()) || movieData.results?.[0];
       
       const isTvHeuristic = tvMatch && (
@@ -7926,7 +8041,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           }, 300);
         } else {
           fetch(`/api/movies/search?query=${encodeURIComponent(movieQuery)}`)
-            .then(res => res.json())
+            .then(res => safeReadJson(res, {}))
             .then(data => {
               if (data.results && data.results.length > 0) {
                 handlePlayMovie(data.results[0]);
@@ -8061,7 +8176,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           <div className="pt-2 border-t border-white/5 flex flex-col items-stretch">
             <button
               onClick={handlePlayDirectly}
-              className="w-full py-2 px-3.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center space-x-1.5 cursor-pointer shadow-lg active:scale-95 transition-all outline-none"
+              className="w-full py-2 px-3.5 bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-700 hover:to-amber-500 text-white font-bold text-[11px] uppercase tracking-wider rounded-xl flex items-center justify-center space-x-1.5 cursor-pointer shadow-lg active:scale-95 transition-all outline-none"
             >
               <Film className="w-3.5 h-3.5 text-white shrink-0 animate-pulse" />
               <span>Watch Recommended Movie Now 🎬</span>
@@ -8118,7 +8233,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       <div id="arena-tv-receiver" className="min-h-screen bg-[#020204] text-white flex flex-col justify-between font-sans relative overflow-x-clip select-none antialiased">
         {/* Neon Ambient Background */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-red-900/10 rounded-full blur-[140px] pointer-events-none"></div>
-        <div className="absolute -top-10 -right-10 w-[400px] h-[400px] bg-cyan-600/5 rounded-full blur-[140px] pointer-events-none"></div>
+        <div className="absolute -top-10 -right-10 w-[400px] h-[400px] bg-amber-500/5 rounded-full blur-[140px] pointer-events-none"></div>
 
         {/* Header */}
         <div className="w-full border-b border-white/10 px-8 py-5 flex items-center justify-between bg-black/80 backdrop-blur-md z-10">
@@ -8138,13 +8253,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Direct TV Browse Mode Toggle button */}
             <button 
               onClick={() => setTvDirectBrowseMode(!tvDirectBrowseMode)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase transition-all duration-150 flex items-center space-x-1.5 cursor-pointer border ${tvDirectBrowseMode ? "bg-red-650 hover:bg-red-700 text-white border-red-500/25" : "bg-cyan-500/10 border-cyan-500/25 text-cyan-400 hover:bg-cyan-500/20"}`}
+              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase transition-all duration-150 flex items-center space-x-1.5 cursor-pointer border ${tvDirectBrowseMode ? "bg-red-600 hover:bg-red-700 text-white border-red-500/25" : "bg-amber-500/10 border-amber-500/25 text-amber-400 hover:bg-amber-500/20"}`}
             >
               <Tv className="w-3.5 h-3.5" />
               <span>{tvDirectBrowseMode ? "📺 Return to Cast Pairing" : "📁 Browse & Search TV directly"}</span>
             </button>
-            <span className="flex items-center space-x-1.5 bg-cyan-950/40 border border-cyan-500/20 text-cyan-400 font-mono text-[10px] uppercase font-bold px-3.5 py-1.5 rounded-full shadow-inner animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-cyan-400"></span>
+            <span className="flex items-center space-x-1.5 bg-neutral-900/40 border border-amber-500/20 text-amber-400 font-mono text-[10px] uppercase font-bold px-3.5 py-1.5 rounded-full shadow-inner animate-pulse">
+              <span className="w-2 h-2 rounded-full bg-amber-400"></span>
               <span>● Status Room Active</span>
             </span>
           </div>
@@ -8171,31 +8286,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="flex flex-wrap items-center gap-2">
                   <button 
                     onClick={() => setTvCategoryFilter("all")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "all" ? "bg-cyan-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "all" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
                   >
                     All Collection
                   </button>
                   <button 
                     onClick={() => setTvCategoryFilter("commentary")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "commentary" ? "bg-red-650 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "commentary" ? "bg-red-600 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
                   >
                     Swahili Commentaries
                   </button>
                   <button 
                     onClick={() => setTvCategoryFilter("movies")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "movies" ? "bg-indigo-650 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "movies" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
                   >
                     Hollywood Blockbusters
                   </button>
                   <button 
                     onClick={() => setTvCategoryFilter("animations")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "animations" ? "bg-pink-650 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "animations" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
                   >
                     Animes/Cartoons
                   </button>
                   <button 
                     onClick={() => setTvCategoryFilter("tv")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "tv" ? "bg-purple-650 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "tv" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
                   >
                     TV Series & Shows
                   </button>
@@ -8267,9 +8382,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* 1. SWAHILI COMMENTARIES */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "commentary") && (
                   <div className="space-y-3">
-                    <h4 className="text-xs font-black text-cyan-400 uppercase tracking-widest border-b border-cyan-500/20 pb-1 flex items-center space-x-1.5">
+                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
                       <span>🔥 Swahili Commentaries (DJ translations)</span>
-                      <span className="text-[10px] bg-cyan-950/40 border border-cyan-500/20 px-2 py-0.5 rounded text-white font-mono">{localMovies.length} videos</span>
+                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{localMovies.length} videos</span>
                     </h4>
                     
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
@@ -8282,28 +8397,27 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handlePlayLocalMovie(lm);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-cyan-500/35 p-3 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-3 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
                           >
                             <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-neutral-950">
                               <img 
                                 src={lm.thumbnail} 
                                 alt={lm.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                               <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
-                                <Play className="w-10 h-10 text-cyan-400 fill-cyan-400 animate-pulse bg-black/60 p-2.5 rounded-full" />
+                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 animate-pulse bg-black/60 p-2.5 rounded-full" />
                               </div>
                               <span className="absolute bottom-2.5 right-2.5 bg-black/85 px-2.5 py-0.5 rounded font-mono text-[9px] text-gray-200">
                                 {lm.duration}
                               </span>
                             </div>
                             <div className="mt-3.5 space-y-1">
-                              <h5 className="text-sm font-black text-white leading-snug line-clamp-1 group-hover:text-cyan-400 transition-colors">
+                              <h5 className="text-sm font-black text-white leading-snug line-clamp-1 group-hover:text-amber-400 transition-colors">
                                 {lm.title}
                               </h5>
                               <div className="flex items-center justify-between text-[10.5px] text-gray-400 font-mono">
-                                <span className="bg-red-650/10 text-red-400 px-2.5 py-0.5 border border-red-500/25 rounded font-bold uppercase truncate max-w-[120px]">
+                                <span className="bg-red-600/10 text-red-400 px-2.5 py-0.5 border border-red-500/25 rounded font-bold uppercase truncate max-w-[120px]">
                                   {lm.dj} Swahili
                                 </span>
                                 <span>{lm.views} views</span>
@@ -8318,9 +8432,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* 2. HOLLYWOOD BLOCKBUSTERS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "movies") && (
                   <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-[#818cf8] uppercase tracking-widest border-b border-indigo-500/20 pb-1 flex items-center space-x-1.5">
+                    <h4 className="text-xs font-black text-[#818cf8] uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
                       <span>🍿 Hollywood Blockbusters</span>
-                      <span className="text-[10px] bg-indigo-950/40 border border-indigo-500/20 px-2 py-0.5 rounded text-white font-mono">{movies.length} titles</span>
+                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{movies.length} titles</span>
                     </h4>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
@@ -8333,24 +8447,23 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handlePlayMovie(m);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-indigo-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
                           >
                             <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 shadow-inner">
                               <img 
                                 src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
                                 alt={m.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                               <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Play className="w-10 h-10 text-indigo-400 fill-indigo-400 bg-black/60 p-2.5 rounded-full" />
+                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
                               <span className="absolute top-2.5 right-2 rounded bg-amber-500 text-black px-1.5 py-0.5 font-sans font-black text-[9px]">
                                 ⭐ {m.vote_average.toFixed(1)}
                               </span>
                             </div>
                             <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-indigo-400">
+                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title}
                               </h5>
                               <p className="text-[10px] text-gray-500 font-mono mt-0.5">{m.release_date?.slice(0, 4) || "Premium Stream"}</p>
@@ -8364,9 +8477,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* 3. ANIMES & CARTOONS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "animations") && animations.length > 0 && (
                   <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-pink-400 uppercase tracking-widest border-b border-pink-500/20 pb-1 flex items-center space-x-1.5">
+                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
                       <span>🌸 Cartoons & Anime Collection</span>
-                      <span className="text-[10px] bg-pink-950/40 border border-pink-500/20 px-2 py-0.5 rounded text-white font-mono">{animations.length} series</span>
+                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{animations.length} series</span>
                     </h4>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
@@ -8379,21 +8492,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handlePlayMovie(m);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-pink-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
                           >
                             <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950">
                               <img 
                                 src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
                                 alt={m.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                               <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Play className="w-10 h-10 text-pink-400 fill-pink-400 bg-black/60 p-2.5 rounded-full" />
+                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
                             </div>
                             <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-pink-400">
+                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title}
                               </h5>
                               <p className="text-[10px] text-gray-500 font-mono mt-0.5">Kids Special</p>
@@ -8407,9 +8519,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* 4. HOLLYWOOD TV SHOWS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "tv") && tvShows.length > 0 && (
                   <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-[#a855f7] uppercase tracking-widest border-b border-purple-500/20 pb-1 flex items-center space-x-1.5">
+                    <h4 className="text-xs font-black text-[#a855f7] uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
                       <span>📺 Hollywood TV Series & Shows</span>
-                      <span className="text-[10px] bg-purple-950/40 border border-purple-500/20 px-2 py-0.5 rounded text-white font-mono">{tvShows.length} series</span>
+                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{tvShows.length} series</span>
                     </h4>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
@@ -8422,21 +8534,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handlePlayTvEpisode(m.id, m.name || m.title || "TV Episode", 1, 1);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-purple-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
                           >
                             <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950">
                               <img 
                                 src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
                                 alt={m.title || m.name} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                               <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Play className="w-10 h-10 text-purple-400 fill-purple-400 bg-black/60 p-2.5 rounded-full" />
+                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
                             </div>
                             <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-purple-400">
+                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title || m.name}
                               </h5>
                               <p className="text-[10px] text-gray-500 font-mono mt-0.5">TV Series</p>
@@ -8464,7 +8575,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 />
                 <div className="absolute bottom-0 left-0 w-full bg-black/80 backdrop-blur-md px-6 py-3 border-t border-white/5 flex items-center justify-between text-xs font-mono">
                   <span className="text-gray-400 truncate max-w-lg text-left">📺 Casting: <strong className="text-white uppercase text-sm ml-1 font-bold">{activePlayerTitle}</strong></span>
-                  <span className="text-cyan-400 uppercase animate-pulse font-bold">Sync Active (Master Feed)</span>
+                  <span className="text-amber-400 uppercase animate-pulse font-bold">Sync Active (Master Feed)</span>
                 </div>
               </div>
 
@@ -8472,7 +8583,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="bg-[#090b11]/90 border border-white/5 rounded-2xl p-4 space-y-3 shadow-xl backdrop-blur-md">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2 border-b border-white/5 text-xs font-semibold">
                   <div className="space-y-0.5">
-                    <span className="text-cyan-400 font-bold uppercase tracking-wider text-[10px] font-mono block">⚡ Stream Stuck or Hanging?</span>
+                    <span className="text-amber-400 font-bold uppercase tracking-wider text-[10px] font-mono block">⚡ Stream Stuck or Hanging?</span>
                     <p className="text-gray-400 font-normal">Use on-screen helpers below to switch servers or fix connection cache instantly.</p>
                   </div>
                   
@@ -8487,7 +8598,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <button 
                       onClick={handleReloadCurrentStream}
-                      className="px-3.5 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-cyan-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-cyan-500/20"
+                      className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-600 hover:to-amber-600 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-amber-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-amber-500/20"
                     >
                       <RefreshCw className="w-3.5 h-3.5 text-white shrink-0" />
                       <span>🔄 Reload Stream</span>
@@ -8498,7 +8609,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         href={sanitizeExternalUrl(activePlayerUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-emerald-500/20 inline-flex items-center"
+                        className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-700 hover:to-amber-600 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-emerald-500/20 inline-flex items-center"
                       >
                         <ExternalLink className="w-3.5 h-3.5 text-white shrink-0" />
                         <span>🚀 Open in New Tab (Bypass Block) ↗</span>
@@ -8560,16 +8671,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </div>
           ) : (
             /* STANDBY / ROOM PAIRING DETAILS FOR SMART TV SCREEN */
-            <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 gap-8 items-center bg-[#090b11]/80 border border-white/5 p-8 rounded-3xl shadow-2xl backdrop-blur-xl hover:border-cyan-500/25 transition-all">
+            <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 gap-8 items-center bg-[#090b11]/80 border border-white/5 p-8 rounded-3xl shadow-2xl backdrop-blur-xl hover:border-amber-500/25 transition-all">
               
               <div className="md:col-span-7 text-left space-y-6">
                 <div className="space-y-2">
-                  <span className="text-[10px] bg-red-650/10 text-red-500 border border-red-500/20 px-3 py-1 rounded-full uppercase tracking-widest font-mono font-bold inline-block">
+                  <span className="text-[10px] bg-red-600/10 text-red-500 border border-red-500/20 px-3 py-1 rounded-full uppercase tracking-widest font-mono font-bold inline-block">
                     Connected to Web Screen
                   </span>
                   <h2 className="text-3xl font-black text-white uppercase leading-tight mt-1">
                     Watch Arena AI Movies <br />
-                    <span className="text-cyan-400">On Your Big Screen</span>
+                    <span className="text-amber-400">On Your Big Screen</span>
                   </h2>
                 </div>
                 
@@ -8579,11 +8690,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center space-x-3.5 text-xs text-gray-300 bg-white/5 p-3 rounded-2xl border border-white/5">
-                    <span className="w-6 h-6 bg-cyan-600/10 border border-cyan-500/30 text-cyan-400 font-mono font-black rounded-lg flex items-center justify-center">1</span>
+                    <span className="w-6 h-6 bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black rounded-lg flex items-center justify-center">1</span>
                     <span>Point your smartphone camera at the QR code shown here.</span>
                   </div>
                   <div className="flex items-center space-x-3.5 text-xs text-gray-300 bg-white/5 p-3 rounded-2xl border border-white/5">
-                    <span className="w-6 h-6 bg-cyan-600/10 border border-cyan-500/30 text-cyan-400 font-mono font-black rounded-lg flex items-center justify-center">2</span>
+                    <span className="w-6 h-6 bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black rounded-lg flex items-center justify-center">2</span>
                     <span>Or type this manual Room code under your screen remote <strong className="text-white">'Code Manual'</strong> tab:</span>
                   </div>
                 </div>
@@ -8591,13 +8702,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="bg-neutral-950 px-5 py-4 border border-white/10 rounded-2xl flex items-center justify-between shadow-inner">
                   <div>
                     <p className="text-[10px] text-gray-500 font-mono uppercase font-bold tracking-wider mb-0.5 leading-none">Secure TV Pairing Code</p>
-                    <p className="text-3xl font-black font-mono text-cyan-400 mt-0.5 tracking-widest animate-pulse leading-none">{tvPairCode || "523908"}</p>
+                    <p className="text-3xl font-black font-mono text-amber-400 mt-0.5 tracking-widest animate-pulse leading-none">{tvPairCode || "523908"}</p>
                   </div>
                   <div className="flex flex-col items-end space-y-1">
                     <span className="text-[9.5px] uppercase font-mono text-gray-400 bg-white/5 border border-white/5 px-3 py-1.5 rounded-lg font-bold">Standby Ready</span>
                     <button 
                       onClick={() => setTvDirectBrowseMode(true)}
-                      className="text-[10px] font-mono text-cyan-400 hover:underline hover:text-cyan-300 font-bold"
+                      className="text-[10px] font-mono text-amber-400 hover:underline hover:text-amber-300 font-bold"
                     >
                       ⚡ Skip & Browse directly on TV
                     </button>
@@ -8606,14 +8717,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
 
               <div className="md:col-span-5 flex flex-col items-center justify-center space-y-4">
-                <div className="relative w-48 h-48 bg-white p-2 rounded-2xl shadow-2xl overflow-hidden border border-cyan-500/35 flex items-center justify-center">
-                  <div className="absolute top-0 left-0 w-full h-1 bg-cyan-500 animate-[bounce_2.5s_infinite] shadow-[0_0_12px_rgba(6,182,212,1)]" />
+                <div className="relative w-48 h-48 bg-white p-2 rounded-2xl shadow-2xl overflow-hidden border border-amber-500/35 flex items-center justify-center">
+                  <div className="absolute top-0 left-0 w-full h-1 bg-amber-500 animate-[bounce_2.5s_infinite] shadow-[0_0_12px_rgba(6,182,212,1)]" />
                   <img 
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
                     alt="TV Pairing QR"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                  />
+                    className="w-full h-full object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                 </div>
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] text-gray-300 font-mono truncate max-w-[240px] m-0">
@@ -8662,32 +8772,32 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         badge: "bg-amber-600 border-amber-400 text-white"
       },
       cyan: {
-        border: "border-cyan-500/40 focus:border-cyan-400",
-        text: "text-cyan-400",
-        placeholder: "placeholder-cyan-500/40",
-        bg: "bg-cyan-500/10",
-        badge: "bg-cyan-600 border-cyan-400 text-white"
+        border: "border-amber-500/40 focus:border-amber-400/40",
+        text: "text-amber-400",
+        placeholder: "placeholder-amber-500/40",
+        bg: "bg-amber-500/10",
+        badge: "bg-amber-500 border-amber-400/40 text-black"
       },
       rose: {
-        border: "border-rose-500/40 focus:border-rose-400",
-        text: "text-rose-400",
+        border: "border-amber-500/40 focus:border-amber-500/30",
+        text: "text-amber-400",
         placeholder: "placeholder-rose-500/40",
-        bg: "bg-rose-500/10",
-        badge: "bg-rose-600 border-rose-400 text-white"
+        bg: "bg-amber-500/10",
+        badge: "bg-amber-500 border-amber-500/30 text-black"
       },
       purple: {
-        border: "border-purple-500/40 focus:border-purple-400",
-        text: "text-purple-400",
-        placeholder: "placeholder-purple-500/40",
-        bg: "bg-purple-500/10",
-        badge: "bg-purple-600 border-purple-400 text-white"
+        border: "border-amber-500/40 focus:border-amber-400/40",
+        text: "text-amber-400",
+        placeholder: "placeholder-amber-500/40",
+        bg: "bg-amber-500/10",
+        badge: "bg-amber-500 border-amber-400/40 text-black"
       },
       blue: {
-        border: "border-blue-500/40 focus:border-blue-400",
-        text: "text-blue-400",
-        placeholder: "placeholder-blue-500/40",
-        bg: "bg-blue-500/10",
-        badge: "bg-blue-600 border-blue-400 text-white"
+        border: "border-amber-500/40 focus:border-amber-400/40",
+        text: "text-amber-400",
+        placeholder: "placeholder-amber-500/40",
+        bg: "bg-amber-500/10",
+        badge: "bg-amber-500 border-amber-400/40 text-black"
       },
       emerald: {
         border: "border-emerald-500/40 focus:border-emerald-400",
@@ -8697,11 +8807,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         badge: "bg-emerald-600 border-emerald-400 text-white"
       },
       teal: {
-        border: "border-teal-500/40 focus:border-teal-400",
-        text: "text-teal-400",
-        placeholder: "placeholder-teal-500/40",
-        bg: "bg-teal-500/10",
-        badge: "bg-teal-600 border-teal-400 text-white"
+        border: "border-amber-500/40 focus:border-amber-400/40",
+        text: "text-amber-400",
+        placeholder: "placeholder-amber-500/40",
+        bg: "bg-amber-500/10",
+        badge: "bg-amber-500 border-amber-400/40 text-black"
       },
       red: {
         border: "border-red-500/40 focus:border-red-400",
@@ -8928,15 +9038,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
       {/* 🚀 IN-APP SYSTEM UPDATE NOTIFICATION BANNER */}
       {isAppUpdateAvailable && !updateToastDismissed && (
-        <div id="system-update-banner" className="w-full bg-gradient-to-r from-cyan-950 via-blue-900 to-purple-950 border-b border-cyan-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs z-[100] shadow-xl backdrop-blur-md sticky top-0 animate-fadeIn">
+        <div id="system-update-banner" className="w-full bg-gradient-to-r from-[#0d1018] via-[#0d1018] to-[#0d1018] border-b border-amber-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs z-[100] shadow-xl backdrop-blur-md sticky top-0 animate-fadeIn">
           <div className="flex items-center space-x-3 min-w-0 flex-1">
-            <div className="p-2 bg-cyan-500/20 border border-cyan-400/40 rounded-xl text-cyan-300 shrink-0 animate-pulse">
-              <Sparkles className="w-4 h-4 text-cyan-300" />
+            <div className="p-2 bg-amber-500/20 border border-amber-400/40 rounded-xl text-amber-300 shrink-0 animate-pulse">
+              <Sparkles className="w-4 h-4 text-amber-300" />
             </div>
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center space-x-2 flex-wrap">
                 <span className="font-black text-white text-xs uppercase tracking-wider">🎉 New App Update Available!</span>
-                <span className="text-[10px] font-mono bg-cyan-500/20 text-cyan-300 px-2 py-0.5 rounded-md border border-cyan-500/30 font-bold">
+                <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-md border border-amber-500/30 font-bold">
                   {appVersionInfo?.version || "v2.7.0"}
                 </span>
               </div>
@@ -8949,7 +9059,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           <div className="flex items-center space-x-2 shrink-0">
             <button
               onClick={handleApplyAppUpdate}
-              className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-black rounded-xl text-xs transition-all shadow-lg hover:scale-105 active:scale-95 cursor-pointer flex items-center space-x-1.5"
+              className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-amber-500 hover:from-emerald-400 hover:to-amber-400 text-black font-black rounded-xl text-xs transition-all shadow-lg hover:scale-105 active:scale-95 cursor-pointer flex items-center space-x-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5 text-black animate-spin" />
               <span>Restart & Update Now 🚀</span>
@@ -8987,12 +9097,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       {/* 🔄 Full Screen Restarting Overlay */}
       {isRestartingApp && (
         <div className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-4 animate-fadeIn">
-          <div className="p-4 bg-cyan-500/20 border border-cyan-400/40 rounded-full animate-spin">
-            <RefreshCw className="w-10 h-10 text-cyan-400" />
+          <div className="p-4 bg-amber-500/20 border border-amber-400/40 rounded-full animate-spin">
+            <RefreshCw className="w-10 h-10 text-amber-400" />
           </div>
           <div className="space-y-1">
             <h2 className="text-xl font-black text-white">Restarting Movie Arena...</h2>
-            <p className="text-xs text-cyan-300 font-mono">Applying latest system updates, fresh cinema feeds & download patches...</p>
+            <p className="text-xs text-amber-300 font-mono">Applying latest system updates, fresh cinema feeds & download patches...</p>
           </div>
         </div>
       )}
@@ -9007,12 +9117,29 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </Suspense>
       )}
 
+      {/* Josephine Technologies Launch Ad (Appears on app open, signup, and login until closed with X) */}
+      {showJosephineAd && !isAppInitialLoading && (
+        <Suspense fallback={null}>
+          <JosephineTechAdModal
+            isOpen={showJosephineAd}
+            onClose={() => setShowJosephineAd(false)}
+            context={josephineAdContext}
+          />
+        </Suspense>
+      )}
+
       {!firebaseUser && !isAuthChecking ? (
         <AuthGate 
           onAuthenticated={(user, profile) => {
             setFirebaseUser(user);
             setAppProfile(profile);
             safeRemoveStorage("arena_guest_mode");
+            setJosephineAdContext("login");
+            setShowJosephineAd(true);
+          }}
+          onPromoTrigger={(ctx) => {
+            setJosephineAdContext(ctx);
+            setShowJosephineAd(true);
           }}
           onInstallApp={handleInstallApp}
           isPwaStandalone={isPwaStandalone}
@@ -9029,7 +9156,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
               <div className="flex items-center justify-between w-full md:w-auto gap-2">
                 <div className="flex items-center space-x-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse shrink-0"></span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
                   <span className="font-display font-medium text-xs tracking-wider text-gray-400 uppercase shrink-0">Theatre</span>
                   <span className="text-white font-semibold text-sm truncate">| {activePlayerTitle}</span>
                 </div>
@@ -9076,7 +9203,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <button 
                       onClick={handleAutoFixCurrentStream}
-                      className="px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-emerald-500/20"
+                      className="px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500 to-amber-500 hover:from-emerald-600 hover:to-amber-500 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-emerald-500/20"
                       title="Player stuck or showing 'Server Network Down'? Click to auto-heal and switch to the best reachable node instantly!"
                     >
                       <Sparkles className="w-3 h-3 text-white" />
@@ -9085,7 +9212,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     
                     <button 
                       onClick={handleAutoOptimizeSpeed}
-                      className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-amber-500/20"
+                      className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-600 hover:to-amber-500 text-white transition-all text-[10px] font-black uppercase flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-lg shadow-amber-500/20"
                       title="Hanging or buffering? Switch to the fastest online server node!"
                     >
                       <span>⚡ Next Fast Node</span>
@@ -9113,14 +9240,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </button>
                     <button 
                       onClick={() => handleSwitchLocalMovieServer("nocookie")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "nocookie" ? "bg-purple-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
+                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "nocookie" ? "bg-amber-500 text-black font-bold" : "hover:text-black hover:bg-white/5"}`}
                       title="Server 2: YouTube No-Cookie"
                     >
                       Server 2: No-Cookie 🔒
                     </button>
                     <button 
                       onClick={() => handleSwitchLocalMovieServer("piped")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "piped" ? "bg-cyan-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
+                      className={`px-2.5 py-1 rounded transition-all text-[10px] cursor-pointer ${localMoviePlayerServer === "piped" ? "bg-amber-500 text-black font-bold" : "hover:text-black hover:bg-white/5"}`}
                       title="Server 3: Piped Stream Proxy"
                     >
                       Server 3: Piped Stream ⚡
@@ -9133,20 +9260,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <span className="px-2 text-gray-400 text-[10px] hidden sm:inline-block">Servers (Bypass Error 153):</span>
                     <button 
                       onClick={() => handleSwitchMusicServer("youtube")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "youtube" ? "bg-red-650 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
+                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "youtube" ? "bg-red-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
                     >
                       Server 1: YouTube Video
                     </button>
                     <button 
                       onClick={() => handleSwitchMusicServer("piped")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "piped" ? "bg-pink-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
+                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "piped" ? "bg-amber-500 text-black font-bold" : "hover:text-black hover:bg-white/5"}`}
                       title="Clean Piped playback mirror"
                     >
                       Server 2: Piped Mirror 🎵
                     </button>
                     <button 
                       onClick={() => handleSwitchMusicServer("yewtu")}
-                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "yewtu" ? "bg-purple-600 text-white font-bold" : "hover:text-white hover:bg-white/5"}`}
+                      className={`px-2.5 py-1 rounded transition-all text-[10px] ${musicPlayerServer === "yewtu" ? "bg-amber-500 text-black font-bold" : "hover:text-black hover:bg-white/5"}`}
                       title="Privacy-enhanced YouTube No-Cookie embed"
                     >
                       Server 3: No-Cookie 🔒
@@ -9171,7 +9298,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   } 
                   target="_blank" 
                   rel="noopener noreferrer" 
-                  className="py-1.5 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-[11px] font-bold flex items-center space-x-1.5 transition-all cursor-pointer shadow-md"
+                  className="py-1.5 px-3 bg-amber-500 hover:bg-amber-400 text-white rounded-full text-[11px] font-bold flex items-center space-x-1.5 transition-all cursor-pointer shadow-md"
                 >
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   <span>Open Stream Direct</span>
@@ -9493,13 +9620,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <span className="text-amber-300/80 hidden md:inline">If video has embed restrictions:</span>
                           <button
                             onClick={() => handleSwitchLocalMovieServer("nocookie")}
-                            className="px-2 py-1 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded-lg transition-all cursor-pointer shadow"
+                            className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg transition-all cursor-pointer shadow"
                           >
                             Server 2 (No-Cookie) 🔒
                           </button>
                           <button
                             onClick={() => handleSwitchLocalMovieServer("piped")}
-                            className="px-2 py-1 bg-cyan-700 hover:bg-cyan-600 text-white font-bold rounded-lg transition-all cursor-pointer shadow"
+                            className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg transition-all cursor-pointer shadow"
                           >
                             Server 3 (Piped) ⚡
                           </button>
@@ -9568,8 +9695,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <img 
                             src={currentSong?.thumbnail || "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=400&q=80"} 
                             alt="Cover Art" 
-                            className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-luminosity"
-                          />
+                            className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-luminosity" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                           <div className="w-10 h-10 rounded-full bg-neutral-950 border-4 border-neutral-800 relative z-10 flex items-center justify-center">
                             <div className="w-3.5 h-3.5 rounded-full bg-emerald-400"></div>
                           </div>
@@ -9787,13 +9913,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               {/* 🤖 floating "Up Next" continuous Autoplay panel */}
               {playerType === "tv" && autoPlayNext && timeRemainingForAutoplay <= 15 && (
-                <div className="absolute bottom-16 right-6 z-30 max-w-xs bg-black/95 border-2 border-cyan-400 rounded-2xl p-4 shadow-2xl animate-fadeIn flex flex-col space-y-2.5 text-left">
+                <div className="absolute bottom-16 right-6 z-30 max-w-xs bg-black/95 border-2 border-amber-400/40 rounded-2xl p-4 shadow-2xl animate-fadeIn flex flex-col space-y-2.5 text-left">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/15 flex items-center justify-center font-mono font-bold text-base text-cyan-400 animate-pulse shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center font-mono font-bold text-base text-amber-400 animate-pulse shrink-0">
                       {timeRemainingForAutoplay}s
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[9px] text-cyan-400 font-extrabold uppercase tracking-widest leading-none mb-1">Up Next (Auto-Play)</p>
+                      <p className="text-[9px] text-amber-400 font-extrabold uppercase tracking-widest leading-none mb-1">Up Next (Auto-Play)</p>
                       <h6 className="text-[11px] text-zinc-100 font-black truncate">
                         S{selectedSeason} Ep {selectedEpisode + 1}
                       </h6>
@@ -9803,7 +9929,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="flex items-center gap-2 pt-1">
                     <button 
                       onClick={handlePlayNextEpisode} 
-                      className="flex-1 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
+                      className="flex-1 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
                     >
                       Play Now
                     </button>
@@ -10110,9 +10236,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* Smart Web TV Episode Auto-Advancer Assist Box */}
             {playerType === "tv" && (
-              <div className="mt-3.5 bg-gradient-to-r from-blue-950/40 via-[#0d1017] to-neutral-900/40 border border-cyan-500/20 rounded-xl p-3.5 flex flex-col md:flex-row items-center justify-between gap-3 shadow-lg select-none">
+              <div className="mt-3.5 bg-gradient-to-r from-[#0d1018] via-[#0d1017] to-neutral-900/40 border border-amber-500/20 rounded-xl p-3.5 flex flex-col md:flex-row items-center justify-between gap-3 shadow-lg select-none">
                 <div className="flex items-start sm:items-center space-x-2.5 text-left w-full">
-                  <span className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-400 flex items-center justify-center font-bold text-sm shrink-0">
+                  <span className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold text-sm shrink-0">
                     ⏭️
                   </span>
                   <div className="space-y-1.5 w-full">
@@ -10120,12 +10246,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <h5 className="text-xs font-bold text-white uppercase tracking-wider leading-none">
                         Continuous Play Active
                       </h5>
-                      <span className="text-[10px] bg-cyan-500/10 border border-cyan-500/30 font-mono text-cyan-400 font-bold px-2 py-0.5 rounded-md">
+                      <span className="text-[10px] bg-amber-500/10 border border-amber-500/30 font-mono text-amber-400 font-bold px-2 py-0.5 rounded-md">
                         ⏱️ Autoplay: {Math.floor(timeRemainingForAutoplay / 60)}m {timeRemainingForAutoplay % 60}s
                       </span>
                     </div>
                     <p className="text-[10px] text-gray-400 font-sans">
-                      Watching <span className="text-cyan-400 font-semibold">S{selectedSeason} E{selectedEpisode}</span>. Next event triggers automatically! Use buttons below to adjust runtime or simulate quick autoplay.
+                      Watching <span className="text-amber-400 font-semibold">S{selectedSeason} E{selectedEpisode}</span>. Next event triggers automatically! Use buttons below to adjust runtime or simulate quick autoplay.
                     </p>
                     
                     {/* Tiny inline controller for timer */}
@@ -10159,7 +10285,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             ...prev
                           ]);
                         }}
-                        className="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-650/40 text-cyan-300 border border-cyan-500/30 font-mono text-[9px] uppercase rounded-md transition-all cursor-pointer"
+                        className="px-2 py-1 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 border border-amber-500/30 font-mono text-[9px] uppercase rounded-md transition-all cursor-pointer"
                         title="Simulate end of show by setting timer to 10 seconds"
                       >
                         ⚡ Test Autoplay (10s)
@@ -10171,7 +10297,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="flex items-center space-x-2 w-full md:w-auto justify-end shrink-0">
                   <button
                     onClick={handlePlayNextEpisode}
-                    className="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 hover:scale-[1.02] text-white text-xs font-bold uppercase rounded-lg flex items-center space-x-1.5 cursor-pointer transition-all shadow-md w-full md:w-auto justify-center"
+                    className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-600 hover:to-amber-600 hover:scale-[1.02] text-white text-xs font-bold uppercase rounded-lg flex items-center space-x-1.5 cursor-pointer transition-all shadow-md w-full md:w-auto justify-center"
                   >
                     <span>Load Episode {selectedEpisode + 1}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -10182,7 +10308,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* VIP PLAYBACK RECOVERY & STREAM MIRROR NODES */}
             {(playerType === "movie" || playerType === "tv") && (
-              <div className="mt-4 p-4 bg-gradient-to-br from-[#0c0f17] to-[#04060b] border border-blue-500/20 rounded-xl space-y-3.5 shadow-xl animate-fadeIn">
+              <div className="mt-4 p-4 bg-gradient-to-br from-[#0c0f17] to-[#04060b] border border-amber-500/20 rounded-xl space-y-3.5 shadow-xl animate-fadeIn">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-white/5 pb-2.5 gap-2">
                   <div className="flex items-center space-x-2">
                     <span className={`w-2 h-2 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}></span>
@@ -10191,7 +10317,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </h4>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono font-medium text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-mono font-medium text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
                       {isCheckingServerHealth
                         ? "Checking 9 Nodes..."
                         : streamHealthSummary.checkedAt
@@ -10220,13 +10346,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                     <button
                       onClick={() => updateEmbedServer(normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "nontongo" : "vidsrc_fast")}
-                      className="flex-1 sm:flex-none px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-[11px] rounded-lg shadow-lg cursor-pointer transition-all active:scale-95 flex items-center justify-center space-x-1"
+                      className="flex-1 sm:flex-none px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-white font-extrabold text-[11px] rounded-lg shadow-lg cursor-pointer transition-all active:scale-95 flex items-center justify-center space-x-1"
                     >
                       <span>🚀 {normalizeServerId(currentEmbedServer) === "vidsrc_fast" ? "Switch to Server 6 (NontonGo VIP)" : "Switch to Server 2 (VidSrc Fast ⚡)"}</span>
                     </button>
                     <button
                       onClick={handleAutoFixCurrentStream}
-                      className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-[11px] rounded-lg shadow-md cursor-pointer transition-all active:scale-95 flex items-center space-x-1"
+                      className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white font-extrabold text-[11px] rounded-lg shadow-md cursor-pointer transition-all active:scale-95 flex items-center space-x-1"
                       title="Auto-fixes broken screens by switching to the best reachable cinema server"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-white" />
@@ -10296,7 +10422,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             )}
 
             {/* Cross-device blank stream rescue & browser compatibility bar */}
-            <div className="mt-3 p-4 bg-gradient-to-r from-amber-500/10 via-amber-950/20 to-blue-950/20 border border-amber-500/30 rounded-xl text-amber-100 text-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-left">
+            <div className="mt-3 p-4 bg-gradient-to-r from-amber-500/10 via-amber-950/20 to-[#0d1018] border border-amber-500/30 rounded-xl text-amber-100 text-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-left">
               <div className="space-y-1">
                 <span className="text-amber-300 font-black uppercase text-[10px] tracking-wider block">
                   📱 Screen Blank or Stuck on Phone / iPad / Private Browser?
@@ -10338,12 +10464,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* SERIES HUB DYNAMIC MULTIPLEX CONTROLS (NEXT/PREV/SEASON/EPISODES SELECTOR) */}
             {playerType === "tv" && (playingTvShow || selectedTvShow) && (
-              <div className="mt-4 p-4 bg-gradient-to-b from-[#090b11] to-[#030406] border border-blue-500/20 rounded-xl space-y-4 shadow-2xl animate-fadeIn">
+              <div className="mt-4 p-4 bg-gradient-to-b from-[#090b11] to-[#030406] border border-amber-500/20 rounded-xl space-y-4 shadow-2xl animate-fadeIn">
                 
                 {/* Header info */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-white/5 pb-3 gap-3">
                   <div className="flex items-center space-x-3">
-                    <div className="w-8 h-8 rounded-lg bg-blue-600/10 text-blue-400 flex items-center justify-center font-mono font-bold text-sm">
+                    <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center font-mono font-bold text-sm">
                       S{selectedSeason}
                     </div>
                     <div>
@@ -10351,19 +10477,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         Playing: {playingTvShow?.name || playingTvShow?.title || selectedTvShow?.name || selectedTvShow?.title || "TV Episode"}
                       </h4>
                       <p className="text-[10px] text-gray-400 font-mono">
-                        Active: <span className="text-blue-400 font-bold">Season {selectedSeason}, Episode {selectedEpisode}</span>
+                        Active: <span className="text-amber-400 font-bold">Season {selectedSeason}, Episode {selectedEpisode}</span>
                       </p>
                     </div>
                   </div>
 
                   {/* Nav Step Controls (Prev / Next Episode Buttons) */}
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto justify-end">
-                    <label className="flex items-center justify-center space-x-2 bg-[#0d1017] border border-white/5 hover:border-blue-500/20 px-3.5 py-1.5 rounded-lg text-[10.5px] font-mono font-bold text-gray-300 cursor-pointer transition-all select-none">
+                    <label className="flex items-center justify-center space-x-2 bg-[#0d1017] border border-white/5 hover:border-amber-500/20 px-3.5 py-1.5 rounded-lg text-[10.5px] font-mono font-bold text-gray-300 cursor-pointer transition-all select-none">
                       <input 
                         type="checkbox" 
                         checked={autoPlayNext} 
                         onChange={(e) => setAutoPlayNext(e.target.checked)} 
-                        className="rounded border-white/20 bg-neutral-950 text-blue-650 focus:ring-0 cursor-pointer accent-blue-600 w-3.5 h-3.5"
+                        className="rounded border-white/20 bg-neutral-950 text-amber-500 focus:ring-0 cursor-pointer accent-amber-500 w-3.5 h-3.5"
                       />
                       <span>Auto-Play Next</span>
                     </label>
@@ -10372,7 +10498,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <button
                         onClick={handlePlayPrevEpisode}
                         disabled={Number(selectedEpisode) <= 1 && Number(selectedSeason) <= 1}
-                        className="flex-grow sm:flex-grow-0 px-3 py-1.5 bg-[#0e111a] border border-white/10 hover:border-blue-500/40 text-xs text-gray-300 hover:text-white rounded-lg flex items-center justify-center space-x-1.5 transition-all text-center select-none cursor-pointer disabled:opacity-40 disabled:hover:border-white/10 disabled:cursor-not-allowed"
+                        className="flex-grow sm:flex-grow-0 px-3 py-1.5 bg-[#0e111a] border border-white/10 hover:border-amber-500/40 text-xs text-gray-300 hover:text-white rounded-lg flex items-center justify-center space-x-1.5 transition-all text-center select-none cursor-pointer disabled:opacity-40 disabled:hover:border-white/10 disabled:cursor-not-allowed"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
                         <span>Prev Episode</span>
@@ -10395,7 +10521,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           const nextSeasonExists = seasonsList.some((s: any) => Number(s.season_number) === curSeason + 1);
                           return isLastEpOfCurrentSeason && !nextSeasonExists && seasonsList.length > 0;
                         })()}
-                        className="flex-grow sm:flex-grow-0 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 hover:scale-[1.02] border border-blue-500/30 text-xs text-white font-bold rounded-lg flex items-center justify-center space-x-1.5 transition-all text-center select-none cursor-pointer disabled:opacity-40 disabled:hover:bg-blue-600 disabled:cursor-not-allowed"
+                        className="flex-grow sm:flex-grow-0 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 hover:scale-[1.02] border border-amber-500/30 text-xs text-white font-bold rounded-lg flex items-center justify-center space-x-1.5 transition-all text-center select-none cursor-pointer disabled:opacity-40 disabled:hover:bg-amber-500 disabled:cursor-not-allowed"
                       >
                         <span>Next Episode</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -10479,7 +10605,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handlePlayTvEpisode(activeShow.id, activeShow.name || activeShow.title, safeS, safeE);
                           }
                         }}
-                        className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-bold font-mono transition-all cursor-pointer shadow-sm active:scale-95"
+                        className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-white rounded text-xs font-bold font-mono transition-all cursor-pointer shadow-sm active:scale-95"
                       >
                         Play
                       </button>
@@ -10493,7 +10619,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         Season {selectedSeason} Episode Multiplex
                         {isSeasonEpisodesLoading ? " (Loading...)" : ""}:
                       </span>
-                      <span className="text-[9px] font-mono text-blue-400">Tap any episode to stream instantly</span>
+                      <span className="text-[9px] font-mono text-amber-400">Tap any episode to stream instantly</span>
                     </div>
                     <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/10">
                       {(() => {
@@ -10519,7 +10645,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   handlePlayTvEpisode(activeShow.id, activeShow.name || activeShow.title, selectedSeason, ep);
                                 }
                               }}
-                              className={`px-3.5 py-2 rounded-lg flex-shrink-0 text-xs font-mono font-bold transition-all flex items-center space-x-1 border cursor-pointer ${selectedEpisode === ep ? "bg-blue-600 border-blue-500 text-white" : "bg-[#0b0d12] hover:bg-neutral-900 border-white/5 hover:border-white/10 text-gray-400 hover:text-white"}`}
+                              className={`px-3.5 py-2 rounded-lg flex-shrink-0 text-xs font-mono font-bold transition-all flex items-center space-x-1 border cursor-pointer ${selectedEpisode === ep ? "bg-amber-500 border-amber-500/35 text-black" : "bg-[#0b0d12] hover:bg-neutral-900 border-white/5 hover:border-white/10 text-gray-400 hover:text-black"}`}
                             >
                               <span>EP</span>
                               <span className="font-sans font-bold">{ep}</span>
@@ -10596,7 +10722,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               {/* Whole Internet Upload Finder - Dynamic Search Queries */}
               <div className="space-y-2 pt-2 border-t border-white/5">
                 <div className="flex items-center space-x-2 text-xs">
-                  <span className="text-purple-400 font-bold font-display uppercase text-[10px] tracking-wider bg-purple-500/15 px-2 py-0.5 rounded">Whole Internet Upload Finder 🌐</span>
+                  <span className="text-amber-400 font-bold font-display uppercase text-[10px] tracking-wider bg-amber-500/15 px-2 py-0.5 rounded">Whole Internet Upload Finder 🌐</span>
                   <span className="text-gray-300">Find where someone has uploaded <strong>"{activePlayerTitle}"</strong>:</span>
                 </div>
                 
@@ -10615,7 +10741,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     href={`https://archive.org/search.php?query=${encodeURIComponent(activePlayerTitle)}`}
                     target="_blank" 
                     rel="noopener noreferrer" 
-                    className="p-2 bg-blue-600/10 hover:bg-blue-600/20 border border-blue-500/20 hover:border-blue-500/40 rounded-lg text-blue-300 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer"
+                    className="p-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 hover:border-amber-500/40 rounded-lg text-amber-300 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer"
                   >
                     <span className="text-[10px] uppercase font-sans tracking-wide">Archive.org Library</span>
                     <span className="text-[8px] text-gray-500 font-mono font-normal">Check digitized archives</span>
@@ -10635,7 +10761,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     href={`https://www.google.com/search?q=${encodeURIComponent(activePlayerTitle + " site:reddit.com Watch Free Online")}`}
                     target="_blank" 
                     rel="noopener noreferrer" 
-                    className="p-2 bg-orange-600/10 hover:bg-orange-600/20 border border-orange-500/20 hover:border-orange-500/40 rounded-lg text-orange-300 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer"
+                    className="p-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 hover:border-amber-500/40 rounded-lg text-amber-300 font-bold flex flex-col items-center justify-center text-center transition-all cursor-pointer"
                   >
                     <span className="text-[10px] uppercase font-sans tracking-wide">Reddit Threads</span>
                     <span className="text-[8px] text-gray-500 font-mono font-normal">Check community streams</span>
@@ -10669,7 +10795,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   href={getSearchLink(activePlayerTitle, "netnaija")} 
                   target="_blank" 
                   rel="noopener noreferrer" 
-                  className="px-2.5 py-1 bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/20 rounded text-blue-300 font-bold flex items-center space-x-1 transition-all text-[11px] cursor-pointer"
+                  className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/20 rounded text-amber-300 font-bold flex items-center space-x-1 transition-all text-[11px] cursor-pointer"
                 >
                   <span>NetNaija Video Mirror ↑</span>
                   <ExternalLink className="w-2.5 h-2.5" />
@@ -10678,7 +10804,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   href={getSearchLink(activePlayerTitle, "moviebox")} 
                   target="_blank" 
                   rel="noopener noreferrer" 
-                  className="px-2.5 py-1 bg-[#8b5cf6]/15 hover:bg-[#8b5cf6]/25 border border-[#8b5cf6]/20 rounded text-purple-300 font-bold flex items-center space-x-1 transition-all text-[11px] cursor-pointer"
+                  className="px-2.5 py-1 bg-[#8b5cf6]/15 hover:bg-[#8b5cf6]/25 border border-[#8b5cf6]/20 rounded text-amber-300 font-bold flex items-center space-x-1 transition-all text-[11px] cursor-pointer"
                 >
                   <span>Moviebox Media ↑</span>
                   <ExternalLink className="w-2.5 h-2.5" />
@@ -10833,7 +10959,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               className={`min-h-[40px] text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
                 isPwaStandalone
                   ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                  : "bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 border-emerald-200/70 text-black"
+                  : "bg-gradient-to-r from-emerald-500 to-amber-400 hover:from-emerald-400 hover:to-amber-400 border-emerald-200/70 text-black"
               }`}
               title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App"}
             >
@@ -10846,7 +10972,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               id="header-birthday-tribute-btn"
               type="button"
               onClick={() => setIsBirthdayModalOpen(true)}
-              className="min-h-[40px] min-w-[40px] bg-gradient-to-br from-rose-500/20 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              className="min-h-[40px] min-w-[40px] bg-gradient-to-br from-amber-500/20 to-amber-500/20 hover:from-amber-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
               title="Happy Birthday Alphonsa Nthenya (Nov 25)"
               aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
             >
@@ -10923,7 +11049,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           onClick={() => { toggleDataSaver(); }}
                           className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
-                          <span className="flex items-center gap-2"><Wifi className="w-3.5 h-3.5 text-cyan-400" /> Data Saver Mode</span>
+                          <span className="flex items-center gap-2"><Wifi className="w-3.5 h-3.5 text-amber-400" /> Data Saver Mode</span>
                           <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isDataSaver ? "bg-amber-500/20 text-amber-300" : "bg-white/10 text-zinc-400"}`}>
                             {isDataSaver ? "ON" : "OFF"}
                           </span>
@@ -10942,7 +11068,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           onClick={() => { setIsProfileDropdownOpen(false); handleCheckAppUpdates(); }}
                           className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
-                          <span className="flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5 text-cyan-400" /> Check for Updates</span>
+                          <span className="flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5 text-amber-400" /> Check for Updates</span>
                           {isAppUpdateAvailable && <span className="text-[10px] text-amber-400 font-bold">NEW</span>}
                         </button>
 
@@ -11124,10 +11250,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <span className="text-[9px] font-mono bg-white/5 text-zinc-400 px-2 py-0.5 rounded border border-white/5">Auto-saved</span>
                     <span className={`text-[9px] font-mono px-2 py-0.5 rounded border flex items-center gap-1 font-bold ${
                       firebaseUser 
-                        ? "bg-cyan-500/15 border-cyan-400/40 text-cyan-300" 
+                        ? "bg-amber-500/15 border-amber-400/40 text-amber-300" 
                         : "bg-amber-500/10 border-amber-500/30 text-amber-400"
                     }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${firebaseUser ? "bg-cyan-400 animate-ping" : "bg-amber-400"}`}></span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${firebaseUser ? "bg-amber-400 animate-ping" : "bg-amber-400"}`}></span>
                       <span>{firebaseUser ? "☁️ CLOUD SYNCED (CROSS-DEVICE)" : "📱 LOCAL ONLY (LOG IN TO SYNC TO OTHER DEVICES)"}</span>
                     </span>
                   </h4>
@@ -11136,7 +11262,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
               <button
                 onClick={handleClearAllHistory}
-                className="px-2.5 py-1 bg-red-650/10 hover:bg-red-650/25 text-red-400 hover:text-red-300 border border-red-500/20 rounded-lg text-[10px] uppercase font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center space-x-1 font-mono"
+                className="px-2.5 py-1 bg-red-600/10 hover:bg-red-600/25 text-red-400 hover:text-red-300 border border-red-500/20 rounded-lg text-[10px] uppercase font-bold transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center space-x-1 font-mono"
                 title="Clear all watch history items"
               >
                 <span>Clear History ×</span>
@@ -11152,11 +11278,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 
                 const typeLabel = isMusic ? "Music Track" : isAnim ? "Animation" : isTv ? "TV Series" : "Blockbuster";
                 const badgeColor = isMusic 
-                   ? "bg-blue-500/10 border-blue-500/30 text-blue-400" 
+                   ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
                    : isAnim 
                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                      : isTv 
-                       ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400" 
+                       ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
                        : "bg-[#00a884]/10 border-[#00a884]/30 text-[#00a884]";
 
                 const imageUrl = resolvePosterUrl(item.thumbnail || item.posterPath, "w200");
@@ -11165,7 +11291,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div 
                     key={item.id}
                     onClick={() => handleResumeFromHistory(item)}
-                    className="group relative w-36 sm:w-40 bg-[#07080c] border border-white/5 hover:border-teal-400/50 rounded-2xl overflow-hidden shadow-lg flex-shrink-0 cursor-pointer transition-all duration-300 transform hover:-translate-y-1 hover:shadow-teal-950/20 flex flex-col justify-between"
+                    className="group relative w-36 sm:w-40 bg-[#07080c] border border-white/5 hover:border-amber-400/50 rounded-2xl overflow-hidden shadow-lg flex-shrink-0 cursor-pointer transition-all duration-300 transform hover:-translate-y-1 hover:shadow-neutral-900/20 flex flex-col justify-between"
                   >
                     <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40" style={getPosterFallbackGradient(item.title)}>
                       <button
@@ -11195,7 +11321,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
                       
                       <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-r from-teal-500 to-cyan-500 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform duration-300">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-r from-amber-500 to-amber-500 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform duration-300">
                           <Play className="w-4 h-4 fill-white ml-0.5" />
                         </div>
                       </div>
@@ -11203,7 +11329,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {item.progress && item.progress > 0 && (
                         <div className="absolute bottom-0 left-0 w-full h-[3.5px] bg-white/10 overflow-hidden">
                           <div 
-                            className="bg-teal-400 h-full rounded-r-sm"
+                            className="bg-amber-400 h-full rounded-r-sm"
                             style={{ width: `${Math.min(100, Math.max(12, (item.progress / 2400) * 100))}%` }}
                           />
                         </div>
@@ -11216,12 +11342,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           {typeLabel}
                         </span>
                         
-                        <h5 className="text-[11px] font-bold text-white tracking-tight truncate leading-tight group-hover:text-teal-300 transition-colors">
+                        <h5 className="text-[11px] font-bold text-white tracking-tight truncate leading-tight group-hover:text-amber-300 transition-colors">
                           {item.mediaDetails?.title || item.mediaDetails?.name || item.title}
                         </h5>
                         
                         {isTv && (
-                          <p className="text-[9.5px] text-teal-400 font-mono font-bold mt-0.5">
+                          <p className="text-[9.5px] text-amber-400 font-mono font-bold mt-0.5">
                             Season {item.season} • Ep {item.episode}
                           </p>
                         )}
@@ -11233,7 +11359,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             ? `Resuming at ${Math.floor(item.progress / 60)}m` 
                             : "Just started"}
                         </p>
-                        <span className="text-[8.5px] font-sans font-extrabold text-teal-400 animate-pulse bg-teal-500/5 px-1 py-0.5 rounded border border-teal-500/25">
+                        <span className="text-[8.5px] font-sans font-extrabold text-amber-400 animate-pulse bg-amber-500/5 px-1 py-0.5 rounded border border-amber-500/25">
                           PLAY ▶
                         </span>
                       </div>
@@ -11269,18 +11395,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="flex items-center space-x-2">
                 <div className="w-1 h-5 bg-gradient-to-r from-red-500 to-amber-500 rounded-full"></div>
                 <h3 className="text-lg font-bold font-display uppercase tracking-wider text-white">Smart TV Link Hub 📺</h3>
-                <span className="text-[10px] uppercase font-mono bg-red-500/10 text-red-450 px-2.5 py-0.5 rounded-full font-bold ml-2">Netflix Sync Protocol</span>
+                <span className="text-[10px] uppercase font-mono bg-red-500/10 text-red-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Netflix Sync Protocol</span>
               </div>
               <p className="text-xs text-gray-400 font-mono">Wirelessly link and cast any films onto your television screen receiver</p>
             </div>
 
-            <div className="bg-neutral-900/60 border border-cyan-500/15 rounded-3xl p-6 space-y-6 shadow-2xl relative">
-              <div className="absolute top-10 right-20 w-32 h-32 bg-cyan-500/10 rounded-full blur-[100px] pointer-events-none" />
+            <div className="bg-neutral-900/60 border border-amber-500/15 rounded-3xl p-6 space-y-6 shadow-2xl relative">
+              <div className="absolute top-10 right-20 w-32 h-32 bg-amber-500/10 rounded-full blur-[100px] pointer-events-none" />
               
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-4">
                 <div className="text-left">
                   <h4 className="font-bold text-base text-white font-sans uppercase tracking-tight">Wireless Smart TV Controller Console</h4>
-                  <p className="text-xs text-gray-450 mt-1">Compatible with Apple TV, Samsung Tizen OS, LG WebOS, Roku & Android Smart TVs.</p>
+                  <p className="text-xs text-zinc-400 mt-1">Compatible with Apple TV, Samsung Tizen OS, LG WebOS, Roku & Android Smart TVs.</p>
                 </div>
                 <div className="flex items-center space-x-2">
                   <button
@@ -11288,11 +11414,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       setConnectedTvRole("tv");
                       setIsTvConnected(true);
                     }}
-                    className="text-[10.5px] uppercase font-mono bg-red-650 hover:bg-red-750 active:scale-95 text-white px-4 py-2 rounded-xl font-extrabold transition-all cursor-pointer shadow-md flex items-center space-x-1.5 border border-red-500/15"
+                    className="text-[10.5px] uppercase font-mono bg-red-600 hover:bg-red-700 active:scale-95 text-white px-4 py-2 rounded-xl font-extrabold transition-all cursor-pointer shadow-md flex items-center space-x-1.5 border border-red-500/15"
                   >
                     <span>📺 Launch Standby TV Screen Receiver</span>
                   </button>
-                  <span className="text-[10px] uppercase font-mono bg-cyan-400/10 text-cyan-400 px-3.5 py-2 rounded-xl font-bold border border-cyan-500/15 hidden sm:inline-block">
+                  <span className="text-[10px] uppercase font-mono bg-amber-400/10 text-amber-400 px-3.5 py-2 rounded-xl font-bold border border-amber-500/15 hidden sm:inline-block">
                     📡 Active Multi-Channel Cast
                   </span>
                 </div>
@@ -11311,17 +11437,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </div>
                       <div className="space-y-1 text-xs">
                         <p className="font-extrabold text-white uppercase tracking-wide">Open Web Receiver on TV</p>
-                        <p className="text-gray-450">Click the red <strong>"Launch Standby TV Screen Receiver"</strong> button above if you are on your TV screen. (Or type <span className="text-red-400 font-mono underline break-all">{getSharedOrigin()}/?role=tv</span> inside your Smart TV browser address bar).</p>
+                        <p className="text-zinc-400">Click the red <strong>"Launch Standby TV Screen Receiver"</strong> button above if you are on your TV screen. (Or type <span className="text-red-400 font-mono underline break-all">{getSharedOrigin()}/?role=tv</span> inside your Smart TV browser address bar).</p>
                       </div>
                     </div>
 
                     <div className="flex items-start space-x-3 bg-white/5 p-3.5 rounded-2xl border border-white/5 animate-fadeIn">
-                      <div className="bg-cyan-500/10 text-cyan-400 font-bold font-mono text-xs w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <div className="bg-amber-500/10 text-amber-400 font-bold font-mono text-xs w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
                         2
                       </div>
                       <div className="space-y-1 text-xs">
                         <p className="font-extrabold text-white uppercase tracking-wide">Take Note of PIN Code</p>
-                        <p className="text-gray-450">Your TV receiver standby card displays a secure, random <strong>6-digit numeric syncing PIN</strong> and QR code.</p>
+                        <p className="text-zinc-400">Your TV receiver standby card displays a secure, random <strong>6-digit numeric syncing PIN</strong> and QR code.</p>
                       </div>
                     </div>
 
@@ -11331,15 +11457,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </div>
                       <div className="space-y-1 text-xs">
                         <p className="font-extrabold text-white uppercase tracking-wide font-sans">Enter Code on This Phone</p>
-                        <p className="text-gray-455 font-normal">Go to the <strong>"Code manual"</strong> tab on your phone remote here, enter the displayed PIN, and click <strong>Link & Cast</strong>. Or simply scan the TV's QR code with your mobile camera!</p>
+                        <p className="text-zinc-400 font-normal">Go to the <strong>"Code manual"</strong> tab on your phone remote here, enter the displayed PIN, and click <strong>Link & Cast</strong>. Or simply scan the TV's QR code with your mobile camera!</p>
                       </div>
                     </div>
                   </div>
                   <div className="bg-gradient-to-br from-amber-500/10 to-red-500/5 border border-amber-500/20 rounded-2xl p-4 space-y-3">
-                    <h5 className="text-xs font-black text-amber-450 uppercase tracking-wider flex items-center space-x-1.5 flex-wrap">
+                    <h5 className="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center space-x-1.5 flex-wrap">
                       <span>⚡ Pro Tips: No Typing & No App Downloads Required!</span>
                     </h5>
-                    <ul className="space-y-2 text-[11px] text-gray-355 leading-relaxed list-disc list-inside">
+                    <ul className="space-y-2 text-[11px] text-zinc-300 leading-relaxed list-disc list-inside">
                       <li>
                         <strong className="text-white">Is a Remote App Required? No!</strong> You never need to download or install any separate applications. Your default mobile browser handles everything natively!
                       </li>
@@ -11395,7 +11521,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="space-y-2">
                           <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
                             <span>Samsung SmartThings Companion</span>
-                            <span className="text-[9px] bg-sky-500/10 text-sky-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Samsung TVs</span>
+                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Samsung TVs</span>
                           </p>
                           <p className="text-[11px] text-gray-400">
                             <strong>Step 1:</strong> Search and install <strong className="text-white">SmartThings</strong> on your phone (Google Play Store or Apple App Store).
@@ -11449,7 +11575,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="space-y-2">
                           <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between font-sans">
                             <span>CetusPlay Universal Remote</span>
-                            <span className="text-[9px] bg-teal-500/10 text-teal-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Vision Star / Plus / Touch</span>
+                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Vision Star / Plus / Touch</span>
                           </p>
                           <p className="text-[11px] text-gray-400 leading-relaxed">
                             <strong>Step 1:</strong> Search and install <strong className="text-white">CetusPlay - TV Remote Server</strong> from the Android Play Store or iPhone App Store.
@@ -11467,7 +11593,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="space-y-2">
                           <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
                             <span>Official VIDAA TV Companion</span>
-                            <span className="text-[9px] bg-fuchsia-500/10 text-fuchsia-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Hisense VIDAA OS</span>
+                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Hisense VIDAA OS</span>
                           </p>
                           <p className="text-[11px] text-gray-400">
                             <strong>Step 1:</strong> Search and install <strong className="text-white">VIDAA Smart TV</strong> app on your smartphone.
@@ -11510,7 +11636,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               setTimeout(() => setCastActiveNotification(""), 3500);
                             }
                           }}
-                          className="bg-red-650 hover:bg-red-700 text-white font-extrabold uppercase px-2.5 py-1.5 rounded text-[9.5px] cursor-pointer flex items-center space-x-1 duration-100 flex-shrink-0"
+                          className="bg-red-600 hover:bg-red-700 text-white font-extrabold uppercase px-2.5 py-1.5 rounded text-[9.5px] cursor-pointer flex items-center space-x-1 duration-100 flex-shrink-0"
                           id="btn-copy-tv-guide"
                         >
                           <span>Copy Link to Paste</span>
@@ -11526,25 +11652,25 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div className="grid grid-cols-2 md:grid-cols-4 bg-black/60 p-1 rounded-xl border border-white/10 text-[11px] text-gray-400 font-bold">
                       <button 
                         onClick={() => setTvConnectMethod("wifi")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "wifi" ? "bg-cyan-500/20 text-cyan-400 font-black" : "hover:text-white"}`}
+                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "wifi" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
                       >
                         📡 WiFi Scan
                       </button>
                       <button 
                         onClick={() => setTvConnectMethod("bluetooth")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "bluetooth" ? "bg-cyan-500/20 text-cyan-400 font-black" : "hover:text-white"}`}
+                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "bluetooth" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
                       >
                         💙 Bluetooth
                       </button>
                       <button 
                         onClick={() => setTvConnectMethod("qr")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "qr" ? "bg-cyan-500/20 text-cyan-400 font-black" : "hover:text-white"}`}
+                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "qr" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
                       >
                         📱 Scan QR
                       </button>
                       <button 
                         onClick={() => setTvConnectMethod("code")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "code" ? "bg-cyan-500/20 text-cyan-400 font-black" : "hover:text-white"}`}
+                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "code" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
                       >
                         🔢 Code manual
                       </button>
@@ -11552,17 +11678,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   )}
 
                   {isTvConnected ? (
-                    <div className="bg-black/40 border border-cyan-500/25 rounded-xl p-5 text-center space-y-4 animate-fadeIn my-auto text-left">
+                    <div className="bg-black/40 border border-amber-500/25 rounded-xl p-5 text-center space-y-4 animate-fadeIn my-auto text-left">
                       <div className="flex items-center justify-between border-b border-white/10 pb-3">
                         <div className="flex items-center space-x-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
                           <span className="text-xs font-bold text-white uppercase font-mono tracking-wider">Casting Master Stream Active</span>
                         </div>
-                        <span className="text-[9px] uppercase font-mono text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded font-black">Connected</span>
+                        <span className="text-[9px] uppercase font-mono text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded font-black">Connected</span>
                       </div>
 
                       <div className="flex items-center space-x-4 bg-white/5 p-3 rounded-lg border border-white/5">
-                        <div className="w-10 h-10 rounded-full bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+                        <div className="w-10 h-10 rounded-full bg-neutral-900/40 border border-amber-500/30 flex items-center justify-center text-amber-400">
                           <Tv className="w-6 h-6 animate-pulse" />
                         </div>
                         <div>
@@ -11602,7 +11728,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 setCastActiveNotification("Sent Play Video command to Smart TV!");
                                 setTimeout(() => setCastActiveNotification(""), 3000);
                               }}
-                              className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-[9.5px] uppercase rounded-md shadow duration-150 active:scale-95 cursor-pointer"
+                              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[9.5px] uppercase rounded-md shadow duration-150 active:scale-95 cursor-pointer"
                             >
                               Play TV
                             </button>
@@ -11623,7 +11749,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 setCastActiveNotification("Sent Stream Reload command to Smart TV!");
                                 setTimeout(() => setCastActiveNotification(""), 3500);
                               }}
-                              className="px-2 py-1 bg-neutral-850 hover:bg-neutral-800 text-gray-350 font-bold text-[9.5px] rounded-md transition-all active:scale-95 cursor-pointer"
+                              className="px-2 py-1 bg-neutral-800 hover:bg-neutral-800 text-zinc-300 font-bold text-[9.5px] rounded-md transition-all active:scale-95 cursor-pointer"
                               title="Reload active stream on TV"
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
@@ -11632,14 +11758,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         </div>
 
                         {castActiveNotification && (
-                          <p className="text-[10.5px] font-mono text-cyan-400 text-center animate-bounce bg-cyan-950/20 py-1.5 border border-cyan-500/10 rounded-lg">
+                          <p className="text-[10.5px] font-mono text-amber-400 text-center animate-bounce bg-neutral-900/20 py-1.5 border border-amber-500/10 rounded-lg">
                             👉 {castActiveNotification}
                           </p>
                         )}
                       </div>
 
                       <div className="flex justify-between items-center pt-2 border-t border-white/5">
-                        <p className="text-[9.5px] text-gray-550 italic font-mono">*Browsing any movies and pressing watch will cast automatically.</p>
+                        <p className="text-[9.5px] text-zinc-500 italic font-mono">*Browsing any movies and pressing watch will cast automatically.</p>
                         <button 
                           onClick={() => {
                             setIsTvConnected(false);
@@ -11648,7 +11774,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             setScannedTvDevices([]);
                             setBluetoothDevices([]);
                           }}
-                          className="px-3 py-1.5 bg-red-650/20 hover:bg-red-600 text-red-500 hover:text-white rounded-lg text-[9.5px] uppercase font-bold tracking-widest cursor-pointer transition-all active:scale-95"
+                          className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white rounded-lg text-[9.5px] uppercase font-bold tracking-widest cursor-pointer transition-all active:scale-95"
                         >
                           Disconnect TV ×
                         </button>
@@ -11660,14 +11786,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
                           <div className="text-left space-y-1">
                             <h5 className="font-bold text-xs text-white uppercase tracking-wider flex items-center space-x-1.5">
-                              <span className="inline-block w-2.5 h-2.5 bg-cyan-500 rounded-full animate-pulse"></span>
+                              <span className="inline-block w-2.5 h-2.5 bg-amber-500 rounded-full animate-pulse"></span>
                               <span>WiFi Smart Cast Link</span>
                             </h5>
                             <p className="text-[10px] text-gray-400">Discover and push streams directly over your local WiFi router.</p>
                           </div>
 
-                          <div className="bg-cyan-950/20 border border-cyan-500/15 rounded-xl p-3.5 text-left space-y-1.5">
-                            <p className="text-[11px] text-cyan-300 font-extrabold flex items-center space-x-1 font-sans">
+                          <div className="bg-neutral-900/20 border border-amber-500/15 rounded-xl p-3.5 text-left space-y-1.5">
+                            <p className="text-[11px] text-amber-300 font-extrabold flex items-center space-x-1 font-sans">
                               <span>💡 REAL-TIME SYNC PROTOCOLS IN REAL BROWSERS:</span>
                             </p>
                             <p className="text-[10.5px] text-gray-300 leading-relaxed font-sans">
@@ -11679,7 +11805,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                           {isTvScanning ? (
                             <div className="bg-black/30 border border-white/5 rounded-xl p-6 text-center space-y-3 lg:my-auto flex flex-col items-center justify-center">
-                              <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+                              <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                               <p className="text-xs font-mono font-bold text-gray-200 animate-pulse">Searching standard media-renderer subnets...</p>
                             </div>
                           ) : scannedTvDevices.length > 0 ? (
@@ -11689,9 +11815,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   <div>
                                     <p className="text-xs font-bold text-white flex items-center space-x-1.5">
                                       <span>{device.name}</span>
-                                      <span className="text-[8px] bg-cyan-500/10 text-cyan-400 px-1.5 rounded uppercase font-mono">{device.type}</span>
+                                      <span className="text-[8px] bg-amber-500/10 text-amber-400 px-1.5 rounded uppercase font-mono">{device.type}</span>
                                     </p>
-                                    <p className="text-[9.5px] text-gray-520 font-mono">{device.ip} • SIGNAL: {device.signal}</p>
+                                    <p className="text-[9.5px] text-zinc-400 font-mono">{device.ip} • SIGNAL: {device.signal}</p>
                                   </div>
                                   <button 
                                     onClick={() => {
@@ -11699,7 +11825,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                       setIsTvConnected(true);
                                       setConnectedTvRole("remote");
                                     }}
-                                    className="px-3 py-1.5 bg-cyan-650 hover:bg-cyan-700 text-white font-extrabold text-[10px] uppercase rounded-lg cursor-pointer"
+                                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-[10px] uppercase rounded-lg cursor-pointer"
                                   >
                                     Connect
                                   </button>
@@ -11708,10 +11834,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </div>
                           ) : (
                             <div className="bg-black/20 border border-white/5 p-5 rounded-xl text-center space-y-3.5 my-auto">
-                              <Tv className="w-6 h-6 text-cyan-400 mx-auto animate-pulse" />
+                              <Tv className="w-6 h-6 text-amber-400 mx-auto animate-pulse" />
                               <button 
                                 onClick={triggerTvWifiScan}
-                                className="mx-auto px-5 py-2.5 bg-cyan-650 hover:bg-cyan-720 text-white font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
+                                className="mx-auto px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
                               >
                                 Start Smart WiFi Scan 📡
                               </button>
@@ -11723,15 +11849,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {tvConnectMethod === "bluetooth" && (
                         <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
                           <div className="text-left space-y-0.5">
-                            <h5 className="font-bold text-xs text-blue-400 flex items-center space-x-1.5 uppercase">
-                              <Bluetooth className="w-4 h-4 text-blue-400 animate-pulse" />
+                            <h5 className="font-bold text-xs text-amber-400 flex items-center space-x-1.5 uppercase">
+                              <Bluetooth className="w-4 h-4 text-amber-400 animate-pulse" />
                               <span>Bluetooth Casting Interface</span>
                             </h5>
                           </div>
 
                           {isBluetoothScanning ? (
                             <div className="bg-black/30 border border-white/5 rounded-xl p-6 text-center space-y-3 lg:my-auto flex flex-col items-center justify-center">
-                              <Loader2 className="w-8 h-8 text-blue-400 animate-spin" />
+                              <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                               <p className="text-xs font-mono font-bold text-gray-200">Polling Nearby BLE Devices...</p>
                             </div>
                           ) : bluetoothDevices.length > 0 ? (
@@ -11740,7 +11866,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 <div key={device.id} className="bg-black/60 border border-white/5 p-2.5 rounded-xl flex items-center justify-between text-left">
                                   <div>
                                     <p className="text-xs font-bold text-white uppercase">{device.name}</p>
-                                    <p className="text-[9.5px] text-blue-450 font-mono">RSSI: {device.rssi} • {device.status}</p>
+                                    <p className="text-[9.5px] text-amber-400 font-mono">RSSI: {device.rssi} • {device.status}</p>
                                   </div>
                                   <button 
                                     onClick={() => {
@@ -11748,7 +11874,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                       setIsTvConnected(true);
                                       setConnectedTvRole("remote");
                                     }}
-                                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] uppercase rounded-lg cursor-pointer"
+                                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[10px] uppercase rounded-lg cursor-pointer"
                                   >
                                     Pair BLE
                                   </button>
@@ -11757,10 +11883,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </div>
                           ) : (
                             <div className="bg-black/20 border border-white/5 p-5 rounded-xl text-center space-y-3.5 my-auto">
-                              <Bluetooth className="w-6 h-6 text-blue-400 mx-auto animate-pulse" />
+                              <Bluetooth className="w-6 h-6 text-amber-400 mx-auto animate-pulse" />
                               <button 
                                 onClick={triggerTvBluetoothScan}
-                                className="mx-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
+                                className="mx-auto px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
                               >
                                 Search Bluetooth Screens 💙
                               </button>
@@ -11772,19 +11898,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {tvConnectMethod === "qr" && (
                         <div className="space-y-3.5 animate-fadeIn flex-grow flex flex-col justify-between">
                           <div className="text-left space-y-0.5">
-                            <h5 className="font-bold text-xs text-white uppercase tracking-wider text-teal-400">Scan QR to Auto-Pair</h5>
+                            <h5 className="font-bold text-xs text-white uppercase tracking-wider text-amber-400">Scan QR to Auto-Pair</h5>
                             <p className="text-[10px] text-gray-400 font-mono">Mobile Remote Link Handshake Protocol</p>
                           </div>
 
                           <div className="flex flex-col sm:flex-row items-center gap-4 bg-black/40 border border-white/5 p-4 rounded-xl my-auto justify-center">
-                            <div className="relative w-24 h-24 bg-white p-1 rounded-lg flex-shrink-0 shadow-lg flex items-center justify-center border border-cyan-500/35">
-                              <div className="absolute top-0 left-0 w-full h-0.5 bg-cyan-400 animate-[bounce_2.5s_infinite]" />
+                            <div className="relative w-24 h-24 bg-white p-1 rounded-lg flex-shrink-0 shadow-lg flex items-center justify-center border border-amber-500/35">
+                              <div className="absolute top-0 left-0 w-full h-0.5 bg-amber-400 animate-[bounce_2.5s_infinite]" />
                               <img 
                                 src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
                                 alt="Pairing QR Code" 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
-                              />
+                                className="w-full h-full object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                             </div>
 
                             <div className="text-left space-y-1.5 max-w-xs">
@@ -11799,7 +11924,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   setConnectedTvName("Living Room Smart TV (QR Linked)");
                                   setTvPairCode(String(Math.floor(100000 + Math.random() * 900000)));
                                 }}
-                                className="px-3 py-1.5 bg-teal-650 hover:bg-teal-700 text-white font-extrabold text-[9.5px] uppercase rounded-md shadow transition-all active:scale-95 cursor-pointer"
+                                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-[9.5px] uppercase rounded-md shadow transition-all active:scale-95 cursor-pointer"
                               >
                                 Simulate QR Scan Pair Decoded
                               </button>
@@ -11811,7 +11936,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {tvConnectMethod === "code" && (
                         <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
                           <div className="text-left space-y-1">
-                            <h5 className="font-bold text-xs text-white uppercase tracking-wider font-display text-emerald-450">TV Pairing Code manual input</h5>
+                            <h5 className="font-bold text-xs text-white uppercase tracking-wider font-display text-emerald-400">TV Pairing Code manual input</h5>
                             <p className="text-[10px] text-gray-400">Type the 6-digit PIN displayed on your television receiver standby card:</p>
                           </div>
 
@@ -11823,7 +11948,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 placeholder="e.g. 523908"
                                 value={tvPairCode}
                                 onChange={(e) => setTvPairCode(e.target.value.replace(/\D/g, ''))}
-                                className="bg-black border border-white/10 rounded-lg px-3 py-2 text-sm text-center font-mono font-black tracking-widest text-[#00a884] uppercase placeholder-gray-650 focus:outline-none focus:border-cyan-500 w-full"
+                                className="bg-black border border-white/10 rounded-lg px-3 py-2 text-sm text-center font-mono font-black tracking-widest text-[#00a884] uppercase placeholder-gray-650 focus:outline-none focus:border-amber-500/35 w-full"
                               />
                               <button 
                                 onClick={() => {
@@ -11836,7 +11961,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   setTimeout(() => setCastActiveNotification(""), 3500);
                                 }}
                                 disabled={tvPairCode.length < 4}
-                                className={`px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md active:scale-95 whitespace-nowrap ${tvPairCode.length < 4 ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
+                                className={`px-4 py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-700 hover:to-amber-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md active:scale-95 whitespace-nowrap ${tvPairCode.length < 4 ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
                               >
                                 Link & Cast 📺
                               </button>
@@ -11895,7 +12020,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             <div className="bg-gradient-to-b from-[#0e0f14] to-black border border-white/5 rounded-3xl p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-8 min-h-[500px]">
               {/* Backglow graphics */}
               <div className="absolute -top-40 -left-40 w-96 h-96 bg-red-500/5 rounded-full blur-3xl pointer-events-none"></div>
-              <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-rose-500/5 rounded-full blur-3xl pointer-events-none"></div>
+              <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
               
               {/* Stadium Radar Animation */}
               <div className="relative w-28 h-28 flex items-center justify-center">
@@ -11996,7 +12121,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   />
                   <button
                     type="submit"
-                    className="bg-gradient-to-r from-red-650 to-rose-650 hover:from-red-600 hover:to-rose-600 border border-red-500/30 text-white font-extrabold uppercase tracking-wider text-[10.5px] px-4 py-2 rounded-xl shrink-0 transition-all font-mono"
+                    className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-red-600 hover:to-amber-500 border border-red-500/30 text-white font-extrabold uppercase tracking-wider text-[10.5px] px-4 py-2 rounded-xl shrink-0 transition-all font-mono"
                   >
                     SUBMIT REQUEST
                   </button>
@@ -12078,7 +12203,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </div>
                   <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
                     <p className="text-[9px] text-zinc-500 uppercase font-mono">Channels</p>
-                    <p className="text-xs font-black text-cyan-400 font-mono">16 ACTIVE</p>
+                    <p className="text-xs font-black text-amber-400 font-mono">16 ACTIVE</p>
                   </div>
                 </div>
               </div>
@@ -12103,15 +12228,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       
                       {/* Floating custom HUD score bar overlay - clean version */}
                       <div className="absolute top-3 left-3 bg-black/90 backdrop-blur-md px-3.5 py-1.5 rounded-2xl border border-white/10 text-xs flex items-center space-x-3 font-bold font-mono text-white opacity-90 transition-opacity hover:opacity-100 shadow-xl">
-                        <span className="text-[9px] bg-red-650 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider animate-pulse flex items-center gap-1">
+                        <span className="text-[9px] bg-red-600 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider animate-pulse flex items-center gap-1">
                           <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
                           <span>LIVE</span>
                         </span>
                         <div className="flex items-center space-x-1.5">
                           <span>{activeLiveMatch.homeTeam}</span>
-                          <span className="text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.homeScore}</span>
-                          <span className="text-zinc-550">-</span>
-                          <span className="text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.awayScore}</span>
+                          <span className="text-amber-400 bg-neutral-900/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.homeScore}</span>
+                          <span className="text-zinc-400">-</span>
+                          <span className="text-amber-400 bg-neutral-900/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.awayScore}</span>
                           <span>{activeLiveMatch.awayTeam}</span>
                         </div>
                         <span className="text-amber-400 animate-pulse bg-amber-500/10 px-1.5 py-0.5 rounded text-[9.5px]">
@@ -12134,9 +12259,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="flex items-center justify-between border-b border-white/5 pb-2">
                           <p className="text-[10px] font-black text-red-400 uppercase tracking-widest font-mono flex items-center gap-1">
                             <span>📡 Sourced Scraper Servers</span>
-                            <span className="text-[8px] bg-zinc-850 px-1 py-0.5 rounded text-zinc-400 lowercase lowercase font-normal">score808 and livefootball architecture</span>
+                            <span className="text-[8px] bg-zinc-800 px-1 py-0.5 rounded text-zinc-400 lowercase lowercase font-normal">score808 and livefootball architecture</span>
                           </p>
-                          <span className="text-[9px] font-mono font-bold text-cyan-400 bg-cyan-950/30 px-2 py-0.5 rounded-full">Bypassing Geo-Restrictions</span>
+                          <span className="text-[9px] font-mono font-bold text-amber-400 bg-neutral-900/30 px-2 py-0.5 rounded-full">Bypassing Geo-Restrictions</span>
                         </div>
                         
                         <div className="flex flex-wrap gap-2">
@@ -12155,7 +12280,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   !available 
                                     ? "opacity-30 bg-zinc-900 text-zinc-600 cursor-not-allowed border border-transparent" 
                                     : active 
-                                      ? "bg-red-650 text-white border border-red-500/50 shadow shadow-red-500/10" 
+                                      ? "bg-red-600 text-white border border-red-500/50 shadow shadow-red-500/10" 
                                       : "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/5"
                                 }`}
                               >
@@ -12174,7 +12299,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           // Compile standalone app page link
                           const standaloneAppUrl = getSharedOrigin() + (typeof window !== "undefined" ? window.location.pathname : "/") + `?play_m3u8=${encodeURIComponent(targetStream)}&title=${encodeURIComponent(`${activeLiveMatch.homeTeam} vs ${activeLiveMatch.awayTeam}`)}`;
                           return (
-                            <div className="bg-gradient-to-r from-red-950/20 to-orange-950/20 border border-red-500/25 p-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+                            <div className="bg-gradient-to-r from-red-950/20 to-[#0d1018] border border-red-500/25 p-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
                               <div className="space-y-0.5">
                                 <p className="text-xs font-black text-red-400 uppercase tracking-wider flex items-center gap-1.5 font-sans">
                                   <span>🚀 Match buffering or Iframe blocked?</span>
@@ -12187,7 +12312,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 href={standaloneAppUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="px-4 py-2 bg-gradient-to-r from-red-500 to-orange-500 hover:from-red-600 hover:to-orange-600 text-white font-extrabold text-[10.5px] uppercase rounded-xl transition-all shadow-md flex items-center gap-1 shrink-0 cursor-pointer"
+                                className="px-4 py-2 bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-500 text-white font-extrabold text-[10.5px] uppercase rounded-xl transition-all shadow-md flex items-center gap-1 shrink-0 cursor-pointer"
                               >
                                 Launch Standalone Theatre 🔗
                               </a>
@@ -12203,8 +12328,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <h4 className="text-lg font-black font-display text-white uppercase">
                             {activeLiveMatch.homeTeam} <span className="text-zinc-500">vs</span> {activeLiveMatch.awayTeam}
                           </h4>
-                          <span className="text-[10px] text-lime-400 font-mono flex items-center gap-1 mt-1 font-bold">
-                            <Activity className="w-3 h-3 text-lime-400 animate-pulse" /> Active Broadcast Node: {activeLiveMatch.tvChannel}
+                          <span className="text-[10px] text-amber-400 font-mono flex items-center gap-1 mt-1 font-bold">
+                            <Activity className="w-3 h-3 text-amber-400 animate-pulse" /> Active Broadcast Node: {activeLiveMatch.tvChannel}
                           </span>
                         </div>
                         <button 
@@ -12229,7 +12354,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             Synced with official stadium atmosphere and high-fidelity stereo commentary.
                           </p>
                         </div>
-                        <span className="text-[10px] bg-emerald-955/20 text-emerald-400 font-mono font-bold px-2.5 py-1 rounded-lg border border-emerald-500/20 uppercase shrink-0">
+                        <span className="text-[10px] bg-emerald-950/20 text-emerald-400 font-mono font-bold px-2.5 py-1 rounded-lg border border-emerald-500/20 uppercase shrink-0">
                           Stereo Audio 🔊
                         </span>
                       </div>
@@ -12250,7 +12375,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         setActiveLiveMatch(match);
                         setActiveSportServer("server1");
                       }}
-                      className="px-6 py-3 bg-red-650 hover:bg-red-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all transform hover:scale-105 active:scale-95 cursor-pointer shadow-lg shadow-red-650/20"
+                      className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all transform hover:scale-105 active:scale-95 cursor-pointer shadow-lg shadow-red-600/20"
                     >
                       Stream Verified Stadium Feed ⚽
                     </button>
@@ -12259,7 +12384,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 {/* ⚡ ACTIVE SPORTS LINK LOADER CONSOLE / SCRAPER IMPORT */}
                 <div className="bg-[#0b0c12] border-2 border-red-500/20 rounded-3xl p-5 md:p-6 text-left space-y-4 relative overflow-hidden shadow-xl">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-red-555/5 rounded-full blur-2xl pointer-events-none"></div>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 rounded-full blur-2xl pointer-events-none"></div>
                   
                   <div className="flex items-center space-x-2.5">
                     <div className="p-2 bg-red-500/10 rounded-xl border border-red-500/20">
@@ -12307,7 +12432,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         onChange={(e) => setCustomSportStreamUrl(e.target.value)}
                         className="w-full bg-black border border-white/10 rounded-xl px-3.5 py-2.5 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-red-500"
                       />
-                      <p className="text-[9px] text-cyan-400 mt-1 font-mono">
+                      <p className="text-[9px] text-amber-400 mt-1 font-mono">
                         💡 Sourcing algorithms will deconstruct and overlay audio commentating blocks immediately. Frame filters auto-bypass ad blocks natively!
                       </p>
                     </div>
@@ -12370,7 +12495,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         setCustomSportGroupName("Premium Live Match");
                         showToast(`Custom stream injected on Server 1: ${customSportChannelName}`, "success");
                       }}
-                      className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-650 text-white font-extrabold rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-red-500/15 cursor-pointer"
+                      className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-extrabold rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-red-500/15 cursor-pointer"
                     >
                       <span>Inject Scraped Stream Link 📡</span>
                     </button>
@@ -12428,7 +12553,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <h4 className="text-xs font-black font-display text-white uppercase tracking-wider">
                         🏟️ Sports & TV Channel Hub
                       </h4>
-                      <span className="text-[9px] bg-red-650/10 text-red-400 border border-red-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse font-sans">
+                      <span className="text-[9px] bg-red-600/10 text-red-400 border border-red-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse font-sans">
                         {liveMatches.filter(m => m.status === "LIVE").length} WEB-STREAMS
                       </span>
                     </div>
@@ -12468,7 +12593,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             showToast("Please type a sport, club, or league name first.", "warning");
                           }
                         }}
-                        className="px-3 py-2 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-650 text-white font-extrabold text-[11px] rounded-xl uppercase transition-all shadow shrink-0 active:scale-95"
+                        className="px-3 py-2 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-extrabold text-[11px] rounded-xl uppercase transition-all shadow shrink-0 active:scale-95"
                       >
                         Scrape 📡
                       </button>
@@ -12497,7 +12622,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }}
                             className={`px-3 py-1.5 rounded-full border transition-all cursor-pointer font-extrabold uppercase shrink-0 ${
                               active 
-                                ? "bg-red-650 border-red-500/50 text-white shadow-sm font-black" 
+                                ? "bg-red-600 border-red-500/50 text-white shadow-sm font-black" 
                                 : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
                             }`}
                           >
@@ -12551,7 +12676,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       if (filtered.length === 0) {
                         return (
                           <div className="p-8 text-center bg-zinc-900/40 rounded-2xl border border-white/5 space-y-2 text-zinc-500">
-                            <Activity className="w-8 h-8 text-zinc-650 mx-auto" />
+                            <Activity className="w-8 h-8 text-zinc-500 mx-auto" />
                             <p className="text-xs font-bold uppercase tracking-wide">No stream nodes found</p>
                             <p className="text-[11px]">Paste a custom m3u8 or web source using the input loader console!</p>
                           </div>
@@ -12572,7 +12697,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }}
                             className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2.5 text-xs ${
                               isActive 
-                                ? "bg-red-650/15 border-red-500/60 shadow-[0_0_15px_rgba(239,68,68,0.1)] scale-[1.01]" 
+                                ? "bg-red-600/15 border-red-500/60 shadow-[0_0_15px_rgba(239,68,68,0.1)] scale-[1.01]" 
                                 : "bg-neutral-900/60 hover:bg-neutral-900 border-white/5 hover:border-white/10"
                             }`}
                           >
@@ -12584,7 +12709,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   <span>LIVE</span>
                                 </span>
                               ) : (
-                                <span className="px-1.5 py-0.5 bg-zinc-850 text-zinc-400 text-[8px] font-mono uppercase rounded font-bold">
+                                <span className="px-1.5 py-0.5 bg-zinc-800 text-zinc-400 text-[8px] font-mono uppercase rounded font-bold">
                                   {match.status}
                                 </span>
                               )}
@@ -12594,32 +12719,32 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             {isTv ? (
                               <div className="flex items-center justify-between py-1">
                                 <div className="flex items-center space-x-2.5">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-7 h-7 rounded-lg object-cover border border-white/10 shadow" />
+                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-7 h-7 rounded-lg object-cover border border-white/10 shadow" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                                   <div className="text-left">
                                     <p className="font-extrabold text-white text-xs">{match.homeTeam} HD</p>
                                     <p className="text-[9.5px] text-zinc-500 font-mono font-bold leading-tight uppercase">{match.awayTeam}</p>
                                   </div>
                                 </div>
-                                <span className="text-[10px] uppercase font-mono bg-cyan-950/40 text-cyan-400 border border-cyan-500/20 px-2 py-0.5 rounded-full font-bold shrink-0">
+                                <span className="text-[10px] uppercase font-mono bg-neutral-900/40 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full font-bold shrink-0">
                                   24/7 TV
                                 </span>
                               </div>
                             ) : (
                               <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center space-x-1.5 max-w-[45%] truncate">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" />
+                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                                   <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.homeTeam}</span>
                                 </div>
                                 
-                                <div className="flex items-center space-x-1 bg-black/60 px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-black text-cyan-400">
+                                <div className="flex items-center space-x-1 bg-black/60 px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-black text-amber-400">
                                   <span>{match.homeScore}</span>
-                                  <span className="text-zinc-650">:</span>
+                                  <span className="text-zinc-500">:</span>
                                   <span>{match.awayScore}</span>
                                 </div>
 
                                 <div className="flex items-center space-x-1.5 max-w-[45%] truncate justify-end">
                                   <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.awayTeam}</span>
-                                  <img src={match.awayLogo} alt={match.awayTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" />
+                                  <img src={match.awayLogo} alt={match.awayTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                                 </div>
                               </div>
                             )}
@@ -12648,7 +12773,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </p>
                   </div>
 
-                  <div className="space-y-3 font-sans text-xs text-zinc-350">
+                  <div className="space-y-3 font-sans text-xs text-zinc-300">
                     <div className="space-y-1">
                       <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 bg-red-500 rounded-full"></span>
@@ -12661,7 +12786,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="space-y-1">
                       <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>
+                        <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
                         2. Direct Iframe Sandbox Block?
                       </p>
                       <p className="text-[10.5px] leading-relaxed text-zinc-400 pl-3">
@@ -12671,7 +12796,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="space-y-1">
                       <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 bg-teal-400 rounded-full"></span>
+                        <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
                         3. Custom Streams Integration
                       </p>
                       <p className="text-[10.5px] leading-relaxed text-zinc-400 pl-3">
@@ -12691,16 +12816,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {activeTab === "channels" && (
           <div className="space-y-6 animate-fadeIn text-left text-zinc-100">
             {/* IPTV channels Header with neon indicator */}
-            <div className="bg-gradient-to-r from-blue-950/20 via-neutral-900 to-black/60 border-2 border-cyan-800/40 rounded-3xl p-6 shadow-[0_0_30px_rgba(6,182,212,0.15)] relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-600/10 rounded-full blur-2xl pointer-events-none"></div>
+            <div className="bg-gradient-to-r from-[#0d1018] via-neutral-900 to-black/60 border-2 border-amber-500/35 rounded-3xl p-6 shadow-[0_0_30px_rgba(6,182,212,0.15)] relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
                     <span className="flex h-2.5 w-2.5 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500"></span>
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
                     </span>
-                    <span className="text-[10px] bg-cyan-950/25 border border-cyan-500/30 text-cyan-400 font-extrabold px-2.5 py-0.5 rounded-full font-mono uppercase tracking-wider">
+                    <span className="text-[10px] bg-neutral-900/25 border border-amber-500/30 text-amber-400 font-extrabold px-2.5 py-0.5 rounded-full font-mono uppercase tracking-wider">
                       ● 24/7 GLOBAL CRAWLER ENGINE
                     </span>
                   </div>
@@ -12716,7 +12841,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="flex items-center gap-3 shrink-0">
                   <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
                     <p className="text-[9px] text-zinc-500 uppercase font-mono">Channels Pool</p>
-                    <p className="text-xs font-black text-cyan-400 font-mono">100+ AVAILABLE</p>
+                    <p className="text-xs font-black text-amber-400 font-mono">100+ AVAILABLE</p>
                   </div>
                   <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
                     <p className="text-[9px] text-zinc-500 uppercase font-mono">Bypass Status</p>
@@ -12741,13 +12866,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {isResolvingChannel && (
                         <div className="absolute inset-0 z-30 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center space-y-4">
                           <div className="relative w-16 h-16 flex items-center justify-center">
-                            <div className="absolute inset-0 rounded-full border-2 border-cyan-500/15 animate-ping"></div>
-                            <div className="absolute inset-2 rounded-full border border-cyan-500/30 animate-pulse"></div>
-                            <Tv className="w-8 h-8 text-cyan-400 animate-pulse" />
+                            <div className="absolute inset-0 rounded-full border-2 border-amber-500/15 animate-ping"></div>
+                            <div className="absolute inset-2 rounded-full border border-amber-500/30 animate-pulse"></div>
+                            <Tv className="w-8 h-8 text-amber-400 animate-pulse" />
                           </div>
                           <div className="text-center space-y-1">
                             <p className="text-xs font-black text-white uppercase tracking-widest font-mono flex items-center gap-1.5 justify-center">
-                              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-ping"></span>
+                              <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-ping"></span>
                               ⚡ IPTV AGGREGATOR TUNING IN...
                             </p>
                             <p className="text-[10.5px] text-zinc-400 max-w-xs leading-normal">
@@ -12773,16 +12898,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       
                       {/* Floating Custom HUD bar (non-blocking for mobile video taps) */}
                       <div className="pointer-events-none absolute top-2.5 left-2.5 max-w-[58%] sm:max-w-[70%] bg-black/85 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[11px] sm:text-xs flex items-center space-x-1.5 font-bold font-mono text-white opacity-90 shadow-xl">
-                         <span className="w-2 h-2 bg-cyan-400 rounded-full animate-ping shrink-0"></span>
-                         <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+                         <span className="w-2 h-2 bg-amber-400 rounded-full animate-ping shrink-0"></span>
+                         <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                          <span className="truncate">{activeChannel.name}</span>
-                         <span className="hidden sm:inline text-zinc-550">•</span>
-                         <span className="hidden sm:inline text-cyan-400 text-[10px] bg-cyan-950/40 px-1.5 py-0.5 rounded uppercase font-bold shrink-0">{activeChannel.group}</span>
+                         <span className="hidden sm:inline text-zinc-400">•</span>
+                         <span className="hidden sm:inline text-amber-400 text-[10px] bg-neutral-900/40 px-1.5 py-0.5 rounded uppercase font-bold shrink-0">{activeChannel.group}</span>
                       </div>
 
                       {/* Playback status HUD info */}
-                      <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-cyan-400 items-center space-x-1 shadow">
-                        <span className="w-1.5 h-1.5 bg-cyan-500 rounded-full animate-pulse"></span>
+                      <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-amber-400 items-center space-x-1 shadow">
+                        <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></span>
                         <span>Demuxed IPTV Feed ({activeChannelServer.toUpperCase()})</span>
                       </div>
                     </div>
@@ -12808,12 +12933,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                       return (
                         <div className="px-3 sm:px-5 pt-1 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 bg-[#101422] border border-cyan-500/25 rounded-2xl p-2">
+                          <div className="flex items-center justify-between gap-2 bg-[#101422] border border-amber-500/25 rounded-2xl p-2">
                             <button
                               type="button"
                               onClick={() => prevChan && handleSelectLiveChannel(prevChan, false)}
                               disabled={!prevChan}
-                              className="min-h-[42px] px-3 rounded-xl bg-white/5 hover:bg-cyan-600/25 border border-white/10 text-xs font-bold text-zinc-200 hover:text-white flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 disabled:opacity-40"
+                              className="min-h-[42px] px-3 rounded-xl bg-white/5 hover:bg-amber-500/25 border border-white/10 text-xs font-bold text-zinc-200 hover:text-white flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 disabled:opacity-40"
                               aria-label="Previous TV Channel"
                             >
                               <ChevronLeft className="w-4 h-4" />
@@ -12821,7 +12946,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             </button>
 
                             <div className="min-w-0 flex-1 text-center px-1">
-                              <p className="text-[10px] font-mono uppercase tracking-wider text-cyan-400">
+                              <p className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
                                 Channel {currentIdx >= 0 ? currentIdx + 1 : 1} of {Math.max(1, quickList.length)}
                               </p>
                               <p className="text-xs font-black text-white truncate">{activeChannel.name}</p>
@@ -12831,7 +12956,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               type="button"
                               onClick={() => nextChan && handleSelectLiveChannel(nextChan, false)}
                               disabled={!nextChan}
-                              className="min-h-[42px] px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 shadow-md disabled:opacity-40"
+                              className="min-h-[42px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 shadow-md disabled:opacity-40"
                               aria-label="Next TV Channel"
                             >
                               <span>Next</span>
@@ -12850,7 +12975,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                     onClick={() => handleSelectLiveChannel(chan, false)}
                                     className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer touch-manipulation transition-all ${
                                       isSel
-                                        ? "bg-cyan-500 text-black border-cyan-300 font-black shadow-md"
+                                        ? "bg-amber-500 text-black border-amber-400/40 font-black shadow-md"
                                         : "bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-white/10"
                                     }`}
                                   >
@@ -12869,7 +12994,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div className="p-5 text-left space-y-4 font-sans">
                       <div className="bg-[#12131a] p-3 rounded-2xl border border-white/5 space-y-3">
                         <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                          <p className="text-[10px] font-black text-cyan-400 uppercase tracking-widest font-mono flex items-center gap-1">
+                          <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest font-mono flex items-center gap-1">
                             <span>🛰️ Active Stream Servers</span>
                           </p>
                           <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/30 px-2 py-0.5 rounded-full">Primary Satellite Link</span>
@@ -12888,11 +13013,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   onClick={() => setActiveChannelServer(srv)}
                                   className={`px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
                                     active 
-                                      ? "bg-cyan-650 text-white border border-cyan-500/50 shadow" 
+                                      ? "bg-amber-500 text-black border border-amber-500/50 shadow" 
                                       : "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/5"
                                   }`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white animate-pulse" : "bg-cyan-500"}`}></span>
+                                  <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white animate-pulse" : "bg-amber-500"}`}></span>
                                   <span>Server {idx + 1} ({srv === "server1" ? "IPTV Stream Link" : "Backup Link"})</span>
                                 </button>
                               );
@@ -12934,9 +13059,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {/* Header Details with Close stream */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
                         <div className="flex items-start space-x-3">
-                          <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-12 h-12 rounded-xl border border-white/10 bg-zinc-900 object-cover p-1 shrink-0" referrerPolicy="no-referrer" />
+                          <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-12 h-12 rounded-xl border border-white/10 bg-zinc-900 object-cover p-1 shrink-0" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                           <div>
-                            <p className="text-[10px] text-zinc-550 font-mono uppercase tracking-widest">{activeChannel.group}</p>
+                            <p className="text-[10px] text-zinc-400 font-mono uppercase tracking-widest">{activeChannel.group}</p>
                             <h4 className="text-xl font-black font-display text-white uppercase leading-tight">
                               {activeChannel.name}
                             </h4>
@@ -12955,7 +13080,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </div>
                 ) : (
                   <div className="bg-[#0b0c10] border border-white/5 rounded-3xl p-8 py-16 text-center space-y-5 shadow-inner">
-                    <Tv className="w-16 h-16 text-cyan-400 mx-auto animate-pulse" />
+                    <Tv className="w-16 h-16 text-amber-400 mx-auto animate-pulse" />
                     <h4 className="text-xl font-black font-display text-white uppercase tracking-tight">Channel Standby Mode</h4>
                     <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
                       Select any satellite station from the browser panel on the right (Kenyan TV, Disney Kids, Nickelodeon, or NatGeo) to tune in!
@@ -12973,7 +13098,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <h4 className="text-xs font-black font-display text-white uppercase tracking-wider font-bold">
                         📺 Live IPTV Broadcast Panel
                       </h4>
-                      <span className="text-[9px] bg-cyan-650/10 text-cyan-400 border border-cyan-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse">
+                      <span className="text-[9px] bg-amber-500/10 text-amber-400 border border-amber-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse">
                         {iptvChannels.length} SATELLITES
                       </span>
                     </div>
@@ -13073,7 +13198,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                   : "bg-zinc-900 border-white/5 text-zinc-300 hover:bg-neutral-800"
                               }`}
                             >
-                              <img src={chan.logo} alt="" className="w-5 h-5 rounded object-cover border border-white/10 shrink-0 pointer-events-none" referrerPolicy="no-referrer" />
+                              <img src={chan.logo} alt="" className="w-5 h-5 rounded object-cover border border-white/10 shrink-0 pointer-events-none" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                               <div className="truncate min-w-0">
                                 <p className="text-[10px] font-extrabold truncate uppercase font-sans">{chan.name}</p>
                                 <p className="text-[8px] text-zinc-500 truncate uppercase mt-0.5 font-mono">{chan.category}</p>
@@ -13106,7 +13231,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               onClick={() => setSelectedIptvCountry(item.id)}
                               className={`min-h-[36px] px-3 py-1 rounded-full border transition-all cursor-pointer touch-manipulation font-extrabold uppercase shrink-0 ${
                                 active 
-                                  ? "bg-cyan-600 border-cyan-500/50 text-white shadow-sm font-black" 
+                                  ? "bg-amber-500 border-amber-500/50 text-black shadow-sm font-black" 
                                   : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
                               }`}
                             >
@@ -13177,14 +13302,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             onClick={() => handleSelectLiveChannel(chan, true)}
                             className={`min-h-[52px] w-full p-2.5 rounded-2xl text-left border transition-all flex items-center space-x-3 cursor-pointer touch-manipulation ${
                               isActive 
-                                ? "bg-cyan-500/15 border-cyan-500/50 shadow-inner" 
-                                : "bg-neutral-900/60 hover:bg-neutral-850 border-white/5 hover:border-white/10"
+                                ? "bg-amber-500/15 border-amber-500/50 shadow-inner" 
+                                : "bg-neutral-900/60 hover:bg-neutral-800 border-white/5 hover:border-white/10"
                             }`}
                           >
-                            <img src={chan.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-9 h-9 rounded-lg object-cover bg-black p-0.5 border border-white/10 shrink-0 select-none pointer-events-none" referrerPolicy="no-referrer" />
+                            <img src={chan.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-9 h-9 rounded-lg object-cover bg-black p-0.5 border border-white/10 shrink-0 select-none pointer-events-none" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                             <div className="min-w-0 flex-grow">
                               <div className="flex items-center justify-between">
-                                <span className="text-[9px] text-cyan-400 font-mono font-bold uppercase shrink-0">{chan.group}</span>
+                                <span className="text-[9px] text-amber-400 font-mono font-bold uppercase shrink-0">{chan.group}</span>
                                 <span className="font-mono text-[8px] bg-emerald-500/10 text-emerald-400 px-1 rounded font-bold">{isActive ? "PLAYING" : "24/7 LIVE"}</span>
                               </div>
                               <h5 className="text-xs font-bold text-white truncate uppercase tracking-tight mt-0.5 animate-fadeIn">
@@ -13208,10 +13333,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 </div>
 
                 {/* 📺 Raw Channel Injector Console (supports .m3u8 parsing) */}
-                <div className="bg-[#0b0c12] border-2 border-cyan-500/20 rounded-3xl p-5 text-left space-y-4 relative overflow-hidden shadow-xl font-sans">
+                <div className="bg-[#0b0c12] border-2 border-amber-500/20 rounded-3xl p-5 text-left space-y-4 relative overflow-hidden shadow-xl font-sans">
                   <div className="flex items-center space-x-2.5">
-                    <div className="p-2 bg-cyan-500/10 rounded-xl border border-cyan-500/20">
-                      <Tv className="w-5 h-5 text-cyan-400 animate-pulse" />
+                    <div className="p-2 bg-amber-500/10 rounded-xl border border-amber-500/20">
+                      <Tv className="w-5 h-5 text-amber-400 animate-pulse" />
                     </div>
                     <div>
                       <h4 className="font-bold text-sm text-white uppercase tracking-wider font-display">
@@ -13228,7 +13353,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         type="text" 
                         id="custom-chan-name"
                         placeholder="e.g. Al Jazeera English Live" 
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-cyan-500"
+                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500/35"
                       />
                     </div>
 
@@ -13239,7 +13364,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         id="custom-chan-group"
                         placeholder="e.g. International News, Premium Kids, Sports TV" 
                         defaultValue="Custom IPTV Network"
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-cyan-500"
+                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500/35"
                       />
                     </div>
 
@@ -13249,7 +13374,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         type="text" 
                         id="custom-chan-url"
                         placeholder="e.g. https://example.com/playlist.m3u8" 
-                        className="w-full bg-black border border-[#06b6d4]/40 font-mono placeholder-zinc-550 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-cyan-400"
+                        className="w-full bg-black border border-[#06b6d4]/40 font-mono placeholder-zinc-550 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-400/40"
                       />
                     </div>
 
@@ -13284,7 +13409,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         urlInp.value = "";
                         showToast(`Stream link registered! Tuning into "${newChan.name}" on Server 1.`, "success");
                       }}
-                      className="w-full py-2 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-extrabold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer animate-fadeIn"
+                      className="w-full py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-white font-extrabold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer animate-fadeIn"
                     >
                       <Tv className="w-3.5 h-3.5" />
                       <span>Lock & Play Custom Stream 🛰️</span>
@@ -13413,8 +13538,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             src={item.thumbnail || item.poster_path || "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"}
                             alt={item.title}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                           <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
                             <div className="w-8 h-8 rounded-full bg-amber-500 text-black flex items-center justify-center shadow-lg">
                               <Play className="w-4 h-4 fill-black ml-0.5" />
@@ -13440,7 +13564,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 dj: item.dj
                               });
                             }}
-                            className="text-[9px] text-rose-400 hover:text-rose-300 hover:underline cursor-pointer"
+                            className="text-[9px] text-amber-400 hover:text-amber-300 hover:underline cursor-pointer"
                             title="Unpin from watchlist"
                           >
                             Unpin
@@ -13649,8 +13773,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               src={lm.thumbnail}
                               alt={lm.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                             <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
                               <div className="w-12 h-12 bg-amber-500 rounded-full flex items-center justify-center text-black shadow-lg shadow-amber-500/50 group-hover:scale-110 transition-transform">
                                 <Play className="w-6 h-6 fill-black ml-0.5" />
@@ -13845,7 +13968,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           ? "bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-lg shadow-amber-500/40 scale-105 font-black ring-1 ring-amber-300"
                           : pill.id === "zombie"
                           ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/30 scale-105"
-                          : "bg-cyan-500 text-black shadow-lg shadow-cyan-500/30 scale-105"
+                          : "bg-amber-500 text-black shadow-lg shadow-amber-500/30 scale-105"
                         : "bg-neutral-900/80 hover:bg-neutral-800 text-zinc-300 hover:text-white border border-white/10"
                     }`}
                   >
@@ -13857,14 +13980,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* TRACKED PROGRAMMES STATUS DASHBOARD */}
             {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && (
-              <div className="bg-neutral-950/40 p-4 border border-cyan-500/10 rounded-2xl space-y-3 animate-fadeIn">
+              <div className="bg-neutral-950/40 p-4 border border-amber-500/10 rounded-2xl space-y-3 animate-fadeIn">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
                     <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
                     </span>
-                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">
+                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-amber-400">
                       🔔 Active Watchlist & Programme Tracker ({trackedProgrammes.length})
                     </h4>
                   </div>
@@ -13874,7 +13997,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("recent")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "recent" ? "bg-cyan-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
+                        watchlistSortOrder === "recent" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
                       }`}
                       title="Sort by Most Recent"
                     >
@@ -13883,7 +14006,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("az")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "az" ? "bg-cyan-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
+                        watchlistSortOrder === "az" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
                       }`}
                       title="Sort A-Z"
                     >
@@ -13924,11 +14047,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           handleSelectMovie(item as any);
                         }
                       }}
-                      className="bg-black/30 border border-white/5 hover:border-cyan-500/30 rounded-xl p-2 cursor-pointer relative group transition-all"
+                      className="bg-black/30 border border-white/5 hover:border-amber-500/30 rounded-xl p-2 cursor-pointer relative group transition-all"
                     >
                       {/* Floating Indicator */}
                       <div className={`absolute top-1.5 left-1.5 text-black text-[7.5px] font-mono font-extrabold uppercase px-1 rounded z-10 shadow ${
-                        item.media_type === "swahili" ? "bg-amber-400" : "bg-cyan-500/90"
+                        item.media_type === "swahili" ? "bg-amber-400" : "bg-amber-500/90"
                       }`}>
                         {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Live Tracking"}
                       </div>
@@ -13936,10 +14059,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <img 
                           src={item.thumbnail || (item.poster_path?.startsWith("http") ? item.poster_path : item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80")} 
                           alt={item.title} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                        />
+                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                       </div>
-                      <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                      <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-amber-400 transition-colors leading-tight">
                         {item.title}
                       </h5>
                       <span className="text-[8px] font-mono uppercase bg-white/5 text-gray-400 px-1 rounded block w-fit mt-0.5">
@@ -13953,29 +14075,28 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* ACTOR SEARCH SPOTLIGHT */}
             {searchedActor && (
-              <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-cyan-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-cyan-500/5 rounded-full blur-[100px] pointer-events-none"></div>
+              <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-amber-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
+                <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/5 rounded-full blur-[100px] pointer-events-none"></div>
                 <div className="flex flex-col md:flex-row gap-6 items-start relative z-10">
                   {searchedActor.profile_path ? (
                     <img 
                       src={`https://image.tmdb.org/t/p/w185${searchedActor.profile_path}`} 
                       alt={searchedActor.name} 
-                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0"
-                    />
+                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                   ) : (
                     <div className="w-20 h-20 md:w-28 md:h-28 bg-neutral-900 border border-white/5 rounded-xl flex items-center justify-center shrink-0 text-2xl">
                       👤
                     </div>
                   )}
                   <div className="flex-1 space-y-1.5">
-                    <span className="text-[9px] uppercase font-mono tracking-widest bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded font-extrabold">
+                    <span className="text-[9px] uppercase font-mono tracking-widest bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded font-extrabold">
                       🌟 Actor Showcase
                     </span>
                     <h3 className="text-xl md:text-2xl font-black font-display text-white leading-none">
                       {searchedActor.name}
                     </h3>
                     <p className="text-[10px] text-gray-400 font-mono">
-                      Popularity: <span className="text-cyan-400 font-bold">{searchedActor.popularity?.toFixed(1) || "88.0"}</span>
+                      Popularity: <span className="text-amber-400 font-bold">{searchedActor.popularity?.toFixed(1) || "88.0"}</span>
                     </p>
                     <p className="text-[11px] text-gray-500 leading-relaxed max-w-xl">
                       Dossier of works featuring <strong>{searchedActor.name}</strong> as cast. Select any item to play:
@@ -13997,14 +14118,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           }
                         }}
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-cyan-400/40 transition-all duration-300">
+                        <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-amber-400/40 transition-all duration-300">
                           <img 
                             src={item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"} 
                             alt={item.title || item.name} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                          />
+                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                         </div>
-                        <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                        <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-amber-400 transition-colors leading-tight">
                           {item.title || item.name}
                         </h5>
                       </div>
@@ -14017,9 +14137,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Row Header */}
             <div className="flex items-center justify-between border-b border-white/5 pb-3">
               <div className="flex items-center space-x-2">
-                <div className="w-1 h-5 bg-cyan-500 rounded-full"></div>
+                <div className="w-1 h-5 bg-amber-500 rounded-full"></div>
                 <h3 className="text-lg font-bold font-display uppercase tracking-wider">Premium Full Movies Catalog</h3>
-                <span className="text-[10px] uppercase font-mono bg-cyan-500/10 text-cyan-400 px-2.5 py-0.5 rounded-full font-bold ml-2">TMDB Sync</span>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-2.5 py-0.5 rounded-full font-bold ml-2">TMDB Sync</span>
               </div>
               <p className="text-xs text-gray-500 font-mono">Showing {movies.length} blockbuster tags</p>
             </div>
@@ -14038,7 +14158,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     setActiveMovieGenre("");
                     setActiveMovieSort("");
                   }}
-                  className="px-3 py-1 bg-rose-600/20 hover:bg-rose-600 border border-rose-500/30 text-rose-300 hover:text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+                  className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500 border border-amber-500/30 text-amber-300 hover:text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
                 >
                   Reset Filter ×
                 </button>
@@ -14055,14 +14175,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="space-y-6">
                 {searchQuery.trim() !== "" && tvShows.length > 0 ? (
                   <div className="space-y-4 text-left animate-fadeIn">
-                    <div className="p-4 bg-cyan-950/40 border border-cyan-500/30 rounded-2xl flex items-center justify-between flex-wrap gap-2">
+                    <div className="p-4 bg-neutral-900/40 border border-amber-500/30 rounded-2xl flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <Tv className="w-5 h-5 text-cyan-400 animate-pulse" />
+                        <Tv className="w-5 h-5 text-amber-400 animate-pulse" />
                         <div>
                           <h4 className="text-sm font-bold text-white font-display">
                             📺 Found {tvShows.length} TV Series matching "{searchQuery}"
                           </h4>
-                          <p className="text-[11px] text-cyan-300">
+                          <p className="text-[11px] text-amber-300">
                             Looking for a series? Stream all seasons & episodes below with 1-click:
                           </p>
                         </div>
@@ -14070,7 +14190,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <button
                         type="button"
                         onClick={() => setActiveTab("tv")}
-                        className="px-3.5 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-md"
+                        className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-md"
                       >
                         Open in TV Shows Tab →
                       </button>
@@ -14083,7 +14203,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div
                           key={`movie-fallback-tv-${show.id}`}
                           onClick={() => handleSelectTvShow(show)}
-                          className="poster-card-opt group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                          className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400/40 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
                           <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
                             {posterUrl ? (
@@ -14101,16 +14221,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                                 {show.name || show.title}
                               </div>
                             )}
-                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
+                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>TV</span>
                               <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                             </div>
                           </div>
                           <div className="p-3 space-y-1">
-                            <h4 className="text-xs font-bold line-clamp-1 group-hover:text-cyan-400 transition-colors">{show.name || show.title}</h4>
+                            <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{show.name || show.title}</h4>
                             <p className="text-[10px] text-gray-400 font-mono flex items-center justify-between">
                               <span>{show.first_air_date ? show.first_air_date.split("-")[0] : "Series"}</span>
-                              <span className="text-[9px] uppercase tracking-widest text-cyan-400 font-bold">Watch Now 📺</span>
+                              <span className="text-[9px] uppercase tracking-widest text-amber-400 font-bold">Watch Now 📺</span>
                             </p>
                           </div>
                         </div>
@@ -14240,18 +14360,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* TV Series Matching Search Query When Movies Also Found */}
             {searchQuery.trim() !== "" && tvShows.length > 0 && movies.length > 0 && (
-              <div className="space-y-4 pt-6 border-t border-cyan-500/20 text-left animate-fadeIn">
+              <div className="space-y-4 pt-6 border-t border-amber-500/20 text-left animate-fadeIn">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2">
-                    <Tv className="w-5 h-5 text-cyan-400" />
-                    <h4 className="text-sm font-bold uppercase tracking-wider text-cyan-400 font-display">
+                    <Tv className="w-5 h-5 text-amber-400" />
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-amber-400 font-display">
                       📺 TV Series & Shows Matching "{searchQuery}" ({tvShows.length})
                     </h4>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab("tv")}
-                    className="text-xs text-cyan-400 hover:text-cyan-300 font-bold hover:underline cursor-pointer"
+                    className="text-xs text-amber-400 hover:text-amber-300 font-bold hover:underline cursor-pointer"
                   >
                     View All in TV Shows Tab →
                   </button>
@@ -14263,7 +14383,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div
                       key={`search-tv-also-${show.id}`}
                       onClick={() => handleSelectTvShow(show)}
-                      className="poster-card-opt group bg-neutral-950 border border-cyan-500/20 hover:border-cyan-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                      className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400/40 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                     >
                       <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
                         {posterUrl ? (
@@ -14281,16 +14401,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             {show.name || show.title}
                           </div>
                         )}
-                        <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-cyan-400 font-bold flex items-center space-x-1">
+                        <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                           <span>TV</span>
                           <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                         </div>
                       </div>
                       <div className="p-3 space-y-1">
-                        <h4 className="text-xs font-bold line-clamp-1 group-hover:text-cyan-400 transition-colors">{show.name || show.title}</h4>
+                        <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{show.name || show.title}</h4>
                         <p className="text-[10px] text-gray-400 font-mono flex items-center justify-between">
                           <span>{show.first_air_date ? show.first_air_date.split("-")[0] : "Series"}</span>
-                          <span className="text-[9px] uppercase tracking-widest text-cyan-400 font-bold">Watch Series</span>
+                          <span className="text-[9px] uppercase tracking-widest text-amber-400 font-bold">Watch Series</span>
                         </p>
                       </div>
                     </div>
@@ -14322,8 +14442,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           src={ym.thumbnail} 
                           alt={ym.title} 
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                        />
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                         <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity">
                           <Play className="w-5 h-5 text-amber-500 fill-amber-500" />
                         </div>
@@ -14667,27 +14786,27 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             />
 
             {/* 🎛️ ADVANCED ANIME SEARCH CONSOLE */}
-            <div className="bg-[#0b0c13] border border-pink-500/20 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 relative overflow-hidden">
+            <div className="bg-[#0b0c13] border border-amber-500/20 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 relative overflow-hidden">
               {/* Glowing Background Chakra Accent */}
-              <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-pink-600/10 via-purple-600/5 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+              <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-amber-500/10 via-amber-500/5 to-transparent rounded-full blur-3xl pointer-events-none"></div>
 
               {/* Console Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
                 <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-pink-600 to-rose-500 flex items-center justify-center text-xl shadow-lg border border-pink-400/30">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-500 flex items-center justify-center text-xl shadow-lg border border-amber-400/30">
                     🥷
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-black font-display uppercase tracking-wider text-white flex items-center gap-2">
                       <span>Anime Search Console & Filter Studio</span>
-                      <span className="text-[10px] bg-pink-500/20 text-pink-300 px-2 py-0.5 rounded-full border border-pink-500/30 font-mono font-bold">PRO</span>
+                      <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 font-mono font-bold">PRO</span>
                     </h3>
                     <p className="text-xs text-gray-400 font-medium">Explore Japanese Anime by genre, legendary animation studios, or popular franchises</p>
                   </div>
                 </div>
 
                 <div className="flex items-center space-x-2">
-                  <span className="text-[11px] font-mono bg-pink-950/60 text-pink-300 px-3 py-1 rounded-full border border-pink-500/25 font-bold">
+                  <span className="text-[11px] font-mono bg-neutral-900/60 text-amber-300 px-3 py-1 rounded-full border border-amber-500/25 font-bold">
                     {animeList.length} Anime Loaded
                   </span>
                   {searchQuery && (
@@ -14704,7 +14823,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               {/* Studios Filter Bar */}
               <div className="space-y-2">
-                <label className="text-[10px] uppercase font-mono font-black tracking-wider text-pink-400 flex items-center gap-1.5">
+                <label className="text-[10px] uppercase font-mono font-black tracking-wider text-amber-400 flex items-center gap-1.5">
                   <span>🏢 Top Japanese Animation Studios</span>
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -14726,8 +14845,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       onClick={() => setSearchQuery(st.query)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                         searchQuery === st.query
-                          ? "bg-pink-600 text-white border-pink-400 shadow-md shadow-pink-600/30"
-                          : "bg-neutral-900/90 text-gray-300 border-white/10 hover:border-pink-500/50 hover:text-pink-300"
+                          ? "bg-amber-500 text-black border-amber-400/40 shadow-md shadow-amber-500/30"
+                          : "bg-neutral-900/90 text-gray-300 border-white/10 hover:border-amber-500/50 hover:text-amber-300"
                       }`}
                     >
                       {st.label}
@@ -14738,7 +14857,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               {/* Genre / Thematic Chips */}
               <div className="space-y-2">
-                <label className="text-[10px] uppercase font-mono font-black tracking-wider text-pink-400 flex items-center gap-1.5">
+                <label className="text-[10px] uppercase font-mono font-black tracking-wider text-amber-400 flex items-center gap-1.5">
                   <span>🌸 Anime Categories & Tropes</span>
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -14768,8 +14887,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       onClick={() => setSearchQuery(genre.query)}
                       className={`px-3 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer border ${
                         searchQuery === genre.query
-                          ? "bg-pink-600 text-white border-pink-400 shadow-sm"
-                          : "bg-neutral-900/60 text-gray-400 border-white/5 hover:border-pink-500/40 hover:text-white"
+                          ? "bg-amber-500 text-black border-amber-400/40 shadow-sm"
+                          : "bg-neutral-900/60 text-gray-400 border-white/5 hover:border-amber-500/40 hover:text-white"
                       }`}
                     >
                       {genre.label}
@@ -14782,7 +14901,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Anime Grid */}
             {isAnimeLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-pink-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                 <p className="text-xs text-gray-400 font-mono">Loading Anime Universe vault...</p>
               </div>
             ) : animeList.length === 0 ? (
@@ -14809,7 +14928,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(anime);
                           }
                         }}
-                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-pink-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(anime.title || anime.name || "Anime")}>
                           {resolvePosterUrl(anime.poster_path, tmdbPosterSize) ? (
@@ -14823,7 +14942,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-pink-300">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
                               {anime.title || anime.name || "Anime"}
                             </div>
                           )}
@@ -14869,16 +14988,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Download className="w-3.5 h-3.5" />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-pink-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{anime.vote_average ? anime.vote_average.toFixed(1) : "8.8"}</span>
                           </div>
-                          <div className="absolute bottom-2 left-2 bg-pink-600 text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
+                          <div className="absolute bottom-2 left-2 bg-amber-500 text-black font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
                             {isTvShow ? "Anime Series 📺" : "Anime Film 🎴"}
                           </div>
                         </div>
                         <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-pink-400 transition-colors">{anime.title || anime.name}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{anime.title || anime.name}</h4>
                           <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
                             <span>{anime.release_date ? anime.release_date.split("-")[0] : anime.first_air_date ? anime.first_air_date.split("-")[0] : "All-Time"}</span>
                             <span className="text-[9px] uppercase tracking-widest text-[#ec4899] font-bold">Anime Hub</span>
@@ -14892,7 +15011,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     onClick={loadMoreAnime}
                     disabled={isMoreAnimeLoading}
-                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-pink-600 border border-zinc-600 hover:border-pink-500 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
+                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-amber-500 border border-zinc-600 hover:border-amber-500/35 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
                   >
                     <span>Load More Anime 🥷</span>
                   </button>
@@ -14955,8 +15074,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     }}
                     className={`px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center space-x-1.5 ${
                       isActive
-                        ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30 scale-105"
-                        : "bg-neutral-900/80 hover:bg-neutral-800 text-zinc-300 hover:text-white border border-rose-500/10 hover:border-rose-500/30"
+                        ? "bg-amber-500 text-black shadow-lg shadow-amber-500/30 scale-105"
+                        : "bg-neutral-900/80 hover:bg-neutral-800 text-zinc-300 hover:text-white border border-amber-500/10 hover:border-amber-500/30"
                     }`}
                   >
                     <span>{pill.label}</span>
@@ -14967,22 +15086,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/5 pb-4">
               <div className="flex items-center space-x-2">
-                <div className="w-1.5 h-6 bg-rose-500 rounded-full animate-pulse"></div>
+                <div className="w-1.5 h-6 bg-amber-500 rounded-full animate-pulse"></div>
                 <div>
                   <h3 className="text-lg font-bold font-display uppercase tracking-wider text-white">Asian Drama Vault: K-Drama & C-Drama 🇰🇷🇨🇳</h3>
-                  <p className="text-[10px] text-rose-400 font-mono tracking-tight leading-none uppercase">Korean & Chinese dramas, idol series, fantasy xianxia, romantic comedies & cinema 🌸</p>
+                  <p className="text-[10px] text-amber-400 font-mono tracking-tight leading-none uppercase">Korean & Chinese dramas, idol series, fantasy xianxia, romantic comedies & cinema 🌸</p>
                 </div>
               </div>
               <div className="flex items-center space-x-3">
-                <span className="text-[10px] uppercase font-mono bg-rose-500/10 text-rose-400 px-3 py-1 rounded-full border border-rose-500/15 font-bold">K-Drama & C-Drama Hub</span>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-3 py-1 rounded-full border border-amber-500/15 font-bold">K-Drama & C-Drama Hub</span>
                 <p className="text-xs text-gray-500 font-mono font-medium">Loaded {kdramaList.length} titles</p>
               </div>
             </div>
 
             {/* Quick Asian Drama Selectors */}
-            <div className="space-y-3 bg-gradient-to-r from-rose-950/20 to-[#0b0c11] border border-rose-500/15 rounded-2xl p-5 relative overflow-hidden shadow">
+            <div className="space-y-3 bg-gradient-to-r from-[#0d1018] to-[#0b0c11] border border-amber-500/15 rounded-2xl p-5 relative overflow-hidden shadow">
               <div className="flex items-center space-x-2">
-                <Sparkles className="w-4 h-4 text-rose-400 animate-bounce" />
+                <Sparkles className="w-4 h-4 text-amber-400 animate-bounce" />
                 <h4 className="text-xs md:text-sm font-bold uppercase tracking-wider text-gray-200 font-display">🌸 Top K-Drama & C-Drama Selectors</h4>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
@@ -15007,7 +15126,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     key={index}
                     onClick={() => { setSearchQuery(item.query); }}
-                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-rose-600 hover:text-white border border-rose-500/10 hover:border-rose-500 rounded-xl text-[11px] text-rose-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
+                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-amber-500 hover:text-white border border-amber-500/10 hover:border-amber-500/30 rounded-xl text-[11px] text-amber-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
                   >
                     <span>{item.name}</span>
                   </button>
@@ -15018,7 +15137,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Asian Drama Grid */}
             {isKdramaLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-rose-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                 <p className="text-xs text-gray-400 font-mono">Loading Asian Drama vault...</p>
               </div>
             ) : kdramaList.length === 0 ? (
@@ -15046,7 +15165,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(item);
                           }
                         }}
-                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-rose-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/30 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Drama")}>
                           {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
@@ -15060,7 +15179,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-rose-300">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
                               {item.title || item.name || "Asian Drama"}
                             </div>
                           )}
@@ -15088,19 +15207,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-rose-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.8"}</span>
                           </div>
-                          <div className={`absolute bottom-2 left-2 ${isCdrama ? "bg-red-600" : "bg-rose-600"} text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow`}>
+                          <div className={`absolute bottom-2 left-2 ${isCdrama ? "bg-red-600" : "bg-amber-500"} text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow`}>
                             {item.origin_label || (isCdrama ? (isTvShow ? "🇨🇳 C-Drama 📺" : "🇨🇳 C-Movie 🎬") : (isTvShow ? "🇰🇷 K-Drama 📺" : "🇰🇷 K-Movie 🎬"))}
                           </div>
                         </div>
                         <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-rose-400 transition-colors">{item.title || item.name}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{item.title || item.name}</h4>
                           <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
                             <span>{item.release_date ? item.release_date.split("-")[0] : item.first_air_date ? item.first_air_date.split("-")[0] : "All-Time"}</span>
-                            <span className={`text-[9px] uppercase tracking-widest ${isCdrama ? "text-red-400" : "text-rose-400"} font-bold`}>
+                            <span className={`text-[9px] uppercase tracking-widest ${isCdrama ? "text-red-400" : "text-amber-400"} font-bold`}>
                               {isCdrama ? "C-Drama 🇨🇳" : "K-Drama 🇰🇷"}
                             </span>
                           </p>
@@ -15113,7 +15232,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     onClick={loadMoreKdrama}
                     disabled={isMoreKdramaLoading}
-                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-rose-600 border border-zinc-600 hover:border-rose-500 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
+                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-amber-500 border border-zinc-600 hover:border-amber-500/30 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
                   >
                     <span>Load More Asian Dramas 🇰🇷🇨🇳</span>
                   </button>
@@ -15327,22 +15446,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/5 pb-4">
               <div className="flex items-center space-x-2">
-                <div className="w-1.5 h-6 bg-purple-500 rounded-full animate-pulse"></div>
+                <div className="w-1.5 h-6 bg-amber-500 rounded-full animate-pulse"></div>
                 <div>
                   <h3 className="text-lg font-bold font-display uppercase tracking-wider text-white">Short Films & Mini Masterpieces 🎬</h3>
-                  <p className="text-[10px] text-purple-400 font-mono tracking-tight leading-none uppercase">Oscar-winning short films, Pixar shorts, animated mini-movies, and indie shorts 🎨</p>
+                  <p className="text-[10px] text-amber-400 font-mono tracking-tight leading-none uppercase">Oscar-winning short films, Pixar shorts, animated mini-movies, and indie shorts 🎨</p>
                 </div>
               </div>
               <div className="flex items-center space-x-3">
-                <span className="text-[10px] uppercase font-mono bg-purple-500/10 text-purple-400 px-3 py-1 rounded-full border border-purple-500/15 font-bold">Short Film Hub</span>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-3 py-1 rounded-full border border-amber-500/15 font-bold">Short Film Hub</span>
                 <p className="text-xs text-gray-500 font-mono font-medium">Loaded {shortFilmsList.length} short films</p>
               </div>
             </div>
 
             {/* Quick Short Films Selectors */}
-            <div className="space-y-3 bg-gradient-to-r from-purple-950/20 to-[#0b0c11] border border-purple-500/15 rounded-2xl p-5 relative overflow-hidden shadow">
+            <div className="space-y-3 bg-gradient-to-r from-[#0d1018] to-[#0b0c11] border border-amber-500/15 rounded-2xl p-5 relative overflow-hidden shadow">
               <div className="flex items-center space-x-2">
-                <Film className="w-4 h-4 text-purple-400 animate-bounce" />
+                <Film className="w-4 h-4 text-amber-400 animate-bounce" />
                 <h4 className="text-xs md:text-sm font-bold uppercase tracking-wider text-gray-200 font-display">🎨 Top Short Film Collections</h4>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
@@ -15361,7 +15480,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     key={index}
                     onClick={() => { setSearchQuery(item.query); }}
-                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-purple-600 hover:text-white border border-purple-500/10 hover:border-purple-500 rounded-xl text-[11px] text-purple-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
+                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-amber-500 hover:text-white border border-amber-500/10 hover:border-amber-500/35 rounded-xl text-[11px] text-amber-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
                   >
                     <span>{item.name}</span>
                   </button>
@@ -15372,7 +15491,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Short Films Grid */}
             {isShortFilmsLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                 <p className="text-xs text-gray-400 font-mono">Loading Short Films vault...</p>
               </div>
             ) : shortFilmsList.length === 0 ? (
@@ -15391,7 +15510,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <div 
                         key={item.id} 
                         onClick={() => handleSelectMovie(item)}
-                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-purple-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Short Film")}>
                           {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
@@ -15405,7 +15524,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-purple-300">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
                               {item.title || item.name || "Short Film"}
                             </div>
                           )}
@@ -15451,16 +15570,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Download className="w-3.5 h-3.5" />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-purple-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.6"}</span>
                           </div>
-                          <div className="absolute bottom-2 left-2 bg-purple-600 text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
+                          <div className="absolute bottom-2 left-2 bg-amber-500 text-black font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
                             Short Film 🎬
                           </div>
                         </div>
                         <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-purple-400 transition-colors">{item.title || item.name}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{item.title || item.name}</h4>
                           <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
                             <span>{item.release_date ? item.release_date.split("-")[0] : "All-Time"}</span>
                             <span className="text-[9px] uppercase tracking-widest text-[#a855f7] font-bold">Mini Film</span>
@@ -15474,7 +15593,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     onClick={loadMoreShortFilms}
                     disabled={isMoreShortFilmsLoading}
-                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-purple-600 border border-zinc-600 hover:border-purple-500 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
+                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-amber-500 border border-zinc-600 hover:border-amber-500/35 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
                   >
                     <span>Load More Short Films 🎬</span>
                   </button>
@@ -15514,18 +15633,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/5 pb-4">
               <div className="flex items-center space-x-2">
-                <div className="w-1.5 h-6 bg-gradient-to-b from-purple-500 via-fuchsia-500 to-pink-500 rounded-full animate-pulse"></div>
+                <div className="w-1.5 h-6 bg-gradient-to-b from-amber-500 via-amber-500 to-amber-500 rounded-full animate-pulse"></div>
                 <div>
                   <h3 className="text-lg font-bold font-display uppercase tracking-wider text-white flex items-center space-x-2">
                     <span>High School & Teen Coming-of-Age Hub 🎒</span>
                   </h3>
-                  <p className="text-[10px] text-fuchsia-400 font-mono tracking-tight leading-none uppercase">
+                  <p className="text-[10px] text-amber-400 font-mono tracking-tight leading-none uppercase">
                     Curated teen drama series, high school movies, romance, friendships, campus mysteries & clique comedies ✨
                   </p>
                 </div>
               </div>
               <div className="flex items-center space-x-3">
-                <span className="text-[10px] uppercase font-mono bg-purple-500/10 text-purple-300 px-3 py-1 rounded-full border border-purple-500/20 font-bold">
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-300 px-3 py-1 rounded-full border border-amber-500/20 font-bold">
                   Teen & High School
                 </span>
                 <p className="text-xs text-gray-500 font-mono font-medium">Loaded {highSchoolList.length} titles</p>
@@ -15551,7 +15670,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
                       isActive
-                        ? "bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-white shadow-lg shadow-purple-500/30 border border-fuchsia-400/40 scale-102"
+                        ? "bg-gradient-to-r from-amber-500 via-amber-500 to-amber-500 text-white shadow-lg shadow-amber-500/30 border border-amber-400/40 scale-102"
                         : "bg-neutral-900/80 hover:bg-white/10 text-gray-300 hover:text-white border border-white/5"
                     }`}
                   >
@@ -15562,9 +15681,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </div>
 
             {/* Quick Iconic Teen & High School Selectors */}
-            <div className="space-y-3 bg-gradient-to-r from-purple-950/30 via-fuchsia-950/20 to-[#0b0c11] border border-purple-500/20 rounded-2xl p-5 relative overflow-hidden shadow">
+            <div className="space-y-3 bg-gradient-to-r from-[#0d1018] via-[#0d1018] to-[#0b0c11] border border-amber-500/20 rounded-2xl p-5 relative overflow-hidden shadow">
               <div className="flex items-center space-x-2">
-                <Sparkles className="w-4 h-4 text-fuchsia-400 animate-bounce" />
+                <Sparkles className="w-4 h-4 text-amber-400 animate-bounce" />
                 <h4 className="text-xs md:text-sm font-bold uppercase tracking-wider text-gray-200 font-display">
                   ✨ Iconic High School & Teen Franchises
                 </h4>
@@ -15606,7 +15725,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     key={index}
                     onClick={() => { setSearchQuery(item.query); }}
-                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-fuchsia-600 hover:text-white border border-purple-500/15 hover:border-fuchsia-400 rounded-xl text-[11px] text-fuchsia-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
+                    className="px-3 py-1.5 bg-neutral-900/90 hover:bg-amber-500 hover:text-white border border-amber-500/15 hover:border-amber-400/40 rounded-xl text-[11px] text-amber-300 font-medium transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
                   >
                     <span>{item.name}</span>
                   </button>
@@ -15617,7 +15736,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* High School Grid */}
             {isHighSchoolLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-fuchsia-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                 <p className="text-xs text-gray-400 font-mono">Loading High School & Teen vault...</p>
               </div>
             ) : highSchoolList.length === 0 ? (
@@ -15644,7 +15763,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             handleSelectMovie(item);
                           }
                         }}
-                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-fuchsia-500 hover:scale-[1.02] hover:shadow-xl hover:shadow-fuchsia-500/10 active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl hover:shadow-amber-500/10 active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "High School")}>
                           {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
@@ -15658,7 +15777,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-fuchsia-300">
+                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
                               {item.title || item.name || "High School"}
                             </div>
                           )}
@@ -15686,16 +15805,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
                           </button>
 
-                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-fuchsia-400 font-bold flex items-center space-x-1">
+                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                             <span>★</span>
                             <span>{item.vote_average ? item.vote_average.toFixed(1) : "8.5"}</span>
                           </div>
-                          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
+                          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-amber-500 to-amber-500 text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded shadow">
                             {isTvShow ? "Teen Series 📺" : "High School Movie 🎬"}
                           </div>
                         </div>
                         <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-fuchsia-400 transition-colors">{item.title || item.name}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{item.title || item.name}</h4>
                           <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
                             <span>{item.release_date ? item.release_date.split("-")[0] : item.first_air_date ? item.first_air_date.split("-")[0] : "All-Time"}</span>
                             <span className="text-[9px] uppercase tracking-widest text-[#e879f9] font-bold">🎒 Teen & HS</span>
@@ -15709,7 +15828,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     onClick={loadMoreHighSchool}
                     disabled={isMoreHighSchoolLoading}
-                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-gradient-to-r hover:from-purple-600 hover:to-pink-600 border border-zinc-600 hover:border-fuchsia-500 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
+                    className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-gradient-to-r hover:from-amber-500 hover:to-amber-500 border border-zinc-600 hover:border-amber-500/35 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center gap-2"
                   >
                     {isMoreHighSchoolLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <GraduationCap className="w-4 h-4" />}
                     <span>Load More High School Titles 🎒</span>
@@ -15750,14 +15869,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* TRACKED PROGRAMMES STATUS DASHBOARD */}
             {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && (
-              <div className="bg-neutral-950/40 p-4 border border-cyan-500/10 rounded-2xl space-y-3 animate-fadeIn">
+              <div className="bg-neutral-950/40 p-4 border border-amber-500/10 rounded-2xl space-y-3 animate-fadeIn">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
                     <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
                     </span>
-                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">
+                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-amber-400">
                       🔔 Active Watchlist & Programme Tracker ({trackedProgrammes.length})
                     </h4>
                   </div>
@@ -15767,7 +15886,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("recent")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "recent" ? "bg-cyan-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
+                        watchlistSortOrder === "recent" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
                       }`}
                       title="Sort by Most Recent"
                     >
@@ -15776,7 +15895,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("az")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "az" ? "bg-cyan-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
+                        watchlistSortOrder === "az" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
                       }`}
                       title="Sort A-Z"
                     >
@@ -15817,11 +15936,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           handleSelectMovie(item as any);
                         }
                       }}
-                      className="bg-black/30 border border-white/5 hover:border-cyan-500/30 rounded-xl p-2 cursor-pointer relative group transition-all"
+                      className="bg-black/30 border border-white/5 hover:border-amber-500/30 rounded-xl p-2 cursor-pointer relative group transition-all"
                     >
                       {/* Floating Indicator */}
                       <div className={`absolute top-1.5 left-1.5 text-black text-[7.5px] font-mono font-extrabold uppercase px-1 rounded z-10 shadow ${
-                        item.media_type === "swahili" ? "bg-amber-400" : "bg-cyan-500/90"
+                        item.media_type === "swahili" ? "bg-amber-400" : "bg-amber-500/90"
                       }`}>
                         {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Live Tracking"}
                       </div>
@@ -15840,7 +15959,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title}</div>
                         )}
                       </div>
-                      <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                      <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-amber-400 transition-colors leading-tight">
                         {item.title}
                       </h5>
                       <span className="text-[8px] font-mono uppercase bg-white/5 text-gray-400 px-1 rounded block w-fit mt-0.5">
@@ -15854,7 +15973,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* ACTOR SEARCH SPOTLIGHT */}
             {searchedActor && (
-              <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-cyan-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
+              <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-amber-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
                 <div className="flex flex-col md:flex-row gap-6 items-start relative z-10">
                   {resolvePosterUrl(searchedActor.profile_path, "w185") ? (
                     <img 
@@ -15863,22 +15982,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0"
-                    />
+                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                   ) : (
                     <div className="w-20 h-20 md:w-28 md:h-28 bg-neutral-900 border border-white/5 rounded-xl flex items-center justify-center shrink-0 text-2xl">
                       👤
                     </div>
                   )}
                   <div className="flex-1 space-y-1.5">
-                    <span className="text-[9px] uppercase font-mono tracking-widest bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded font-extrabold">
+                    <span className="text-[9px] uppercase font-mono tracking-widest bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded font-extrabold">
                       🌟 Actor Showcase
                     </span>
                     <h3 className="text-xl md:text-2xl font-black font-display text-white leading-none">
                       {searchedActor.name}
                     </h3>
                     <p className="text-[10px] text-gray-400 font-mono">
-                      Popularity: <span className="text-cyan-400 font-bold">{searchedActor.popularity?.toFixed(1) || "88.0"}</span>
+                      Popularity: <span className="text-amber-400 font-bold">{searchedActor.popularity?.toFixed(1) || "88.0"}</span>
                     </p>
                     <p className="text-[11px] text-gray-500 leading-relaxed max-w-xl">
                       Dossier of works featuring <strong>{searchedActor.name}</strong> as cast. Select any item to play:
@@ -15902,7 +16020,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }
                           }}
                         >
-                          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-cyan-400/40 transition-all duration-300" style={getPosterFallbackGradient(item.title || item.name || "Series")}>
+                          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-amber-400/40 transition-all duration-300" style={getPosterFallbackGradient(item.title || item.name || "Series")}>
                             {creditPoster ? (
                               <img 
                                 src={creditPoster} 
@@ -15917,7 +16035,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title || item.name}</div>
                             )}
                           </div>
-                          <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                          <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-amber-400 transition-colors leading-tight">
                             {item.title || item.name}
                           </h5>
                         </div>
@@ -15933,7 +16051,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="flex items-center space-x-2">
                 <div className="w-1 h-5 bg-red-600 rounded-full"></div>
                 <h3 className="text-lg font-bold font-display uppercase tracking-wider">All Seasons & Episodes Catalog</h3>
-                <span className="text-[10px] uppercase font-mono bg-[#3b82f6]/10 text-blue-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Series Link</span>
+                <span className="text-[10px] uppercase font-mono bg-[#3b82f6]/10 text-amber-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Series Link</span>
               </div>
               <p className="text-xs text-gray-500 font-mono">Auto embedded bypass players</p>
             </div>
@@ -15943,7 +16061,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="space-y-4 bg-neutral-950/40 p-4 border border-white/5 rounded-2xl">
                 <div className="flex items-center justify-between flex-wrap gap-3">
                   <div className="flex items-center space-x-2">
-                    <Tv className="w-4 h-4 text-blue-400 animate-pulse" />
+                    <Tv className="w-4 h-4 text-amber-400 animate-pulse" />
                     <span className="text-xs uppercase font-mono tracking-wider text-gray-300 font-extrabold">
                       🏷️ Series Explorer & Genres
                     </span>
@@ -15952,13 +16070,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="flex items-center space-x-1 bg-black/40 border border-white/5 p-0.5 rounded-lg text-[10px]">
                     <button
                       onClick={() => { setActiveTvSort(""); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "" ? "bg-blue-500 text-white shadow" : "text-gray-400 hover:text-white"}`}
+                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "" ? "bg-amber-500 text-black shadow" : "text-gray-400 hover:text-black"}`}
                     >
                       🔥 Popular Trending Series
                     </button>
                     <button
                       onClick={() => { setActiveTvSort("latest"); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "latest" ? "bg-blue-500 text-white shadow" : "text-gray-400 hover:text-white"}`}
+                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "latest" ? "bg-amber-500 text-black shadow" : "text-gray-400 hover:text-black"}`}
                     >
                       ⚡ Latest 2025/2026 Series
                     </button>
@@ -15967,7 +16085,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
                   <div className="flex items-center space-x-2">
-                    <Filter className="w-4 h-4 text-blue-400 animate-pulse" />
+                    <Filter className="w-4 h-4 text-amber-400 animate-pulse" />
                     <span className="text-xs font-mono font-extrabold text-gray-200 uppercase tracking-wider">
                       Filter Series Genre:
                     </span>
@@ -15979,7 +16097,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       label="📺 TV Series Genre Filter"
                       value={activeTvGenre}
                       theme="blue"
-                      triggerIcon={<Filter className="w-4 h-4 text-blue-400" />}
+                      triggerIcon={<Filter className="w-4 h-4 text-amber-400" />}
                       onChange={(val) => setActiveTvGenre(val)}
                       options={[
                         { value: "", label: "All TV Series", icon: "📺", badge: "Default", description: "All popular series & shows" },
@@ -16005,7 +16123,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   {activeTvGenre && (
                     <button
                       onClick={() => setActiveTvGenre("")}
-                      className="px-3 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer"
+                      className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer"
                     >
                       <span>Clear Filter ×</span>
                     </button>
@@ -16031,8 +16149,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         onClick={() => setActiveTvGenre(pill.id)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border flex items-center space-x-1.5 ${
                           isSelected
-                            ? "bg-blue-500 text-white border-blue-400 font-extrabold shadow-md shadow-blue-500/20 scale-[1.02]"
-                            : "bg-black/60 border-white/10 text-gray-300 hover:text-white hover:border-blue-500/30"
+                            ? "bg-amber-500 text-black border-amber-400/40 font-extrabold shadow-md shadow-amber-500/20 scale-[1.02]"
+                            : "bg-black/60 border-white/10 text-gray-300 hover:text-white hover:border-amber-500/30"
                         }`}
                       >
                         <span>{pill.icon}</span>
@@ -16047,7 +16165,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* TV Search Grid */}
             {isTvLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                 <p className="text-xs text-gray-400 font-mono">Fetching full series indexes...</p>
               </div>
             ) : tvShows.length === 0 ? (
@@ -16316,49 +16434,48 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Header console */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-white/5 pb-4">
               <div className="flex items-center space-x-2">
-                <div className="w-1 h-5 bg-blue-500 rounded-full"></div>
-                <h3 className="text-lg font-bold font-display uppercase tracking-wider text-blue-400">Arena AI Dynamic Music Hub</h3>
-                <span className="text-[10px] uppercase font-mono bg-blue-500/10 text-blue-300 px-2.5 py-0.5 rounded-full font-bold ml-2">YouTube Sourced API</span>
+                <div className="w-1 h-5 bg-amber-500 rounded-full"></div>
+                <h3 className="text-lg font-bold font-display uppercase tracking-wider text-amber-400">Arena AI Dynamic Music Hub</h3>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-300 px-2.5 py-0.5 rounded-full font-bold ml-2">YouTube Sourced API</span>
               </div>
               <p className="text-xs text-gray-400 font-mono">Stream crisp songs and cinematic soundtracks instantly</p>
             </div>
 
             {/* Currently playing focus card player */}
             {currentSong ? (
-              <div className="bg-gradient-to-r from-neutral-950 via-neutral-900 to-black rounded-2xl border border-blue-500/20 p-6 md:p-8 flex flex-col md:flex-row items-center gap-6 shadow-2xl relative overflow-hidden">
-                <div className="absolute -right-16 -top-16 w-48 h-48 bg-blue-500/5 rounded-full blur-2xl"></div>
+              <div className="bg-gradient-to-r from-neutral-950 via-neutral-900 to-black rounded-2xl border border-amber-500/20 p-6 md:p-8 flex flex-col md:flex-row items-center gap-6 shadow-2xl relative overflow-hidden">
+                <div className="absolute -right-16 -top-16 w-48 h-48 bg-amber-500/5 rounded-full blur-2xl"></div>
                 
                 <div className="flex-shrink-0 w-36 h-36 rounded-xl overflow-hidden border border-white/10 relative shadow-2xl group">
                   <img 
                     src={currentSong.thumbnail} 
                     alt={currentSong.title} 
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-black/75 px-1 py-0.5 text-center text-[10px] text-blue-400 font-mono uppercase tracking-widest">
+                    className="w-full h-full object-cover" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                  <div className="absolute inset-x-0 bottom-0 bg-black/75 px-1 py-0.5 text-center text-[10px] text-amber-400 font-mono uppercase tracking-widest">
                     Now Playing
                   </div>
                 </div>
 
                 <div className="flex-grow text-center md:text-left space-y-3">
                   <div className="space-y-1">
-                    <span className="text-[10px] font-mono bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded uppercase font-bold tracking-wider">Sountrack Player</span>
+                    <span className="text-[10px] font-mono bg-amber-500/10 text-amber-400 px-2 py-0.5 rounded uppercase font-bold tracking-wider">Sountrack Player</span>
                     <h4 className="text-xl md:text-2xl font-bold tracking-tight text-white line-clamp-1">{currentSong.title}</h4>
                     <p className="text-xs text-gray-400 font-medium">Channel / Artist: {currentSong.artist}</p>
                   </div>
 
                   {/* simulated control deck with gorgeous audio wave analyzer simulation */}
                   <div className="flex items-center justify-center md:justify-start space-x-4 pt-2">
-                    <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-blue-500/10 rounded-full border border-blue-500/20">
-                      <Volume2 className="w-3.5 h-3.5 text-blue-400 animate-bounce" />
-                      <span className="text-[10px] font-mono text-blue-300 font-bold uppercase tracking-wider">Audio Output Stream Live</span>
+                    <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-amber-500/10 rounded-full border border-amber-500/20">
+                      <Volume2 className="w-3.5 h-3.5 text-amber-400 animate-bounce" />
+                      <span className="text-[10px] font-mono text-amber-300 font-bold uppercase tracking-wider">Audio Output Stream Live</span>
                     </div>
 
                     <div className="flex items-center space-x-1 h-3 ml-2">
-                      <div className="w-1 h-full bg-blue-500 animate-[bounce_1s_infinite_100ms] rounded-full"></div>
-                      <div className="w-1 h-2/3 bg-blue-500 animate-[bounce_1s_infinite_300ms] rounded-full"></div>
-                      <div className="w-1 h-5/6 bg-blue-500 animate-[bounce_1s_infinite_500ms] rounded-full"></div>
-                      <div className="w-1 h-3/4 bg-blue-500 animate-[bounce_1s_infinite_200ms] rounded-full"></div>
-                      <div className="w-1 h-1/2 bg-blue-500 animate-[bounce_1s_infinite_400ms] rounded-full"></div>
+                      <div className="w-1 h-full bg-amber-500 animate-[bounce_1s_infinite_100ms] rounded-full"></div>
+                      <div className="w-1 h-2/3 bg-amber-500 animate-[bounce_1s_infinite_300ms] rounded-full"></div>
+                      <div className="w-1 h-5/6 bg-amber-500 animate-[bounce_1s_infinite_500ms] rounded-full"></div>
+                      <div className="w-1 h-3/4 bg-amber-500 animate-[bounce_1s_infinite_200ms] rounded-full"></div>
+                      <div className="w-1 h-1/2 bg-amber-500 animate-[bounce_1s_infinite_400ms] rounded-full"></div>
                     </div>
                   </div>
                 </div>
@@ -16379,7 +16496,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </button>
                   <button 
                     onClick={() => setIsPlayingSong(!isPlayingSong)}
-                    className="p-4 bg-blue-600 hover:bg-blue-700 text-white rounded-full transition-all shadow-lg text-lg flex items-center justify-center font-bold"
+                    className="p-4 bg-amber-500 hover:bg-amber-600 text-black rounded-full transition-all shadow-lg text-lg flex items-center justify-center font-bold"
                   >
                     {isPlayingSong ? "⏸" : "▶"}
                   </button>
@@ -16398,7 +16515,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </button>
                   <button 
                     onClick={(e) => handlePrepareDownload(currentSong!, e)}
-                    className="p-3 bg-emerald-600 hover:bg-emerald-750 text-white rounded-full transition-all shadow-lg text-sm flex items-center justify-center font-bold"
+                    className="p-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full transition-all shadow-lg text-sm flex items-center justify-center font-bold"
                     title="Download Soundtrack MP3 (Tubidy style)"
                   >
                     <Download className="w-4 h-4" />
@@ -16407,7 +16524,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <div className="bg-neutral-950 border border-white/5 rounded-2xl p-6 flex flex-col items-center text-center justify-center py-10">
-                <ListMusic className="w-10 h-10 text-blue-500 mb-3 animate-pulse" />
+                <ListMusic className="w-10 h-10 text-amber-400 mb-3 animate-pulse" />
                 <h4 className="text-sm font-bold text-gray-300">No song selected</h4>
                 <p className="text-xs text-gray-500 mt-1 max-w-md">Browse our dynamic YouTube soundtrack collection below and hit Play to listen and stream immediately!</p>
               </div>
@@ -16419,7 +16536,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               
               {isSongsLoading ? (
                 <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                  <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
+                  <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
                   <p className="text-xs text-gray-400 font-mono">Searching YouTube soundtracks...</p>
                 </div>
               ) : songs.length === 0 ? (
@@ -16432,22 +16549,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div 
                       key={song.id}
                       onClick={() => handlePlaySong(song)}
-                      className={`flex items-center justify-between p-3.5 rounded-xl cursor-pointer border hover:border-blue-500/50 hover:bg-white/5 transition-all group ${currentSong?.id === song.id ? "bg-blue-950/20 border-blue-500/40" : "bg-neutral-950 border-white/5"}`}
+                      className={`flex items-center justify-between p-3.5 rounded-xl cursor-pointer border hover:border-amber-500/50 hover:bg-white/5 transition-all group ${currentSong?.id === song.id ? "bg-neutral-900/20 border-amber-500/40" : "bg-neutral-950 border-white/5"}`}
                     >
                       <div className="flex items-center space-x-4">
                         <div className="relative w-14 h-14 rounded overflow-hidden flex-shrink-0 bg-neutral-900 border border-white/5 shadow">
                           <img 
                             src={song.thumbnail} 
                             alt={song.title} 
-                            className="w-full h-full object-cover"
-                          />
+                            className="w-full h-full object-cover" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                           <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                             <Play className="w-4 h-4 text-white fill-white" />
                           </div>
                         </div>
 
                         <div className="space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-blue-400 transition-colors text-gray-200">{song.title}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors text-gray-200">{song.title}</h4>
                           <p className="text-[10px] text-gray-500 font-medium">{song.artist}</p>
                         </div>
                       </div>
@@ -16517,7 +16633,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </div>
 
             {/* 🍿 SAVED OFFLINE MEDIA LIBRARY SECTION */}
-            <div className="bg-gradient-to-r from-emerald-950/40 via-neutral-900 to-teal-950/40 border border-emerald-500/30 rounded-3xl p-6 space-y-5 shadow-2xl">
+            <div className="bg-gradient-to-r from-emerald-950/40 via-neutral-900 to-[#0d1018] border border-emerald-500/30 rounded-3xl p-6 space-y-5 shadow-2xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
                 <div className="flex items-center space-x-2.5">
                   <div className="p-2 bg-emerald-500/20 rounded-xl border border-emerald-500/30">
@@ -16593,8 +16709,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             loading="lazy"
                             decoding="async"
                             className="w-14 h-20 object-cover rounded-xl border border-white/10 shrink-0 group-hover:scale-105 transition-transform"
-                            referrerPolicy="no-referrer"
-                          />
+                            referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                         ) : (
                           <div className="w-14 h-20 bg-emerald-950/40 rounded-xl flex items-center justify-center border border-emerald-500/30 shrink-0 text-xl">
                             🍿
@@ -16606,7 +16721,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               {item.quality}
                             </span>
                             {isCachedLocally && (
-                              <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 bg-teal-500/20 text-teal-300 rounded border border-teal-500/30">
+                              <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 bg-amber-500/20 text-amber-300 rounded border border-amber-500/30">
                                 0-DATA READY
                               </span>
                             )}
@@ -16623,7 +16738,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/5">
                         <button
                           onClick={() => handlePlayOfflineRecord(item)}
-                          className="col-span-2 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md active:scale-95"
+                          className="col-span-2 py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md active:scale-95"
                         >
                           <Play className="w-3.5 h-3.5 fill-white" />
                           <span>{isCachedLocally ? "Play Offline (0 Data)" : "Play Direct MP4"}</span>
@@ -16761,7 +16876,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   }
                 ].map((item, idx) => (
                   <div 
-                    key={idx}
+                    key={item.imdb_id || `${item.title}-${idx}`}
                     className="p-4 bg-neutral-950/90 border border-white/10 hover:border-emerald-500/50 rounded-2xl flex flex-col justify-between space-y-3 transition-all group"
                   >
                     <div className="flex space-x-3">
@@ -16769,7 +16884,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <Download className="w-6 h-6 text-emerald-400 group-hover:scale-110 transition-transform" />
                       </div>
                       <div className="space-y-1 min-w-0 flex-1">
-                        <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-blue-950 text-blue-400 rounded border border-blue-500/30 inline-block">
+                        <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-[#131826] text-amber-400 rounded border border-amber-500/30 inline-block">
                           🇬🇧 English Audio
                         </span>
                         <h4 className="text-xs font-bold text-white truncate group-hover:text-emerald-400 transition-colors">{item.title}</h4>
@@ -16786,7 +16901,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           media_type: "movie",
                           poster_path: ""
                         })}
-                        className="w-full py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md"
+                        className="w-full py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-md"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Download 1080p English Full Film 📥</span>
@@ -16834,7 +16949,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               {floatHearts.map((h) => (
                 <div 
                   key={h.id} 
-                  className="absolute text-rose-500 text-3xl select-none animate-float-heart"
+                  className="absolute text-amber-400 text-3xl select-none animate-float-heart"
                   style={{ 
                     left: `${h.left}%`, 
                     bottom: '10px',
@@ -16849,9 +16964,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Hub Header */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-white/5 pb-4 relative z-20">
               <div className="flex items-center space-x-2">
-                <div className="w-1 h-5 bg-gradient-to-r from-rose-500 to-pink-500 rounded-full"></div>
-                <h3 className="text-lg font-bold font-display uppercase tracking-wider text-rose-400">Creator's Private Sanctuary</h3>
-                <span className="text-[10px] uppercase font-mono bg-pink-500/10 text-pink-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Exclusive Studio</span>
+                <div className="w-1 h-5 bg-gradient-to-r from-amber-500 to-amber-500 rounded-full"></div>
+                <h3 className="text-lg font-bold font-display uppercase tracking-wider text-amber-400">Creator's Private Sanctuary</h3>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Exclusive Studio</span>
               </div>
               <p className="text-xs text-gray-400 font-mono">Unifying elite Kenyan entertainment with architectural passion</p>
             </div>
@@ -16861,7 +16976,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               
               {/* Creator Profile Box (Col 5) */}
               <div className="md:col-span-5 bg-neutral-950 border border-white/5 rounded-2xl p-6 flex flex-col justify-between space-y-6 relative overflow-hidden shadow-2xl">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-rose-500/5 rounded-full blur-3xl pointer-events-none"></div>
+                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
                 
                 <div className="space-y-6">
                   {/* Visual Portrait Card */}
@@ -16869,10 +16984,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <img 
                       src={creatorPortrait} 
                       alt="Ian Mwangangi Mutindi" 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 select-none referrerPolicy='no-referrer'"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 select-none"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent flex flex-col justify-end p-4">
-                      <span className="text-[9px] font-mono font-bold text-rose-400 uppercase tracking-widest bg-rose-500/15 px-2 py-0.5 rounded w-fit mb-1.5">Lead Software Engineer & Architect</span>
+                      <span className="text-[9px] font-mono font-bold text-amber-400 uppercase tracking-widest bg-amber-500/15 px-2 py-0.5 rounded w-fit mb-1.5">Lead Software Engineer & Architect</span>
                       <h4 className="text-base font-display font-black tracking-tight text-white leading-tight flex items-center">
                         Ian Mwangangi Mutindi
                         <span 
@@ -16884,7 +17001,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             setCeoPasscodeInput("");
                             setShowCeoPasscodePrompt((prev) => !prev);
                           }}
-                          className="ml-1.5 text-yellow-450 hover:text-yellow-400 text-sm cursor-pointer select-none transition-transform hover:scale-125 duration-250 shrink-0"
+                          className="ml-1.5 text-amber-400 hover:text-yellow-400 text-sm cursor-pointer select-none transition-transform hover:scale-125 duration-250 shrink-0"
                           title="Authorized System Entry Room"
                         >
                           😊
@@ -16944,17 +17061,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                   {/* Creator Mission Details */}
                   <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/5">
-                    <h5 className="text-xs font-mono font-bold uppercase tracking-wide text-rose-400 flex items-center space-x-1.5">
+                    <h5 className="text-xs font-mono font-bold uppercase tracking-wide text-amber-400 flex items-center space-x-1.5">
                       <span>Executive Message</span>
                     </h5>
                     <p className="text-xs text-gray-300 leading-relaxed font-normal">
-                      Welcome to <span className="font-bold text-white">Movie Arena</span>. As the Chief Executive Officer of <span className="text-rose-400 font-bold">Movie Arena Technologies</span>, my goal is to fuse elite visual architecture, cinema catalogs, and local Swahili translated DJ masterworks with flawless system speed.
+                      Welcome to <span className="font-bold text-white">Movie Arena</span>. As the Chief Executive Officer of <span className="text-amber-400 font-bold">Movie Arena Technologies</span>, my goal is to fuse elite visual architecture, cinema catalogs, and local Swahili translated DJ masterworks with flawless system speed.
                     </p>
                   </div>
 
                   {/* Full Source Code Download Box (Admin authenticated) */}
                   {isCeo && (
-                    <div className="p-4 bg-gradient-to-br from-emerald-950/40 via-teal-950/40 to-cyan-950/40 border border-emerald-500/30 rounded-xl space-y-3">
+                    <div className="p-4 bg-gradient-to-br from-emerald-950/40 via-[#0d1018] to-[#0d1018] border border-emerald-500/30 rounded-xl space-y-3">
                       <div className="flex items-center space-x-2 text-emerald-400 font-bold text-xs uppercase tracking-wider font-mono">
                         <Download className="w-4 h-4 text-emerald-400 animate-bounce" />
                         <span>Full Application Source Code</span>
@@ -17000,7 +17117,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             setIsDownloadingCodeZip(false);
                           }
                         }}
-                        className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-2 shadow-lg shadow-emerald-600/30 border border-emerald-400/40"
+                        className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center space-x-2 shadow-lg shadow-emerald-600/30 border border-emerald-400/40"
                       >
                         <Download className="w-4 h-4" />
                         <span>{isDownloadingCodeZip ? "PREPARING ARCHIVE..." : "DOWNLOAD CODE ZIP (ADMIN) 📥"}</span>
@@ -17012,7 +17129,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {/* Interactive Cheer Button */}
                 <button
                   onClick={triggerHeartEffect}
-                  className="w-full py-3 px-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center space-x-2 cursor-pointer shadow-lg active:scale-95 transition-all outline-none border border-cyan-500/20 mt-4"
+                  className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center space-x-2 cursor-pointer shadow-lg active:scale-95 transition-all outline-none border border-amber-500/20 mt-4"
                 >
                   <Sparkles className="w-4 h-4 fill-white" />
                   <span>Send Platform Cheer ✨</span>
@@ -17021,20 +17138,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               {/* Platform Vision & Performance Engine Panel */}
               <div className="md:col-span-7 bg-neutral-950 border border-white/5 rounded-2xl p-6 flex flex-col justify-center space-y-6 relative overflow-hidden shadow-2xl">
-                <div className="relative bg-gradient-to-br from-cyan-950/30 via-blue-950/20 to-neutral-950 border border-cyan-500/30 rounded-xl p-5 shadow-inner">
-                  <div className="absolute -top-3 -left-2 bg-cyan-600 text-white p-1.5 rounded-full">
+                <div className="relative bg-gradient-to-br from-[#0d1018] via-[#0d1018] to-neutral-950 border border-amber-500/30 rounded-xl p-5 shadow-inner">
+                  <div className="absolute -top-3 -left-2 bg-amber-500 text-black p-1.5 rounded-full">
                     <Film className="w-4 h-4" />
                   </div>
                   
-                  <h5 className="text-[10px] font-mono font-black uppercase text-cyan-400 tracking-wider mb-2">Movie Arena • Platform Vision & Architecture</h5>
+                  <h5 className="text-[10px] font-mono font-black uppercase text-amber-400 tracking-wider mb-2">Movie Arena • Platform Vision & Architecture</h5>
                   <div className="text-xs font-normal text-zinc-200 leading-relaxed space-y-2.5">
                     <p>
                       Built with high-performance edge streaming architectures, direct CDN video proxies, and instant multi-server failover redundancy. Movie Arena is engineered to deliver zero-buffering high definition cinema, Asian Dramas, animation sagas, and localized DJ masterpieces.
                     </p>
-                    <p className="border-t border-cyan-500/10 pt-2 text-[11px] text-cyan-300">
+                    <p className="border-t border-amber-500/10 pt-2 text-[11px] text-amber-300">
                       Features real-time synchronized TV room casting, adaptive audio channels, direct high-speed download nodes, and localized subtitles across thousands of titles.
                     </p>
-                    <p className="text-[10px] text-cyan-400 font-bold font-mono text-right">- Movie Arena Technologies Engineering</p>
+                    <p className="text-[10px] text-amber-400 font-bold font-mono text-right">- Movie Arena Technologies Engineering</p>
                   </div>
                 </div>
 
@@ -17052,14 +17169,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
 
               {/* 🌟 Professional Lead Software Engineer Portfolio & Profile */}
-              <div className="md:col-span-12 bg-gradient-to-br from-[#0c0f1d] via-[#05060b] to-[#0d1127] border border-cyan-500/30 rounded-3xl p-6 relative overflow-hidden shadow-2xl space-y-6 text-left">
-                <div className="absolute -top-12 -right-12 w-48 h-48 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none animate-pulse"></div>
-                <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
+              <div className="md:col-span-12 bg-gradient-to-br from-[#0c0f1d] via-[#05060b] to-[#0d1127] border border-amber-500/30 rounded-3xl p-6 relative overflow-hidden shadow-2xl space-y-6 text-left">
+                <div className="absolute -top-12 -right-12 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none animate-pulse"></div>
+                <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
                 {/* Badge Header */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-white/5 pb-4 gap-4">
                   <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-gradient-to-br from-cyan-500/20 to-blue-500/20 border border-cyan-500/30 rounded-xl text-cyan-400">
+                    <div className="p-2 bg-gradient-to-br from-amber-500/20 to-amber-500/20 border border-amber-500/30 rounded-xl text-amber-400">
                       <Sparkles className="w-5 h-5 animate-pulse" />
                     </div>
                     <div>
@@ -17083,7 +17200,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         link.click();
                         document.body.removeChild(link);
                       }}
-                      className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-400/20 rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-lg shadow-cyan-900/10"
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-white border border-amber-400/20 rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-lg shadow-neutral-900/10"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download Resume (.md)</span>
@@ -17110,11 +17227,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                   <div className="bg-neutral-950/60 border border-white/5 rounded-xl p-4 flex flex-col justify-between space-y-3">
                     <div className="space-y-2">
-                      <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-bold">Contact Credentials</span>
+                      <span className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-bold">Contact Credentials</span>
                       <div className="space-y-1.5 text-xs text-gray-300 font-mono">
                         <div className="flex items-center space-x-2">
                           <span className="text-gray-500">📧 Email:</span>
-                          <a href="mailto:mutinditechnologies@gmail.com" className="text-cyan-400 hover:underline">mutinditechnologies@gmail.com</a>
+                          <a href="mailto:mutinditechnologies@gmail.com" className="text-amber-400 hover:underline">mutinditechnologies@gmail.com</a>
                         </div>
                         <div className="flex items-center space-x-2">
                           <span className="text-gray-500">📞 Call:</span>
@@ -17134,7 +17251,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 {/* Technical Skill Badges Grid */}
                 <div className="space-y-2.5">
-                  <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-bold block">Engineered System Architectures (Core Accomplishments)</span>
+                  <span className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-bold block">Engineered System Architectures (Core Accomplishments)</span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                     <div className="p-3 bg-zinc-950 border border-white/5 rounded-xl space-y-1 text-left">
                       <div className="flex items-center space-x-1.5 text-xs font-bold text-white">
@@ -17146,7 +17263,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="p-3 bg-zinc-950 border border-white/5 rounded-xl space-y-1 text-left">
                       <div className="flex items-center space-x-1.5 text-xs font-bold text-white">
-                        <Check className="w-3.5 h-3.5 text-cyan-400" />
+                        <Check className="w-3.5 h-3.5 text-amber-400" />
                         <span>Security & Ad-Shielding</span>
                       </div>
                       <p className="text-[10px] text-zinc-400 font-normal">Created custom sandbox and script-blocking wrapper solutions for safe browser-level video streams.</p>
@@ -17154,7 +17271,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="p-3 bg-zinc-950 border border-white/5 rounded-xl space-y-1 text-left">
                       <div className="flex items-center space-x-1.5 text-xs font-bold text-white">
-                        <Check className="w-3.5 h-3.5 text-purple-400" />
+                        <Check className="w-3.5 h-3.5 text-amber-400" />
                         <span>Multi-Server Redundancy</span>
                       </div>
                       <p className="text-[10px] text-zinc-400 font-normal">Integrated queries, proxies, and routing across 8+ global media playback and failover stream servers.</p>
@@ -17162,7 +17279,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="p-3 bg-zinc-950 border border-white/5 rounded-xl space-y-1 text-left">
                       <div className="flex items-center space-x-1.5 text-xs font-bold text-white">
-                        <Check className="w-3.5 h-3.5 text-pink-400" />
+                        <Check className="w-3.5 h-3.5 text-amber-400" />
                         <span>Custom Media Downloader</span>
                       </div>
                       <p className="text-[10px] text-zinc-400 font-normal">Architected an multi-source background media scraper and streaming down-channel portal.</p>
@@ -17172,10 +17289,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 {/* Inline Document Letter View */}
                 {showRecLetter && (
-                  <div className="bg-[#05050a] border border-cyan-500/20 rounded-xl p-5 font-mono text-[11px] text-zinc-300 leading-relaxed overflow-x-auto max-h-96 space-y-4 shadow-inner">
+                  <div className="bg-[#05050a] border border-amber-500/20 rounded-xl p-5 font-mono text-[11px] text-zinc-300 leading-relaxed overflow-x-auto max-h-96 space-y-4 shadow-inner">
                     <div className="flex justify-between items-center border-b border-white/5 pb-2 text-zinc-500">
                       <span>PORTFOLIO_RESUME.md</span>
-                      <span className="text-[9px] uppercase bg-cyan-500/10 text-cyan-400 px-1.5 py-0.5 rounded">Active Developer Profile</span>
+                      <span className="text-[9px] uppercase bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded">Active Developer Profile</span>
                     </div>
                     <div className="space-y-3 whitespace-pre-wrap">
                       {`PORTFOLIO PROFILE & TECHNICAL SYSTEM OVERVIEW: IAN MWANGANGI MUTINDI
@@ -17211,7 +17328,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* CEO TELEMETRY & TRAFFIC ANALYTICS HUB (Completely secret, only renders when active session is authenticated) */}
             {isAdminUnlocked && (
               <div className="max-w-4xl mx-auto mt-10 bg-neutral-950 border border-white/5 rounded-3xl p-6 relative overflow-hidden shadow-2xl z-20 text-left font-sans animate-fadeIn">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none"></div>
+                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
                 
                 {/* Panel Header */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-white/5 pb-4 gap-3">
@@ -17273,7 +17390,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <button
                       onClick={runSecuritySweep}
                       disabled={isDiagnosticRunning}
-                      className="px-3.5 py-1.5 bg-cyan-650 hover:bg-cyan-500 disabled:bg-cyan-950 disabled:text-zinc-500 text-neutral-950 font-black text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-lg active:scale-95 shrink-0 cursor-pointer"
+                      className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:bg-[#131826] disabled:text-zinc-500 text-neutral-950 font-black text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 shadow-lg active:scale-95 shrink-0 cursor-pointer"
                     >
                       {isDiagnosticRunning ? (
                         <>
@@ -17308,7 +17425,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                     <div className="p-3.5 bg-zinc-900/60 border border-white/5 rounded-xl text-left space-y-1">
                       <span className="text-[9px] font-mono text-zinc-500 uppercase font-medium">Rule Compliance</span>
-                      <div className="text-xs font-bold text-cyan-400 font-mono">
+                      <div className="text-xs font-bold text-amber-400 font-mono">
                         100% EXCELLENT
                       </div>
                     </div>
@@ -17325,13 +17442,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       {diagnosticLogs.map((log, index) => {
                         let colorClass = "text-zinc-400";
                         if (log.includes("SWEEP") || log.includes("INTEGRITY")) {
-                          colorClass = "text-cyan-400 font-bold";
+                          colorClass = "text-amber-400 font-bold";
                         } else if (log.includes("SHIELD") || log.includes("FIREWALL")) {
                           colorClass = "text-amber-400";
                         } else if (log.includes("COMPLETE") || log.includes("SECURE") || log.includes("OK")) {
                           colorClass = "text-emerald-400 font-black";
                         } else if (log.includes("Blocked") || log.includes("Crawler")) {
-                          colorClass = "text-rose-400 font-bold animate-pulse";
+                          colorClass = "text-amber-400 font-bold animate-pulse";
                         }
                         return (
                           <p key={index} className={`whitespace-pre-wrap leading-relaxed ${colorClass}`}>
@@ -17344,7 +17461,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     {isDiagnosticRunning && (
                       <div className="w-full bg-zinc-900 h-1.5 rounded-full overflow-hidden mt-2 animate-pulse">
                         <div 
-                          className="bg-gradient-to-r from-cyan-500 to-emerald-500 h-full transition-all duration-300 rounded-full"
+                          className="bg-gradient-to-r from-amber-500 to-emerald-500 h-full transition-all duration-300 rounded-full"
                           style={{ width: `${diagnosticProgress}%` }}
                         />
                       </div>
@@ -17356,7 +17473,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="mt-6 border-t border-white/5 pt-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h5 className="text-xs font-black text-white uppercase tracking-wider flex items-center space-x-2">
-                      <Activity className="w-4 h-4 text-cyan-400 animate-pulse" />
+                      <Activity className="w-4 h-4 text-amber-400 animate-pulse" />
                       <span>Currently Active Live Users</span>
                     </h5>
                     <span className="text-[10px] font-mono text-zinc-500">Secure Live Socket Sync</span>
@@ -17379,13 +17496,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               }}
                               className={`p-3 rounded-xl transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs cursor-pointer border ${
                                 isSelected 
-                                  ? "bg-cyan-950/40 border-cyan-500/50" 
-                                  : "bg-neutral-900/45 border-white/5 hover:border-cyan-500/25"
+                                  ? "bg-neutral-900/40 border-amber-500/50" 
+                                  : "bg-neutral-900/45 border-white/5 hover:border-amber-500/25"
                               }`}
                             >
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className={`text-xs font-mono font-bold ${isSelected ? "text-cyan-450" : "text-white"}`}>
+                                  <span className={`text-xs font-mono font-bold ${isSelected ? "text-amber-400" : "text-white"}`}>
                                     ID: <span className="underline">{(session.visitorId || "vis_xxx").substring(0, 10)}...</span>
                                   </span>
                                   <span className="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded text-emerald-400 bg-emerald-500/10 animate-pulse">
@@ -17397,13 +17514,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 </div>
                                 
                                 <p className="text-gray-400 text-[11px] leading-normal font-sans">
-                                  Currently viewing tab: <strong className="text-white bg-indigo-600/10 border border-indigo-500/10 px-1.5 py-0.2 rounded font-mono text-[10px]">{activeTabLabel}</strong>
+                                  Currently viewing tab: <strong className="text-white bg-amber-500/10 border border-amber-500/10 px-1.5 py-0.2 rounded font-mono text-[10px]">{activeTabLabel}</strong>
                                 </p>
                               </div>
 
                               <div className="text-left sm:text-right space-y-1.5 text-[10.5px] font-mono shrink-0">
                                 <p className="text-zinc-300">
-                                  Playing: <span className="text-cyan-400 font-bold bg-cyan-500/5 px-2 py-0.5 border border-cyan-500/10 rounded">{(session.activeMedia || "Browsing Home").substring(0, 26)}</span>
+                                  Playing: <span className="text-amber-400 font-bold bg-amber-500/5 px-2 py-0.5 border border-amber-500/10 rounded">{(session.activeMedia || "Browsing Home").substring(0, 26)}</span>
                                 </p>
                                 <p className="text-zinc-500 text-[9.5px]">
                                   Last Pulse: <span className="text-gray-400">{session.lastActiveAt ? new Date(session.lastActiveAt).toLocaleTimeString() : "Stale"}</span>
@@ -17422,14 +17539,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                 {/* VISITOR INDIVIDUAL COMPLETE STREAM HISTORY */}
                 {selectedVisitorHistoryUser && (
-                  <div className="mt-6 border-t border-cyan-500/20 pt-6 space-y-4 font-sans max-w-4xl mx-auto">
+                  <div className="mt-6 border-t border-amber-500/20 pt-6 space-y-4 font-sans max-w-4xl mx-auto">
                     <div className="flex items-center justify-between">
                       <div className="space-y-0.5 flex flex-col items-start">
-                        <span className="text-[9px] uppercase font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2.5 py-0.5 rounded border border-cyan-500/15">
+                        <span className="text-[9px] uppercase font-mono font-bold text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded border border-amber-500/15">
                           Stream Playback Logs
                         </span>
                         <h4 className="text-sm font-bold text-white">
-                          Timeline History of Session: <span className="text-cyan-400 font-mono">{(selectedVisitorHistoryUser.visitorId || "vis_xxx").substring(0, 16)}...</span>
+                          Timeline History of Session: <span className="text-amber-400 font-mono">{(selectedVisitorHistoryUser.visitorId || "vis_xxx").substring(0, 16)}...</span>
                         </h4>
                       </div>
                       <button 
@@ -17442,7 +17559,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                     {isLoadingVisitorHistory ? (
                       <div className="flex items-center justify-center py-12 space-x-2">
-                        <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />
+                        <Loader2 className="w-5 h-5 text-amber-400 animate-spin" />
                         <span className="text-xs text-zinc-400 font-mono">Querying historical index logs...</span>
                       </div>
                     ) : (
@@ -17451,7 +17568,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           <p className="text-[10px] text-zinc-500 font-mono uppercase">
                             Chrono Timeline: From first watched stream ⮕ most recent action done
                           </p>
-                          <span className="text-[10px] text-cyan-400 font-mono font-bold uppercase">
+                          <span className="text-[10px] text-amber-400 font-mono font-bold uppercase">
                             {selectedVisitorHistoryList.length} total items
                           </span>
                         </div>
@@ -17479,14 +17596,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 <div key={hItem.id || `hist_${index}`} className="relative group text-xs text-left">
                                   {/* Point bullet */}
                                   <span className={`absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full border-2 ${
-                                    isFirst ? "bg-emerald-450 border-emerald-500" : isLast ? "bg-cyan-455 border-cyan-500" : "bg-neutral-900 border-gray-600"
+                                    isFirst ? "bg-emerald-400 border-emerald-500" : isLast ? "bg-amber-400 border-amber-500/35" : "bg-neutral-900 border-gray-600"
                                   }`} />
 
-                                  <div className="p-3 bg-neutral-950 border border-white/5 rounded-xl hover:border-cyan-500/20 transition-all flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                                  <div className="p-3 bg-neutral-950 border border-white/5 rounded-xl hover:border-amber-500/20 transition-all flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                                     <div className="space-y-1 text-left">
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         <span className={`text-[9.5px] font-mono font-bold px-2 py-0.5 rounded ${
-                                          isFirst ? "bg-emerald-500/10 text-emerald-400" : isLast ? "bg-cyan-500/10 text-cyan-400" : "bg-white/5 text-gray-400"
+                                          isFirst ? "bg-emerald-500/10 text-emerald-400" : isLast ? "bg-amber-500/10 text-amber-400" : "bg-white/5 text-gray-400"
                                         }`}>
                                           {isFirst ? "🏆 FIRST PLAY" : isLast ? "⚡ LATEST PLAY" : `STREAM #${index + 1}`}
                                         </span>
@@ -17495,7 +17612,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                         </span>
                                       </div>
 
-                                      <h5 className="text-xs font-bold text-white group-hover:text-cyan-400 transition-colors">
+                                      <h5 className="text-xs font-bold text-white group-hover:text-amber-400 transition-colors">
                                         {hItem.title}
                                       </h5>
 
@@ -17556,12 +17673,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             />
 
             {/* Header section */}
-            <div className="bg-gradient-to-r from-[#0b0f19] via-[#090b12] to-[#0d111d] border border-teal-500/25 rounded-3xl p-6 sm:p-8 space-y-4 shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/10 rounded-full blur-3xl pointer-events-none"></div>
+            <div className="bg-gradient-to-r from-[#0b0f19] via-[#090b12] to-[#0d111d] border border-amber-500/25 rounded-3xl p-6 sm:p-8 space-y-4 shadow-2xl relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
               
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-white/10 pb-4">
                 <div className="flex items-center space-x-3.5">
-                  <div className="p-3 bg-teal-500/15 border border-teal-500/30 rounded-2xl text-teal-400 shadow-inner">
+                  <div className="p-3 bg-amber-500/15 border border-amber-500/30 rounded-2xl text-amber-400 shadow-inner">
                     <History className="w-7 h-7" />
                   </div>
                   <div>
@@ -17590,21 +17707,21 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="bg-white/5 border border-white/5 rounded-2xl p-3.5 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-mono text-zinc-400 uppercase font-bold block">Continue Watching</span>
-                    <span className="text-lg font-black text-teal-400 font-mono">
+                    <span className="text-lg font-black text-amber-400 font-mono">
                       {watchHistory.filter(i => (i.progress || 0) > 0).length} Items Active
                     </span>
                   </div>
-                  <Play className="w-5 h-5 text-teal-400/50" />
+                  <Play className="w-5 h-5 text-amber-400/50" />
                 </div>
 
                 <div className="bg-white/5 border border-white/5 rounded-2xl p-3.5 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-mono text-zinc-400 uppercase font-bold block">Pinned Movies & Shows</span>
-                    <span className="text-lg font-black text-cyan-400 font-mono">
+                    <span className="text-lg font-black text-amber-400 font-mono">
                       {trackedProgrammes.length} Saved
                     </span>
                   </div>
-                  <Bookmark className="w-5 h-5 text-cyan-400/50" />
+                  <Bookmark className="w-5 h-5 text-amber-400/50" />
                 </div>
 
                 <div className="bg-white/5 border border-white/5 rounded-2xl p-3.5 flex items-center justify-between">
@@ -17627,12 +17744,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <div>
                     <h3 className="text-base font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
                       <span>Section 1: Continue Watching</span>
-                      <span className="text-[9px] font-mono bg-teal-500/15 text-teal-400 px-2 py-0.5 rounded border border-teal-500/30">RESUME PLAYHEAD</span>
+                      <span className="text-[9px] font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded border border-amber-500/30">RESUME PLAYHEAD</span>
                     </h3>
                     <p className="text-xs text-zinc-400">Pick up right where you stopped watching. Progress is autosaved in real-time.</p>
                   </div>
                 </div>
-                <span className="text-xs text-teal-400 font-mono font-bold">{watchHistory.length} Titles</span>
+                <span className="text-xs text-amber-400 font-mono font-bold">{watchHistory.length} Titles</span>
               </div>
 
               {watchHistory.length === 0 ? (
@@ -17650,12 +17767,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                     const typeLabel = isMusic ? "Music" : isAnim ? "Cartoon" : isTv ? "TV Series" : "Movie";
                     const badgeColor = isMusic 
-                       ? "bg-blue-500/15 border-blue-500/30 text-blue-400" 
+                       ? "bg-amber-500/15 border-amber-500/30 text-amber-400" 
                        : isAnim 
                          ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
                          : isTv 
-                           ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-400" 
-                           : "bg-teal-500/15 border-teal-500/30 text-teal-400";
+                           ? "bg-amber-500/15 border-amber-500/30 text-amber-400" 
+                           : "bg-amber-500/15 border-amber-500/30 text-amber-400";
 
                     const imageUrl = resolvePosterUrl(item.posterPath, "w300");
 
@@ -17663,7 +17780,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <div 
                         key={item.id}
                         onClick={() => handleResumeFromHistory(item)}
-                        className="group bg-[#080a10] border border-white/10 hover:border-teal-400/60 rounded-2xl overflow-hidden shadow-xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between"
+                        className="group bg-[#080a10] border border-white/10 hover:border-amber-400/60 rounded-2xl overflow-hidden shadow-xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/60" style={getPosterFallbackGradient(item.title)}>
                           <button
@@ -17693,7 +17810,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
                           
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
-                            <div className="w-12 h-12 rounded-full bg-teal-500 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
+                            <div className="w-12 h-12 rounded-full bg-amber-500 text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
                               <Play className="w-5 h-5 fill-white ml-0.5" />
                             </div>
                           </div>
@@ -17701,7 +17818,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           {item.progress && item.progress > 0 && (
                             <div className="absolute bottom-0 left-0 w-full h-1 bg-white/20 overflow-hidden">
                               <div 
-                                className="bg-teal-400 h-full rounded-r-sm"
+                                className="bg-amber-400 h-full rounded-r-sm"
                                 style={{ width: `${Math.min(100, Math.max(15, (item.progress / 2400) * 100))}%` }}
                               />
                             </div>
@@ -17714,12 +17831,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               {typeLabel}
                             </span>
                             
-                            <h4 className="text-xs font-bold text-white tracking-tight truncate group-hover:text-teal-300 transition-colors">
+                            <h4 className="text-xs font-bold text-white tracking-tight truncate group-hover:text-amber-300 transition-colors">
                               {item.mediaDetails?.title || item.mediaDetails?.name || item.title}
                             </h4>
                             
                             {isTv && (
-                              <p className="text-[10px] text-teal-400 font-mono font-bold mt-0.5">
+                              <p className="text-[10px] text-amber-400 font-mono font-bold mt-0.5">
                                 Season {item.season} • Episode {item.episode}
                               </p>
                             )}
@@ -17729,7 +17846,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <span className="text-zinc-400">
                               {item.progress && item.progress > 0 ? `${Math.floor(item.progress / 60)}m elapsed` : "Started"}
                             </span>
-                            <span className="text-teal-400 font-bold group-hover:underline flex items-center gap-1">
+                            <span className="text-amber-400 font-bold group-hover:underline flex items-center gap-1">
                               RESUME ▶
                             </span>
                           </div>
@@ -17749,7 +17866,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <div>
                     <h3 className="text-base font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
                       <span>Section 2: Pinned Movies & Saved Watchlist</span>
-                      <span className="text-[9px] font-mono bg-cyan-500/15 text-cyan-400 px-2 py-0.5 rounded border border-cyan-500/30">BOOKMARKED</span>
+                      <span className="text-[9px] font-mono bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded border border-amber-500/30">BOOKMARKED</span>
                     </h3>
                     <p className="text-xs text-zinc-400">Movies, series, or shows you have pinned to watch later.</p>
                   </div>
@@ -17759,14 +17876,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   {/* Watchlist Sorting Controls */}
                   <div className="flex items-center bg-[#0d1017] border border-white/10 rounded-xl p-1 text-xs shadow-inner">
                     <span className="text-[10px] text-zinc-400 font-mono font-bold px-2 flex items-center gap-1 uppercase">
-                      <ArrowUpDown className="w-3 h-3 text-cyan-400" />
+                      <ArrowUpDown className="w-3 h-3 text-amber-400" />
                       Sort:
                     </span>
                     <button
                       onClick={() => handleWatchlistSortChange("recent")}
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                         watchlistSortOrder === "recent"
-                          ? "bg-cyan-500 text-black shadow-lg shadow-cyan-500/30 font-extrabold scale-[1.02]"
+                          ? "bg-amber-500 text-black shadow-lg shadow-amber-500/30 font-extrabold scale-[1.02]"
                           : "text-zinc-400 hover:text-white hover:bg-white/5"
                       }`}
                       title="Sort by Most Recent"
@@ -17778,7 +17895,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       onClick={() => handleWatchlistSortChange("az")}
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                         watchlistSortOrder === "az"
-                          ? "bg-cyan-500 text-black shadow-lg shadow-cyan-500/30 font-extrabold scale-[1.02]"
+                          ? "bg-amber-500 text-black shadow-lg shadow-amber-500/30 font-extrabold scale-[1.02]"
                           : "text-zinc-400 hover:text-white hover:bg-white/5"
                       }`}
                       title="Sort Alphabetically A to Z"
@@ -17799,7 +17916,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </button>
                   </div>
 
-                  <span className="text-xs text-cyan-400 font-mono font-bold bg-cyan-950/40 px-3 py-1.5 rounded-xl border border-cyan-500/20">
+                  <span className="text-xs text-amber-400 font-mono font-bold bg-neutral-900/40 px-3 py-1.5 rounded-xl border border-amber-500/20">
                     {sortedTrackedProgrammes.length} Saved
                   </span>
                 </div>
@@ -17848,7 +17965,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           }
                         }}
                         className={`group bg-[#080a10] border rounded-2xl overflow-hidden shadow-xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between ${
-                          isSwahili ? "border-amber-500/20 hover:border-amber-400" : "border-white/10 hover:border-cyan-400/60"
+                          isSwahili ? "border-amber-500/20 hover:border-amber-400" : "border-white/10 hover:border-amber-400/60"
                         }`}
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/60">
@@ -17868,7 +17985,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 ...prev
                               ]);
                             }}
-                            className="absolute top-2 right-2 z-30 p-2 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white border border-white/20 shadow-lg transition-all hover:scale-110 active:scale-95 cursor-pointer"
+                            className="absolute top-2 right-2 z-30 p-2 rounded-full bg-amber-500/90 hover:bg-amber-500 text-white border border-white/20 shadow-lg transition-all hover:scale-110 active:scale-95 cursor-pointer"
                             title="Unpin movie"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -17891,7 +18008,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
                             <div className={`w-12 h-12 rounded-full flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform ${
-                              isSwahili ? "bg-amber-500 text-black shadow-amber-500/50" : "bg-cyan-500 text-black"
+                              isSwahili ? "bg-amber-500 text-black shadow-amber-500/50" : "bg-amber-500 text-black"
                             }`}>
                               <Play className="w-5 h-5 fill-black ml-0.5" />
                             </div>
@@ -17905,8 +18022,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 isSwahili 
                                   ? "bg-amber-500/20 border-amber-500/30 text-amber-300"
                                   : isTv 
-                                    ? "bg-purple-500/15 border-purple-500/30 text-purple-400"
-                                    : "bg-cyan-500/15 border-cyan-500/30 text-cyan-400"
+                                    ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                                    : "bg-amber-500/15 border-amber-500/30 text-amber-400"
                               }`}>
                                 {isSwahili ? `${item.dj || "DJ"} Movie 🍿` : isTv ? "TV Series" : "Movie"}
                               </span>
@@ -17917,13 +18034,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               </div>
                             </div>
                             
-                            <h4 className="text-xs font-bold text-white tracking-tight truncate group-hover:text-cyan-300 transition-colors">
+                            <h4 className="text-xs font-bold text-white tracking-tight truncate group-hover:text-amber-300 transition-colors">
                               {item.title || item.name}
                             </h4>
                           </div>
 
                           <div className={`pt-2 border-t border-white/5 flex items-center justify-between text-[10px] font-mono font-bold ${
-                            isSwahili ? "text-amber-400" : "text-cyan-400"
+                            isSwahili ? "text-amber-400" : "text-amber-400"
                           }`}>
                             <span className="text-[9px] opacity-75">
                               {watchlistSortOrder === "recent" && item.trackedAt 
@@ -17999,7 +18116,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 {item.type}
                               </span>
                               {item.season && (
-                                <span className="text-[9px] font-mono text-teal-400 font-bold">
+                                <span className="text-[9px] font-mono text-amber-400 font-bold">
                                   S{item.season} E{item.episode}
                                 </span>
                               )}
@@ -18039,23 +18156,23 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         {activeTab === "guide" && (
           <div className="space-y-6 animate-fadeIn relative overflow-x-clip min-h-[500px] text-left">
             {/* Manual Header */}
-            <div className="bg-gradient-to-r from-[#0d111d] via-[#0a0d16] to-[#0f1626] border border-cyan-500/25 rounded-2xl p-6 sm:p-8 space-y-4 relative overflow-hidden shadow-2xl">
+            <div className="bg-[#0d1018] border border-amber-500/25 rounded-2xl p-6 sm:p-8 space-y-4 relative overflow-hidden shadow-2xl">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
                 <div className="flex items-start sm:items-center space-x-3">
-                  <div className="p-2.5 bg-cyan-500/15 border border-cyan-500/30 rounded-xl text-cyan-400 shrink-0">
+                  <div className="p-2.5 bg-amber-500/15 border border-amber-500/30 rounded-xl text-amber-400 shrink-0">
                     <Sparkles className="w-6 h-6" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-xl font-black font-display uppercase tracking-wider text-white">
-                        Movie Arena User Manual
+                        Movie Arena User Guide
                       </h3>
-                      <span className="text-[10px] font-mono bg-emerald-500/15 text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-500/30 font-bold">
-                        Updated Complete Guide
+                      <span className="text-[10px] font-mono bg-amber-500/15 text-amber-300 px-2.5 py-0.5 rounded-md border border-amber-500/30 font-bold">
+                        Updated 2026 Edition
                       </span>
                     </div>
                     <p className="text-xs text-zinc-300 mt-1">
-                      Clear step-by-step instructions for watching movies, fixing blank screens on phones, installing the app, downloading files, and casting to TV.
+                      Step-by-step instructions for all 9 streaming servers, sandbox &amp; mobile playback fixes, Watch Party, Live TV &amp; Football, downloads, and Smart TV casting.
                     </p>
                   </div>
                 </div>
@@ -18065,7 +18182,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <button
                       type="button"
                       onClick={handleInstallApp}
-                      className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg flex items-center space-x-1.5"
+                      className="min-h-[40px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg flex items-center space-x-1.5"
                     >
                       <Download className="w-4 h-4" />
                       <span>Install App</span>
@@ -18074,72 +18191,72 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveTab("cast");
+                      setActiveTab("social");
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
-                    className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg flex items-center space-x-1.5"
+                    className="min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg flex items-center space-x-1.5"
                   >
-                    <Tv className="w-4 h-4" />
-                    <span>Open TV Casting</span>
+                    <Users className="w-4 h-4" />
+                    <span>Open Watch Party</span>
                   </button>
                 </div>
               </div>
 
               {/* Quick Jump Links */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
-                <a href="#guide-start" className="p-2.5 bg-white/5 hover:bg-cyan-500/10 border border-white/10 hover:border-cyan-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-cyan-300 transition-all">
-                  1. App Sections
+                <a href="#guide-start" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  1. Start &amp; Links
                 </a>
-                <a href="#guide-servers" className="p-2.5 bg-white/5 hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
-                  2. 9 Servers &amp; Phone Fix
+                <a href="#guide-servers" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  2. 9 Servers &amp; Sandbox Fix
                 </a>
-                <a href="#guide-install" className="p-2.5 bg-white/5 hover:bg-emerald-500/10 border border-white/10 hover:border-emerald-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-emerald-300 transition-all">
-                  3. Install App
+                <a href="#guide-social" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  3. Watch Party &amp; TV
                 </a>
-                <a href="#guide-channels" className="p-2.5 bg-white/5 hover:bg-purple-500/10 border border-white/10 hover:border-purple-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-purple-300 transition-all">
-                  4. Arena TV &amp; J Kids
+                <a href="#guide-channels" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  4. Live TV &amp; Football
                 </a>
-                <a href="#guide-downloads" className="p-2.5 bg-white/5 hover:bg-blue-500/10 border border-white/10 hover:border-blue-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-blue-300 transition-all">
-                  5. Downloads &amp; Files
+                <a href="#guide-downloads" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  5. Music &amp; Downloads
                 </a>
-                <a href="#guide-tv" className="p-2.5 bg-white/5 hover:bg-rose-500/10 border border-white/10 hover:border-rose-500/30 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-rose-300 transition-all">
-                  6. Smart TV &amp; Audio
+                <a href="#guide-install" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-amber-300 transition-all">
+                  6. Install &amp; Controls
                 </a>
               </div>
             </div>
 
             {/* SECTION 1: QUICK START, ACCOUNT SIGN-IN & SHARED LINKS */}
-            <div id="guide-start" className="bg-neutral-950 border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
+            <div id="guide-start" className="bg-[#0d1018] border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-black text-sm">01</div>
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">01</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Quick Start, Account Sign-In &amp; Shared Links</h4>
-                  <p className="text-xs text-zinc-400">Fast account verification, opening shared links cleanly, and browsing sections</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Quick Start, Sign-In &amp; Shared Links</h4>
+                  <p className="text-xs text-zinc-400">Signing in, navigating sections, and sharing Movie Arena cleanly with friends</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-zinc-300">
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">🎬 Account Sign-In, Movies, Series &amp; Anime</h5>
-                  <p className="leading-relaxed">Sign in with <strong className="text-amber-300">Google</strong> or verify your <strong className="text-white">Email &amp; Password</strong> to unlock movies, watch rooms &amp; reviews. Tap any poster → <strong className="text-white">Watch Now</strong>.</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">🎬 Sign In &amp; Browse Sections</h5>
+                  <p className="leading-relaxed">Sign in with <strong className="text-amber-300">Google</strong> or verified <strong className="text-white">Email &amp; Password</strong> to sync Watch History, Watchlist, Reviews &amp; Watch Party rooms. Tap any poster → <strong className="text-white">Watch Now</strong>.</p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">🔗 Opening a Shared Link From Friends</h5>
-                  <p className="leading-relaxed">Always copy the <strong className="text-emerald-300">Share</strong> button link (<span className="font-mono text-[10px]">https://movie-arena-49uc.onrender.com</span>). Recipients should tap <strong className="text-white">••• / ⋮ → Open in Chrome or Safari</strong> instead of WhatsApp/Instagram&apos;s built-in viewer.</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">🔗 Sharing Movie Arena Links</h5>
+                  <p className="leading-relaxed">Always share your live app address (<span className="font-mono text-[10px] text-amber-300 break-all">{getSharedOrigin()}</span>). If someone opens a link inside WhatsApp, Instagram, or TikTok&apos;s mini-browser, tap <strong className="text-white">••• / ⋮ → Open in Chrome or Safari</strong>.</p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">📺 TV, Sports, Music &amp; Offline Vault</h5>
-                  <p className="leading-relaxed">Use the top <strong className="text-cyan-300">Sections</strong> menu for Arena TV 24/7, J Kids, Live Football Center, Wildlife 4K, Swahili DJ Afro Dubs, Music downloads, Watch Party &amp; Offline Vault.</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">🧭 Clean Navigation</h5>
+                  <p className="leading-relaxed">Switch easily between <strong className="text-amber-300">Movies, Series, Anime, Cartoons, Swahili DJs, Arena TV, J Kids, Live Football, Wildlife 4K, Music, Watch Party</strong>, and your <strong className="text-white">Offline Vault</strong> from the header or mobile dock.</p>
                 </div>
               </div>
             </div>
 
-            {/* SECTION 2: 9 SERVERS & BLANK SCREEN TROUBLESHOOTING */}
-            <div id="guide-servers" className="bg-neutral-950 border border-amber-500/25 rounded-2xl p-6 space-y-5 shadow-xl">
+            {/* SECTION 2: ALL 9 STREAMING SERVERS & SANDBOX / MOBILE FIXES */}
+            <div id="guide-servers" className="bg-[#0d1018] border border-amber-500/25 rounded-2xl p-6 space-y-5 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm">02</div>
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">02</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">The 9 Streaming Servers &amp; Fixing Blank Screens on Phones</h4>
-                  <p className="text-xs text-zinc-400">What to do if a player stays black or unresponsive on iPhone, Android, or private browsers</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">All 9 Streaming Servers &amp; Sandbox / Blank-Screen Fixes</h4>
+                  <p className="text-xs text-zinc-400">Live status of Servers 1–9 and how to fix sandbox or mobile frame blocks in one tap</p>
                 </div>
               </div>
 
@@ -18147,14 +18264,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 {STREAMING_SERVERS.map((srv) => {
                   const statusInfo = getServerStatusInfo(srv.id);
                   return (
-                    <div key={srv.id} className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2">
+                    <div key={srv.id} className="p-3 rounded-xl bg-[#131826] border border-white/10 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-black text-amber-300">{srv.label}:</span>{" "}
                         <span className="font-bold text-white">{srv.name}</span>
                         <p className="text-[10px] text-zinc-400 mt-0.5">{srv.description}</p>
                       </div>
                       {statusInfo && (
-                        <span className={`text-[9px] font-mono px-2 py-0.5 rounded shrink-0 ${statusInfo.ok ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
+                        <span className={`text-[9px] font-mono px-2 py-0.5 rounded shrink-0 border ${statusInfo.ok ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" : "bg-red-500/15 text-red-300 border-red-500/30"}`}>
                           {statusInfo.ok ? `${statusInfo.latencyMs}ms` : statusInfo.reason}
                         </span>
                       )}
@@ -18164,161 +18281,154 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2">
-                  <h5 className="font-black text-amber-300 uppercase">📱 Why a Screen May Look Blank on Your Phone</h5>
+                <div className="p-4 rounded-xl bg-[#131826] border border-amber-500/25 space-y-2">
+                  <h5 className="font-black text-amber-300 uppercase">⚠️ Embedded Preview vs. Full Browser Tab</h5>
                   <p className="text-zinc-200 leading-relaxed">
-                    External video servers check browser cookies/storage inside the video box. On <strong className="text-white">iPhone Safari</strong> (<em>Prevent Cross-Site Tracking</em>), <strong className="text-white">WhatsApp / Instagram / TikTok mini-browsers</strong>, <strong className="text-white">Incognito / Private tabs</strong>, or strict ad-blockers, those checks get blocked so the video box stays blank black.
+                    When viewing Movie Arena inside an embedded preview container, strict browser sandbox policies block external hosts with <em>&ldquo;Playback blocked inside sandboxed frame&rdquo;</em>. Inside normal full-tab browsers (<strong className="text-white">Chrome, Safari, Edge</strong> or the <strong className="text-white">installed app</strong>), all 9 servers load without restrictions.
                   </p>
                 </div>
-                <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
-                  <h5 className="font-black text-emerald-300 uppercase">⚡ 3 Fast Steps to Play Immediately</h5>
+                <div className="p-4 rounded-xl bg-[#131826] border border-emerald-500/25 space-y-2">
+                  <h5 className="font-black text-emerald-300 uppercase">⚡ Instant Fixes When a Player Looks Blank</h5>
                   <ol className="list-decimal list-inside space-y-1.5 text-zinc-200 leading-relaxed">
-                    <li>Tap <strong className="text-white">Open Stream Direct ↗</strong> right above or below the player to open the video cleanly in its own tab (works on iPhone, Android &amp; strict browsers).</li>
-                    <li>Tap <strong className="text-amber-300">⚡ Next Fast Node</strong> or pick another server (<strong className="text-white">Server 1 to Server 9</strong>).</li>
-                    <li>If you opened this link inside WhatsApp/Instagram/TikTok, tap <strong className="text-white">••• / ⋮ → Open in Chrome or Safari</strong>.</li>
+                    <li>Tap <strong className="text-amber-300">Open Full Player (All 9 Servers)</strong> to launch Movie Arena in an unrestricted browser tab.</li>
+                    <li>Inside previews, tap <strong className="text-white">Play Preview Mirror Here</strong> to stream directly via YouTube / Dailymotion fallback.</li>
+                    <li>Switch across <strong className="text-white">Server 1 – Server 9</strong> or tap <strong className="text-amber-300">Next Fast Node</strong> above the player.</li>
                   </ol>
                 </div>
               </div>
             </div>
 
-            {/* SECTION 3: HOW TO INSTALL MOVIE ARENA APP */}
-            <div id="guide-install" className="bg-neutral-950 border border-emerald-500/25 rounded-2xl p-6 space-y-4 shadow-xl">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-sm">03</div>
-                  <div>
-                    <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">How to Install Movie Arena as an App</h4>
-                    <p className="text-xs text-zinc-400">Put Movie Arena on your Home Screen or Desktop in under 10 seconds</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleInstallApp}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{isPwaStandalone ? "App Already Installed ✓" : "Install App Now"}</span>
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-zinc-200">
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-emerald-300">🤖 Android (Chrome / Edge / Samsung)</h5>
-                  <p className="leading-relaxed">Tap the green <strong className="text-white">Install App</strong> button in the top bar (or banner) and confirm <strong className="text-white">Install</strong>. Or open browser menu (<strong className="text-white">⋮</strong>) → <strong className="text-white">Add to Home screen / Install app</strong>.</p>
-                </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-cyan-300">🍏 iPhone &amp; iPad (Safari)</h5>
-                  <p className="leading-relaxed">Open Movie Arena in <strong className="text-white">Safari</strong>, tap the <strong className="text-white">Share (⎋)</strong> button at the bottom of the screen, scroll down and tap <strong className="text-white">Add to Home Screen</strong> → <strong className="text-white">Add</strong>.</p>
-                </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-amber-300">💻 Windows &amp; Mac (Chrome / Edge)</h5>
-                  <p className="leading-relaxed">Click the green <strong className="text-white">Install App</strong> button in the top header (or the install icon inside the browser address bar) to launch Movie Arena in its own desktop window.</p>
-                </div>
-              </div>
-            </div>
-
-            {/* SECTION 4: ARENA TV, J KIDS & FOOTBALL CENTER */}
-            <div id="guide-channels" className="bg-neutral-950 border border-purple-500/20 rounded-2xl p-6 space-y-4 shadow-xl">
+            {/* SECTION 3: WATCH PARTY (SOCIAL WATCHING) & SMART TV REMOTE */}
+            <div id="guide-social" className="bg-[#0d1018] border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
-                <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 font-black text-sm">04</div>
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">03</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Arena TV 24/7, J Kids &amp; Football Center</h4>
-                  <p className="text-xs text-zinc-400">Live channels, auto-playing full episodes, and stadium streams</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Watch Party (Social Watching) &amp; Smart TV Remote</h4>
+                  <p className="text-xs text-zinc-400">Clean synced watch rooms with friends and effortless big-screen Smart TV pairing</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-zinc-300">
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">👑 Arena TV (Nickelodeon &amp; Kids Live)</h5>
-                  <p className="leading-relaxed">Choose <strong className="text-amber-300">24/7 Live Nick TV</strong> for direct HLS live broadcasts (Nickelodeon, Nick Jr, 90s Kids) or switch to <strong className="text-cyan-300">Full Episode Schedule</strong> to play full episodes back-to-back automatically.</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-amber-300">👥 Create or Join With a 6-Digit Code</h5>
+                  <p className="leading-relaxed">In <strong className="text-white">Watch Party</strong>, pick any Movie or Series, tap <strong className="text-amber-300">Start Watch Party</strong>, and share the 6-digit code or direct WhatsApp / Copy Invite Link.</p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">🧸 J Kids Automated Toon Lineup</h5>
-                  <p className="leading-relaxed">Plays continuous full-episode cartoons and automatically advances to the next episode or next show in the lineup when an episode ends (or use the <strong className="text-white">Next Episode / Switch Show</strong> buttons anytime).</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">💬 Synced Playback, Chat &amp; Voice Notes</h5>
+                  <p className="leading-relaxed">Host controls the movie, season, episode, and Server (1–9) for everyone in real time, alongside live <strong className="text-white">Chat, Quick Reactions</strong>, and <strong className="text-white">Voice Notes</strong> (or Mirror Mode if embedded).</p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-1.5">
-                  <h5 className="font-bold text-white">⚽ Live Football &amp; Wildlife Sanctuary</h5>
-                  <p className="leading-relaxed">Open <strong className="text-emerald-300">Live Football Center</strong> for real-time scores, leagues, and match streams, or visit <strong className="text-amber-300">Wildlife Sanctuary</strong> for 4K nature documentaries.</p>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">📺 Smart TV Remote &amp; Cast</h5>
+                  <p className="leading-relaxed">Open <span className="font-mono text-amber-300 bg-black/50 px-1.5 py-0.5 rounded break-all">{getSharedOrigin()}/?role=tv</span> on your Smart TV, scan the QR or enter the TV pairing code, and use your phone as the remote.</p>
                 </div>
               </div>
             </div>
 
-            {/* SECTION 5: DIRECT DOWNLOADS & WHERE FILES SAVE */}
-            <div id="guide-downloads" className="bg-neutral-950 border border-blue-500/20 rounded-2xl p-6 space-y-4 shadow-xl">
+            {/* SECTION 4: ARENA TV 24/7, J KIDS, LIVE FOOTBALL & WILDLIFE */}
+            <div id="guide-channels" className="bg-[#0d1018] border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
-                <div className="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 font-black text-sm">05</div>
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">04</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Direct Movie &amp; Music Downloads + File Locations</h4>
-                  <p className="text-xs text-zinc-400">How to save MP4 videos, MP3 songs, and find downloaded files</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Arena TV 24/7, J Kids, Live Football &amp; Wildlife 4K</h4>
+                  <p className="text-xs text-zinc-400">Mobile-friendly channel switching, unencrypted 24/7 sports feeds, and nature documentaries</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-zinc-300">
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-amber-300">👑 Arena TV &amp; J Kids (Mobile Channel Switcher)</h5>
+                  <p className="leading-relaxed">Browse all live channels and cartoon schedules directly inside the mobile channel bar—tap any channel tile (Nickelodeon, Nick Jr, J Kids) to switch streams immediately without closing fullscreen overlays.</p>
+                </div>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">⚽ Live Football Center &amp; 24/7 Channels</h5>
+                  <p className="leading-relaxed">Stream unencrypted 24/7 sports broadcasters (<strong className="text-white">FIFA+, Red Bull TV, France 24 Sports, Euronews</strong>), live fixtures, highlights, and multi-feed match streams. On mobile browsers, tap <strong className="text-amber-300">Tap to Unmute</strong> on the video bar after playback starts.</p>
+                </div>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
+                  <h5 className="font-bold text-white">🦁 Wildlife Sanctuary 4K</h5>
+                  <p className="leading-relaxed">Explore continuous nature and wildlife documentaries in ultra-clear quality with instant fullscreen and audio mute/unmute controls.</p>
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 5: MUSIC, SWAHILI DJS & OFFLINE DOWNLOADS */}
+            <div id="guide-downloads" className="bg-[#0d1018] border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
+              <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">05</div>
+                <div>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Music, Swahili DJs &amp; Offline Downloads</h4>
+                  <p className="text-xs text-zinc-400">DJ Afro / Smith / Migo commentary dubs, MP3/MP4 downloads, and your In-App Offline Vault</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2 text-zinc-300">
-                  <h5 className="font-bold text-white">📥 How to Download</h5>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-2 text-zinc-300">
+                  <h5 className="font-bold text-white">🎧 Music Player, Swahili Dubs &amp; Saving Files</h5>
                   <ul className="list-disc list-inside space-y-1.5 leading-relaxed">
-                    <li>Open any Movie, Series episode, or Song and tap <strong className="text-cyan-300">Download Engine / Download MP3</strong>.</li>
-                    <li>Select your preferred quality (720p / 1080p MP4 or MP3) or use the direct file link compatible with your browser, ADM, or IDM.</li>
-                    <li>Track saved items anytime inside the <strong className="text-white">Downloads &amp; Offline</strong> section.</li>
+                    <li>Stream <strong className="text-amber-300">DJ Afro, DJ Smith &amp; DJ Migo</strong> Swahili movies, or open the <strong className="text-white">Music</strong> section with Lyrics &amp; floating player controls.</li>
+                    <li>Tap <strong className="text-amber-300">Download Engine / Save Offline</strong> on any Movie, Episode, or Song to choose <strong className="text-white">In-App Offline Vault</strong> (watch with zero data) or <strong className="text-white">Device Save</strong> (MP4 / MP3 / ADM / 1DM).</li>
                   </ul>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-2">
                   <h5 className="font-bold text-white">📂 Where Your Downloaded Files Save</h5>
-                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-cyan-300">
-                    📱 Android: My Files App → Downloads folder
+                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-zinc-200">
+                    📱 Android: My Files App → Downloads (or Offline Vault tab)
                   </div>
-                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-blue-300">
+                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-zinc-200">
                     🍏 iPhone / iPad: Files App → On My iPhone → Downloads
                   </div>
-                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-emerald-300">
+                  <div className="bg-black/40 p-2.5 rounded-lg border border-white/10 font-mono text-zinc-200">
                     💻 Windows / Mac: System Downloads folder
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* SECTION 6: SMART TV CASTING, AUDIO BOOSTER & AD-SHIELD */}
-            <div id="guide-tv" className="bg-neutral-950 border border-white/10 rounded-2xl p-6 space-y-5 shadow-xl">
-              <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
-                <div className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 font-black text-sm">06</div>
-                <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Smart TV Casting, 400% Audio Booster &amp; Ad-Shield Controls</h4>
-                  <p className="text-xs text-zinc-400">Wireless TV pairing, fixing low audio, and locking accidental popup taps</p>
+            {/* SECTION 6: INSTALL APP, AUDIO BOOSTER & AD-SHIELD CONTROLS */}
+            <div id="guide-install" className="bg-[#0d1018] border border-white/10 rounded-2xl p-6 space-y-5 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+                <div className="flex items-center space-x-3">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm shrink-0">06</div>
+                  <div>
+                    <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">Install App, 400% Audio Booster &amp; Ad-Shield</h4>
+                    <p className="text-xs text-zinc-400">One-tap Home Screen installation, louder film dialogue, and accidental tap protection</p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleInstallApp}
+                  className="min-h-[40px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isPwaStandalone ? "App Installed" : "Install App Now"}</span>
+                </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-zinc-300">
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
-                  <h5 className="font-bold text-cyan-300">📺 Smart TV Wireless Link</h5>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-2">
+                  <h5 className="font-bold text-amber-300">📲 Android, iOS &amp; Desktop Install</h5>
                   <p className="leading-relaxed">
-                    Open Movie Arena on your Smart TV browser at{" "}
-                    <span className="font-mono text-white bg-black/50 px-1.5 py-0.5 rounded break-all">{getSharedOrigin()}/?role=tv</span>.
-                    Enter the 6-digit TV code (or scan the QR code) in <strong className="text-white">Link with Smart TV</strong> on your phone to control playback remotely.
+                    <strong className="text-white">Android/Desktop:</strong> Tap <strong className="text-emerald-300">Install App</strong> in the header. <strong className="text-white">iPhone Safari:</strong> Tap <strong className="text-white">Share (⎋) → Add to Home Screen</strong> for full-screen standalone playback.
                   </p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
-                  <h5 className="font-bold text-emerald-300">🔊 400% Cinema Sound Booster</h5>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-2">
+                  <h5 className="font-bold text-white">🔊 400% Cinema Sound Booster</h5>
                   <p className="leading-relaxed">
-                    If a movie sounds too quiet, tap <strong className="text-white">150% – 400%</strong> or <strong className="text-amber-300">⚡ MAX SOUND</strong> right below the video screen to amplify dialogue cleanly.
+                    Quiet audio? Tap <strong className="text-amber-300">150% – 400%</strong> or <strong className="text-white">Max Sound</strong> in the HUD bar right below the video screen to boost speech and master gain cleanly.
                   </p>
                 </div>
-                <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-2">
-                  <h5 className="font-bold text-amber-300">🛡️ Ad-Shield Lock &amp; Unlock</h5>
+                <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-2">
+                  <h5 className="font-bold text-white">🛡️ Ad-Shield Lock &amp; Ambient Glow</h5>
                   <p className="leading-relaxed">
-                    First press Play directly inside the video screen. Once playback starts, you can toggle Ad-Shield Lock to prevent accidental popup taps — and tap <strong className="text-white">🔓 Tap to Unlock Video Controls</strong> anytime to pause or scrub.
+                    Press Play inside the video first, then toggle <strong className="text-white">Ad-Shield Lock</strong> to block accidental popup taps. Use <strong className="text-amber-300">Ambient Glow</strong> to customize edge backlighting around your screen.
                   </p>
                 </div>
               </div>
             </div>
 
-
-
-
-
             {/* Direct Escalation Customer Service Contacts */}
-            <div className="bg-gradient-to-r from-blue-950/40 via-neutral-950 to-blue-950/40 border border-blue-500/25 rounded-2xl p-6 space-y-4 shadow-2xl relative">
+            <div className="bg-[#0d1018] border border-amber-500/25 rounded-2xl p-6 space-y-4 shadow-2xl relative">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <h5 className="font-display font-black uppercase text-xs tracking-wider text-blue-400">Customer Support &amp; Popcorn AI Help Desk</h5>
+                  <h5 className="font-display font-black uppercase text-xs tracking-wider text-amber-400">Customer Support &amp; Popcorn Help Desk</h5>
                   <h4 className="font-bold text-base text-white">Need Help on Your Device?</h4>
-                  <p className="text-xs text-gray-300 max-w-2xl leading-relaxed">
-                    Ask <strong className="text-white">Popcorn AI</strong> anytime inside the <strong className="text-cyan-300">AI Popcorn Genie</strong> section, or reach <strong className="text-white">Ian Mwangangi</strong> directly below:
+                  <p className="text-xs text-zinc-300 max-w-2xl leading-relaxed">
+                    Ask <strong className="text-white">Popcorn Assistant</strong> anytime via the bottom-right icon, or contact <strong className="text-white">Ian Mwangangi Mutindi</strong> directly:
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
@@ -18326,42 +18436,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     href="https://wa.me/254713020146" 
                     target="_blank" 
                     rel="noopener noreferrer" 
-                    className="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wide rounded-xl transition-all shadow-xl hover:scale-105 active:scale-95 text-center whitespace-nowrap"
+                    className="min-h-[40px] flex items-center justify-center px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wide rounded-xl transition-all shadow-xl text-center whitespace-nowrap"
                   >
-                    💬 Direct WhatsApp (+254713020146)
+                    💬 WhatsApp (+254713020146)
                   </a>
                   <a 
                     href="mailto:mutinditechnologies@gmail.com" 
-                    className="px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wide rounded-xl transition-all shadow-xl hover:scale-105 active:scale-95 text-center whitespace-nowrap"
+                    className="min-h-[40px] flex items-center justify-center px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wide rounded-xl transition-all shadow-xl text-center whitespace-nowrap"
                   >
-                    ✉️ Email (mutinditechnologies@gmail.com)
+                    ✉️ Email Support
                   </a>
                 </div>
               </div>
             </div>
-
-            {/* Installation Reminder Card */}
-            {!isPwaStandalone ? (
-              <div className="p-4 bg-gradient-to-r from-emerald-600/15 to-teal-600/15 border border-emerald-500/30 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <h6 className="text-xs font-bold text-white uppercase font-display">Install Movie Arena App on Your Home Screen</h6>
-                  <p className="text-[11px] text-zinc-300 leading-normal">Enjoy 1-tap launch and full-screen cinema playback on Android, iPhone, Windows &amp; Mac.</p>
-                </div>
-                <button 
-                  type="button"
-                  onClick={handleInstallApp}
-                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black font-black text-xs uppercase tracking-wide rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 whitespace-nowrap flex items-center gap-1.5"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Install App</span>
-                </button>
-              </div>
-            ) : (
-              <div className="p-3 bg-emerald-950/30 border border-emerald-500/30 rounded-xl text-[11px] font-mono text-emerald-300 flex items-center justify-center space-x-2">
-                <Check className="w-4 h-4" />
-                <span>Movie Arena App is installed and running in standalone mode ✓</span>
-              </div>
-            )}
           </div>
         )}
 
@@ -18371,17 +18458,17 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* Tab Header */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-white/5 pb-4">
               <div className="flex items-center space-x-2">
-                <div className="w-1.5 h-5 bg-teal-500 rounded-full animate-pulse"></div>
+                <div className="w-1.5 h-5 bg-amber-500 rounded-full animate-pulse"></div>
                 <h3 className="text-xl font-bold font-display uppercase tracking-wider text-white">VIP Playback History Control 🍿</h3>
-                <span className="text-[10px] uppercase font-mono bg-teal-500/10 text-teal-400 px-3 py-1 rounded-full font-black border border-teal-500/20">Saved Locally</span>
+                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-3 py-1 rounded-full font-black border border-amber-500/20">Saved Locally</span>
               </div>
               <p className="text-xs text-zinc-300 font-mono">Real-time backup playhead indexes of all your cartoon, movie, music, and tv seasons</p>
             </div>
 
             {/* If Empty View */}
             {watchHistory.length === 0 ? (
-              <div className="bg-neutral-950 border-2 border-dashed border-teal-500/15 rounded-3xl p-12 text-center max-w-2xl mx-auto space-y-6 animate-fadeIn shadow-2xl">
-                <div className="w-20 h-20 bg-neutral-900 border border-teal-500/20 rounded-full flex items-center justify-center mx-auto text-3xl animate-pulse">
+              <div className="bg-neutral-950 border-2 border-dashed border-amber-500/15 rounded-3xl p-12 text-center max-w-2xl mx-auto space-y-6 animate-fadeIn shadow-2xl">
+                <div className="w-20 h-20 bg-neutral-900 border border-amber-500/20 rounded-full flex items-center justify-center mx-auto text-3xl animate-pulse">
                   🍿
                 </div>
                 <div className="space-y-2">
@@ -18393,15 +18480,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 text-left">
                   <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-teal-400 font-mono">1. Browse Catalog</div>
+                    <div className="text-xs font-bold text-amber-400 font-mono">1. Browse Catalog</div>
                     <p className="text-[10px] text-zinc-400 leading-normal font-sans">Open Full Movies, TV shows or Cartoons catalog.</p>
                   </div>
                   <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-teal-400 font-mono">2. Press Play</div>
+                    <div className="text-xs font-bold text-amber-400 font-mono">2. Press Play</div>
                     <p className="text-[10px] text-zinc-400 leading-normal font-sans font-medium">Streams automatically record playhead position in real time.</p>
                   </div>
                   <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-teal-400 font-mono">3. Resume Instantly</div>
+                    <div className="text-xs font-bold text-amber-400 font-mono">3. Resume Instantly</div>
                     <p className="text-[10px] text-zinc-400 leading-normal font-sans">Resume right where you paused, with zero streaming lag!</p>
                   </div>
                 </div>
@@ -18409,7 +18496,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="pt-4 flex items-center justify-center gap-3">
                   <button 
                     onClick={() => setActiveTab("movies")}
-                    className="px-5 py-2.5 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95"
+                    className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95"
                   >
                     Explore Movies
                   </button>
@@ -18425,12 +18512,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="space-y-6">
                 {/* Dashboard Stats */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-teal-950/20 border border-teal-500/10 rounded-2xl text-left shadow-md">
-                    <p className="text-[10px] uppercase font-mono font-bold text-teal-400">Total Playheads Saved</p>
+                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-[#0d1018] border border-amber-500/10 rounded-2xl text-left shadow-md">
+                    <p className="text-[10px] uppercase font-mono font-bold text-amber-400">Total Playheads Saved</p>
                     <p className="text-2xl font-bold text-white mt-1">{watchHistory.length} Streams</p>
                   </div>
-                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-cyan-950/20 border border-cyan-500/10 rounded-2xl text-left shadow-md">
-                    <p className="text-[10px] uppercase font-mono font-bold text-cyan-400 font-mono">Unique Categories</p>
+                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-[#0d1018] border border-amber-500/10 rounded-2xl text-left shadow-md">
+                    <p className="text-[10px] uppercase font-mono font-bold text-amber-400 font-mono">Unique Categories</p>
                     <p className="text-2xl font-bold text-white mt-1 uppercase font-mono">
                       {Array.from(new Set(watchHistory.map(w => w.type))).length} Active
                     </p>
@@ -18462,7 +18549,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     ) : (
                       <button
                         onClick={() => setIsConfirmingClearHistory(true)}
-                        className="px-3 py-1.5 bg-red-650/20 hover:bg-red-650 text-red-500 hover:text-white border border-red-500/25 rounded-lg text-[10px] uppercase font-mono font-bold transition-all cursor-pointer"
+                        className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/25 rounded-lg text-[10px] uppercase font-mono font-bold transition-all cursor-pointer"
                       >
                         Clear All History
                       </button>
@@ -18479,19 +18566,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     
                     const typeLabel = isMusic ? "Music MP3" : isAnim ? "Kenyan Cartoon" : isTv ? "TV Series Episode" : "Full Movie";
                     const badgeColor = isMusic 
-                      ? "bg-blue-500/10 border-blue-500/30 text-blue-400" 
+                      ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
                       : isAnim 
                         ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                         : isTv 
-                          ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400" 
-                          : "bg-teal-500/10 border-teal-500/30 text-teal-400";
+                          ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
+                          : "bg-amber-500/10 border-amber-500/30 text-amber-400";
 
                     const imageUrl = resolvePosterUrl(item.posterPath, "w300");
 
                     return (
                       <div 
                         key={item.id}
-                        className="bg-neutral-950 border-2 border-white/5 hover:border-teal-500/30 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between group shadow-lg text-left"
+                        className="bg-neutral-950 border-2 border-white/5 hover:border-amber-500/30 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between group shadow-lg text-left"
                       >
                         {/* Artwork section */}
                         <div className="relative aspect-[16/10] bg-neutral-900 overflow-hidden" style={getPosterFallbackGradient(item.title)}>
@@ -18532,7 +18619,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             onClick={() => handleResumeFromHistory(item)}
                             className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/60 transition-all cursor-pointer w-full h-full"
                           >
-                            <span className="w-12 h-12 rounded-full bg-teal-500 text-black flex items-center justify-center font-bold shadow-lg transform scale-90 group-hover:scale-100 transition-transform duration-300">
+                            <span className="w-12 h-12 rounded-full bg-amber-500 text-black flex items-center justify-center font-bold shadow-lg transform scale-90 group-hover:scale-100 transition-transform duration-300">
                               <Play className="w-5 h-5 fill-black text-black ml-0.5" />
                             </span>
                           </button>
@@ -18541,11 +18628,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         {/* Text detail metadata section */}
                         <div className="p-4 space-y-3 bg-[#080a0f] flex-grow flex flex-col justify-between">
                           <div className="space-y-1">
-                            <h5 className="font-bold text-xs text-white leading-snug tracking-tight group-hover:text-teal-400 transition-colors line-clamp-1">
+                            <h5 className="font-bold text-xs text-white leading-snug tracking-tight group-hover:text-amber-400 transition-colors line-clamp-1">
                               {item.mediaDetails?.title || item.mediaDetails?.name || item.title}
                             </h5>
                             {isTv && (
-                              <p className="text-[10px] text-cyan-400 font-mono font-black">
+                              <p className="text-[10px] text-amber-400 font-mono font-black">
                                 Season {item.season} • Episode {item.episode}
                               </p>
                             )}
@@ -18566,7 +18653,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                             <button
                               onClick={() => handleResumeFromHistory(item)}
-                              className="px-3.5 py-1.5 bg-teal-500 hover:bg-teal-400 text-neutral-950 font-black text-[10px] uppercase tracking-wider rounded-lg shadow-md hover:shadow-teal-500/25 transition-all flex items-center scale-95 hover:scale-100 active:scale-90 cursor-pointer"
+                              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-[10px] uppercase tracking-wider rounded-lg shadow-md hover:shadow-amber-500/25 transition-all flex items-center scale-95 hover:scale-100 active:scale-90 cursor-pointer"
                             >
                               <span>RESUME ▶</span>
                             </button>
@@ -18586,7 +18673,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           <div className="space-y-8 animate-fadeIn relative overflow-x-clip min-h-[500px]">
             {/* Ambient Background Aura Glows */}
             <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none animate-pulse"></div>
-            <div className="absolute top-1/2 right-10 w-[500px] h-[500px] bg-purple-600/10 rounded-full blur-[120px] pointer-events-none"></div>
+            <div className="absolute top-1/2 right-10 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none"></div>
 
             {/* Branded Movie Arena Header Banner */}
             <motion.div 
@@ -18602,7 +18689,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
                       <span>Movie Arena • Premiere Vault</span>
                     </span>
-                    <span className="px-3 py-1 bg-rose-600/20 border border-rose-500/30 text-rose-300 font-mono text-[10px] font-bold uppercase rounded-full tracking-wider shadow">
+                    <span className="px-3 py-1 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold uppercase rounded-full tracking-wider shadow">
                       🔒 Unreleased Upcoming Cinema
                     </span>
                   </div>
@@ -18658,8 +18745,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           src={currentMarquee.poster} 
                           alt={currentMarquee.title} 
                           className="w-16 h-22 object-cover rounded-xl border border-white/10 shadow-lg shrink-0 group-hover:scale-105 transition-transform"
-                          referrerPolicy="no-referrer"
-                        />
+                          referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                         <div className="space-y-1 text-left min-w-0">
                           <span className="text-[9px] font-mono font-black text-amber-400 uppercase bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded shadow">
                             🗓️ {currentMarquee.releaseDate}
@@ -18684,7 +18770,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Mins</span>
                         </div>
                         <div className="bg-black p-1.5 rounded-lg border border-white/5">
-                          <span className="text-sm font-black text-rose-500 block animate-pulse">{String(secs).padStart(2, "0")}</span>
+                          <span className="text-sm font-black text-amber-400 block animate-pulse">{String(secs).padStart(2, "0")}</span>
                           <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secs</span>
                         </div>
                       </div>
@@ -18693,7 +18779,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <div className="flex gap-2 pt-0.5">
                         <button
                           onClick={() => handleWatchUpcomingTrailer(currentMarquee)}
-                          className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-all active:scale-95 shadow-md"
+                          className="flex-1 py-2 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-all active:scale-95 shadow-md"
                         >
                           <Play className="w-3 h-3 fill-white" />
                           <span>Teaser Trailer</span>
@@ -18795,7 +18881,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         className={`relative px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center space-x-1.5 shrink-0 ${
                           isActive
                             ? "bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-lg shadow-amber-500/25 font-black scale-105"
-                            : "bg-neutral-900 hover:bg-neutral-850 text-gray-300 hover:text-white border border-white/5 hover:border-white/20"
+                            : "bg-neutral-900 hover:bg-neutral-800 text-gray-300 hover:text-white border border-white/5 hover:border-white/20"
                         }`}
                       >
                         <span>{filter.label}</span>
@@ -18895,17 +18981,16 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               src={item.poster} 
                               alt={item.title} 
                               className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 opacity-90"
-                              referrerPolicy="no-referrer"
-                            />
+                              referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                             <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
                             
                             {/* Type Pill */}
                             <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1 z-10">
                               <span className={`text-[8.5px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full shadow ${
                                 item.type === "animation" || item.type === "cartoon" ? "bg-emerald-600 text-white" :
-                                item.type === "series" ? "bg-blue-600 text-white" :
-                                item.type === "song" ? "bg-purple-600 text-white" :
-                                item.type === "anime" ? "bg-rose-600 text-white" :
+                                item.type === "series" ? "bg-amber-500 text-black" :
+                                item.type === "song" ? "bg-amber-500 text-black" :
+                                item.type === "anime" ? "bg-amber-500 text-black" :
                                 "bg-amber-500 text-black font-black"
                               }`}>
                                 {item.type}
@@ -18923,7 +19008,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 isReleased 
                                   ? "bg-amber-500 text-black animate-bounce shadow-lg shadow-amber-500/20" 
                                   : countdownInfo.activeToday 
-                                    ? "bg-rose-600 text-white animate-pulse" 
+                                    ? "bg-amber-500 text-black animate-pulse" 
                                     : "bg-neutral-900/90 border border-white/20 text-amber-300"
                               }`}>
                                 {countdownText}
@@ -18968,7 +19053,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 onClick={() => handleWatchUpcomingTrailer(item)}
                                 className="absolute inset-x-0 top-0 bottom-11 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 bg-black/75 transition-all text-white font-mono text-[10px] uppercase font-bold gap-1.5 cursor-pointer z-10"
                               >
-                                <span className="w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center shadow-lg transition-transform hover:scale-110 active:scale-90">
+                                <span className="w-10 h-10 rounded-full bg-amber-500 hover:bg-amber-400 flex items-center justify-center shadow-lg transition-transform hover:scale-110 active:scale-90">
                                   <Play className="w-5 h-5 fill-white text-white translate-x-0.5" />
                                 </span>
                                 <span className="bg-black/90 px-2.5 py-0.5 rounded text-[9px] tracking-widest text-amber-400 border border-amber-500/30">Watch Teaser</span>
@@ -19003,7 +19088,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-all active:scale-95 border ${
                                   item.userHyped
                                     ? "bg-amber-500/20 border-amber-500 text-amber-400 font-black shadow-md"
-                                    : "bg-neutral-900 hover:bg-neutral-850 border-white/10 text-gray-300 hover:text-white"
+                                    : "bg-neutral-900 hover:bg-neutral-800 border-white/10 text-gray-300 hover:text-white"
                                 }`}
                                 title="Hype Up this upcoming release!"
                               >
@@ -19014,7 +19099,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               <div className="flex items-center space-x-1.5">
                                 <button
                                   onClick={() => handleWatchUpcomingTrailer(item)}
-                                  className="px-2.5 py-1.5 bg-neutral-900 hover:bg-neutral-850 text-rose-400 hover:text-rose-300 font-bold text-[10px] uppercase tracking-wider rounded-xl border border-rose-500/20 flex items-center transition-all active:scale-95 cursor-pointer"
+                                  className="px-2.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-amber-400 hover:text-amber-300 font-bold text-[10px] uppercase tracking-wider rounded-xl border border-amber-500/20 flex items-center transition-all active:scale-95 cursor-pointer"
                                   title="Watch Teaser Trailer"
                                 >
                                   <Play className="w-2.5 h-2.5 fill-rose-400 mr-1" />
@@ -19098,7 +19183,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </div>
                       <div className="flex items-center justify-between text-xs font-mono leading-none">
                         <span className="text-gray-400">Scheduled Time Window:</span>
-                        <span className="text-blue-400 font-black">4:30 PM - 4:45 PM (EAT)</span>
+                        <span className="text-amber-400 font-black">4:30 PM - 4:45 PM (EAT)</span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] font-mono leading-tight pt-1.5 border-t border-white/5">
                         <span className="text-gray-500">Status Check:</span>
@@ -19145,7 +19230,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <div className="space-y-2 pt-2">
                         <button 
                           onClick={triggerSelfHealAndScan}
-                          className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-md active:scale-95 text-center flex items-center justify-center space-x-1"
+                          className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-md active:scale-95 text-center flex items-center justify-center space-x-1"
                         >
                           <span>Force Self-Heal Scan & Ingest ⚡</span>
                         </button>
@@ -19158,8 +19243,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
 
                 {/* Subscriptions monetization recommendations panel */}
-                <div className="bg-neutral-950 border border-white/5 rounded-2xl p-5 space-y-3 text-left shadow-xl hover:border-blue-500/20 transition-all">
-                  <h5 className="font-bold text-xs uppercase tracking-wider text-blue-400">💡 Creative Monetization Strategies</h5>
+                <div className="bg-neutral-950 border border-white/5 rounded-2xl p-5 space-y-3 text-left shadow-xl hover:border-amber-500/20 transition-all">
+                  <h5 className="font-bold text-xs uppercase tracking-wider text-amber-400">💡 Creative Monetization Strategies</h5>
                   <p className="text-xs text-gray-400 leading-normal">
                     Apart from subscription keys, here are several organic ways we can generate excellent revenue from Movie Arena:
                   </p>
@@ -19185,7 +19270,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
             transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
+            className="bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
           >
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
@@ -19231,7 +19316,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       setSelectedMovie(null);
                       setModalTrailerUrl(null);
                     }}
-                    className="py-2.5 px-6 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs uppercase rounded-xl transition-all cursor-pointer shadow-[0_0_20px_rgba(220,38,38,0.4)] hover:scale-105 active:scale-95 flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none border border-red-500/20 font-sans"
+                    className="py-2.5 px-6 bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-500 text-white font-black text-xs uppercase rounded-xl transition-all cursor-pointer shadow-[0_0_20px_rgba(220,38,38,0.4)] hover:scale-105 active:scale-95 flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none border border-red-500/20 font-sans"
                   >
                     <Play className="w-3.5 h-3.5 fill-white" />
                     <span>Watch Full Feature Now 🍿</span>
@@ -19259,15 +19344,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   src={resolveBackdropUrl(selectedMovie.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
                   alt={selectedMovie.title}
                   className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               ) : resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) ? (
                 <img 
                   src={resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) || ""} 
                   alt={selectedMovie.title}
                   className="w-full h-full object-cover blur-sm opacity-50"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-500">
                   Arena AI Movie hub
@@ -19292,7 +19375,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
               {/* Movie Description / Storyline */}
               <div className="space-y-1.5 px-1">
-                <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-400">Storyline / Overview</h4>
+                <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400">Storyline / Overview</h4>
                 <p className="text-gray-300 text-xs sm:text-sm leading-relaxed">{selectedMovie.overview || "This blockbusting cinema masterpiece is sourced instantly on our high-speed stream servers. Tap 'Play Movie' or 'Play Trailer' to start watching immediately."}</p>
               </div>
 
@@ -19300,12 +19383,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 space-y-3 font-sans">
                 <div className="flex items-center justify-between border-b border-white/5 pb-2">
                   <div className="flex items-center space-x-2">
-                    <span className="p-1.5 bg-cyan-500/20 text-cyan-300 rounded-lg text-xs">🎭</span>
+                    <span className="p-1.5 bg-amber-500/20 text-amber-300 rounded-lg text-xs">🎭</span>
                     <h5 className="text-[11px] font-mono font-bold text-white uppercase tracking-wider">
                       Full Cast & Production Info
                     </h5>
                   </div>
-                  <span className="text-[9px] font-mono text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded font-bold">
+                  <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded font-bold">
                     VERIFIED CREW
                   </span>
                 </div>
@@ -19332,7 +19415,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </div>
                   <div className="bg-black/40 p-2.5 rounded-xl border border-white/5 space-y-0.5">
                     <span className="text-[9px] font-mono text-gray-400 block uppercase">Box Office</span>
-                    <span className="text-cyan-300 font-extrabold truncate block">
+                    <span className="text-amber-300 font-extrabold truncate block">
                       {movieDetails?.revenue ? `$${(movieDetails.revenue / 1_000_000).toFixed(0)} Million` : "$1.15 Billion"}
                     </span>
                   </div>
@@ -19349,7 +19432,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="space-y-2 pt-1">
                   <span className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wide block flex items-center justify-between">
                     <span>Top Cast & Key Actors</span>
-                    <span className="text-cyan-400 text-[9px]">PHOTO AVATARS</span>
+                    <span className="text-amber-400 text-[9px]">PHOTO AVATARS</span>
                   </span>
                   <div className="flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-none">
                     {(movieDetails?.credits?.cast || (selectedMovie as any)?.credits?.cast || [
@@ -19359,8 +19442,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       { name: "Sadie Sink", character: "Felicia Hardy", profile_path: "/4421.jpg" },
                       { name: "Jon Bernthal", character: "Frank Castle", profile_path: "/7721.jpg" }
                     ]).slice(0, 10).map((actor: any, idx: number) => (
-                      <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-cyan-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
-                        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-cyan-500/30 group-hover:border-cyan-400 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
+                      <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-amber-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
+                        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-amber-500/30 group-hover:border-amber-400/40 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
                           {resolvePosterUrl(actor.profile_path, "w185") ? (
                             <img
                               src={resolvePosterUrl(actor.profile_path, "w185") || ""}
@@ -19374,14 +19457,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               }}
                             />
                           ) : (
-                            <span className="text-[10px] font-bold font-mono text-cyan-300 uppercase">
+                            <span className="text-[10px] font-bold font-mono text-amber-300 uppercase">
                               {actor.name ? actor.name.substring(0, 2) : "ACT"}
                             </span>
                           )}
                         </div>
                         <div className="w-full min-w-0">
                           <span className="text-xs font-extrabold text-white block truncate leading-snug">{actor.name}</span>
-                          <span className="text-[10px] text-cyan-300 block truncate font-mono">{actor.character || "Lead Role"}</span>
+                          <span className="text-[10px] text-amber-300 block truncate font-mono">{actor.character || "Lead Role"}</span>
                         </div>
                       </div>
                     ))}
@@ -19456,7 +19539,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         }}
                         className={`py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
                           isTracked 
-                            ? "bg-cyan-600/20 border-cyan-400 text-cyan-300 hover:bg-cyan-600/30" 
+                            ? "bg-amber-500/20 border-amber-400/40 text-amber-300 hover:bg-amber-500/30" 
                             : "bg-neutral-900 hover:bg-zinc-800 border-white/10 text-gray-300"
                         }`}
                         title={isTracked ? "Remove from watchlist" : "Add to watchlist"}
@@ -19500,7 +19583,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           video_url: selectedMovie.videoUrl
                         });
                       }}
-                      className="w-full py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-emerald-500/25 border border-emerald-400/30 active:scale-[0.98]"
+                      className="w-full py-3 bg-gradient-to-r from-emerald-600 via-amber-500 to-emerald-600 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-emerald-500/25 border border-emerald-400/30 active:scale-[0.98]"
                     >
                       <Download className="w-4 h-4 text-emerald-200 animate-bounce" />
                       <span>DOWNLOAD FULL MOVIE FILE (1080p / 720p / MP4 / Magnet) 📥</span>
@@ -19536,7 +19619,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                       {/* Column 2: Alternative Portals & Mirrors */}
                       <div className="bg-white/5 rounded-lg p-2.5 border border-white/5 space-y-2">
-                        <span className="text-[10px] font-mono text-cyan-400 font-bold block uppercase tracking-wide">2. Stream Server Native Downloader</span>
+                        <span className="text-[10px] font-mono text-amber-400 font-bold block uppercase tracking-wide">2. Stream Server Native Downloader</span>
                         <p className="text-[11.5px] text-gray-400 leading-snug">
                           Our active servers feature direct download buttons inside the frame. Tap <span className="text-white font-semibold">"Watch Full Movies"</span> and press the download button on the player control bar.
                         </p>
@@ -19554,10 +19637,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </div>
 
                     {/* ✨ Special High-Speed Direct Download & Unmute Portal */}
-                    <div className="bg-gradient-to-r from-blue-500/10 to-cyan-500/10 rounded-xl p-3 border border-blue-500/25 space-y-2">
+                    <div className="bg-gradient-to-r from-amber-500/10 to-amber-500/10 rounded-xl p-3 border border-amber-500/25 space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-1.5">
-                          <span className="text-[10px] font-mono text-cyan-400 font-extrabold uppercase tracking-wide">🚀 Direct High-Speed Download & Unmute Portal (Recommended)</span>
+                          <span className="text-[10px] font-mono text-amber-400 font-extrabold uppercase tracking-wide">🚀 Direct High-Speed Download & Unmute Portal (Recommended)</span>
                         </div>
                         <span className="text-[8px] font-mono text-zinc-400 px-2 py-0.5 bg-zinc-800 rounded">BYPASS ALL BLOCKS • 100% SOUND</span>
                       </div>
@@ -19571,7 +19654,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         })()}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-blue-500/20 text-center"
+                        className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-amber-500/20 text-center"
                       >
                         <ExternalLink className="w-4 h-4" />
                         <span>Open Movie on Active Server (Full Sound & High Speed Download) ↗</span>
@@ -19597,7 +19680,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           poster_path: selectedMovie.poster_path,
                           media_type: "movie"
                         })}
-                        className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg"
+                        className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg"
                       >
                         <Download className="w-4 h-4" />
                         <span>Open Direct MP4 &amp; Torrent Download Center</span>
@@ -19608,7 +19691,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
               {/* Live Rating & Reviews Section */}
               <div className="pt-6 border-t border-white/5 space-y-4">
-                <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest">
+                <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest">
                   💬 Community Hub Reviews
                 </h5>
                 <Suspense fallback={null}>
@@ -19623,7 +19706,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               {/* Similar Genre Recommendations */}
               {recommendations && recommendations.length > 0 && (
                 <div className="pt-6 border-t border-white/5 space-y-4">
-                  <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest flex items-center space-x-2">
+                  <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest flex items-center space-x-2">
                     <span>🍿 Match Mix (Similar Genre Recommendations)</span>
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -19632,7 +19715,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       return (
                       <div 
                         key={rec.id}
-                        className="bg-[#0b0c10] border border-white/5 hover:border-cyan-400/30 rounded-xl p-2 cursor-pointer group transition-all"
+                        className="bg-[#0b0c10] border border-white/5 hover:border-amber-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
                           handleSelectMovie(rec as any);
                         }}
@@ -19652,7 +19735,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.title || rec.name}</div>
                           )}
                         </div>
-                        <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-cyan-400 transition-colors">
+                        <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-amber-400 transition-colors">
                           {rec.title || rec.name}
                         </h6>
                         <p className="text-[9px] text-gray-500 font-mono">
@@ -19677,7 +19760,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
             transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-cyan-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
+            className="bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
           >
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
@@ -19726,7 +19809,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       setTvDetails(null);
                       setModalTrailerUrl(null);
                     }}
-                    className="py-2.5 px-6 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs uppercase rounded-xl transition-all cursor-pointer shadow-[0_0_20px_rgba(220,38,38,0.4)] hover:scale-105 active:scale-95 flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none border border-red-500/20 font-sans"
+                    className="py-2.5 px-6 bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-500 text-white font-black text-xs uppercase rounded-xl transition-all cursor-pointer shadow-[0_0_20px_rgba(220,38,38,0.4)] hover:scale-105 active:scale-95 flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none border border-red-500/20 font-sans"
                   >
                     <Play className="w-3.5 h-3.5 fill-white" />
                     <span>Watch Full Feature Now 🍿</span>
@@ -19754,15 +19837,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   src={resolveBackdropUrl(selectedTvShow.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
                   alt={selectedTvShow.name || selectedTvShow.title}
                   className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               ) : resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) ? (
                 <img 
                   src={resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) || ""} 
                   alt={selectedTvShow.name || selectedTvShow.title}
                   className="w-full h-full object-cover blur-sm opacity-50"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               ) : (
                 <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-400">
                   Arena Series Hub
@@ -19775,19 +19856,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               
               {/* Title, Year, and Meta Info Card */}
               <div className="bg-neutral-950/80 backdrop-blur-md border border-white/5 rounded-xl p-4 space-y-2">
-                <div className="flex items-center space-x-2 text-blue-500 text-[9px] font-mono font-black uppercase tracking-widest bg-blue-500/10 w-fit px-2 py-0.5 rounded">
+                <div className="flex items-center space-x-2 text-amber-400 text-[9px] font-mono font-black uppercase tracking-widest bg-amber-500/10 w-fit px-2 py-0.5 rounded">
                   <span>TMDB VERIFIED SERIES</span>
                 </div>
                 
                 <h3 className="text-xl sm:text-2xl font-display font-bold leading-tight text-white">{selectedTvShow.name || selectedTvShow.title}</h3>
                 <p className="text-xs text-gray-400 font-mono tracking-wide">
-                  First Aired: <span className="text-white font-bold">{selectedTvShow.first_air_date ? selectedTvShow.first_air_date.split("-")[0] : "N/A"}</span> • Status: <span className="text-blue-400 font-bold">{tvDetails?.status || "Active / In Production"}</span>
+                  First Aired: <span className="text-white font-bold">{selectedTvShow.first_air_date ? selectedTvShow.first_air_date.split("-")[0] : "N/A"}</span> • Status: <span className="text-amber-400 font-bold">{tvDetails?.status || "Active / In Production"}</span>
                 </p>
               </div>
 
               {/* TV Show Description / Overview */}
               <div className="space-y-1.5 px-1">
-                <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-400">Series Overview</h4>
+                <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400">Series Overview</h4>
                 <p className="text-gray-300 text-xs sm:text-sm leading-relaxed">{selectedTvShow.overview || tvDetails?.overview || "This incredible series/cartoon is fully indexed on our fast streaming servers. Tap a season and episode to begin watching immediately."}</p>
               </div>
 
@@ -19795,12 +19876,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 space-y-3 font-sans">
                 <div className="flex items-center justify-between border-b border-white/5 pb-2">
                   <div className="flex items-center space-x-2">
-                    <span className="p-1.5 bg-cyan-500/20 text-cyan-300 rounded-lg text-xs">🎭</span>
+                    <span className="p-1.5 bg-amber-500/20 text-amber-300 rounded-lg text-xs">🎭</span>
                     <h5 className="text-[11px] font-mono font-bold text-white uppercase tracking-wider">
                       Cast, Network & Series Specs
                     </h5>
                   </div>
-                  <span className="text-[9px] font-mono text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded font-bold">
+                  <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded font-bold">
                     OFFICIAL NETWORK
                   </span>
                 </div>
@@ -19826,7 +19907,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </div>
                   <div className="bg-black/40 p-2.5 rounded-xl border border-white/5 space-y-0.5">
                     <span className="text-[9px] font-mono text-gray-400 block uppercase">Network</span>
-                    <span className="text-cyan-300 font-extrabold truncate block">
+                    <span className="text-amber-300 font-extrabold truncate block">
                       {tvDetails?.networks?.[0]?.name || "HD Cinema Stream"}
                     </span>
                   </div>
@@ -19836,7 +19917,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="space-y-2 pt-1">
                   <span className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wide block flex items-center justify-between">
                     <span>Top Cast & Key Actors</span>
-                    <span className="text-cyan-400 text-[9px]">PHOTO AVATARS</span>
+                    <span className="text-amber-400 text-[9px]">PHOTO AVATARS</span>
                   </span>
                   <div className="flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-none">
                     {(tvDetails?.credits?.cast || [
@@ -19845,8 +19926,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       { name: "Ian Ousley", character: "Sokka", profile_path: "/789.jpg" },
                       { name: "Dallas Liu", character: "Zuko", profile_path: "/101.jpg" }
                     ]).slice(0, 10).map((actor: any, idx: number) => (
-                      <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-cyan-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
-                        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-cyan-500/30 group-hover:border-cyan-400 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
+                      <div key={idx} className="bg-white/5 hover:bg-white/10 p-2.5 rounded-xl border border-white/10 hover:border-amber-500/40 min-w-[130px] shrink-0 text-center flex flex-col items-center space-y-1.5 transition-all group shadow-md">
+                        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-amber-500/30 group-hover:border-amber-400/40 group-hover:scale-105 transition-all bg-neutral-900 shadow-md flex items-center justify-center shrink-0">
                           {resolvePosterUrl(actor.profile_path, "w185") ? (
                             <img
                               src={resolvePosterUrl(actor.profile_path, "w185") || ""}
@@ -19860,14 +19941,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               }}
                             />
                           ) : (
-                            <span className="text-[10px] font-bold font-mono text-cyan-300 uppercase">
+                            <span className="text-[10px] font-bold font-mono text-amber-300 uppercase">
                               {actor.name ? actor.name.substring(0, 2) : "ACT"}
                             </span>
                           )}
                         </div>
                         <div className="w-full min-w-0">
                           <span className="text-xs font-extrabold text-white block truncate leading-snug">{actor.name}</span>
-                          <span className="text-[10px] text-cyan-300 block truncate font-mono">{actor.character || "Lead Role"}</span>
+                          <span className="text-[10px] text-amber-300 block truncate font-mono">{actor.character || "Lead Role"}</span>
                         </div>
                       </div>
                     ))}
@@ -19879,7 +19960,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="sticky bottom-0 bg-[#0f121a]/95 backdrop-blur-md border border-white/15 p-4 rounded-xl space-y-3 shadow-[0_-10px_25px_rgba(0,0,0,0.65)] z-30">
                 <div className="flex items-center justify-between text-[10px] font-mono text-gray-400 uppercase font-black tracking-wider">
                   <span>📺 Series Control Station</span>
-                  <span className="text-cyan-400 font-bold">Selected: S{selectedSeason} E{selectedEpisode}</span>
+                  <span className="text-amber-400 font-bold">Selected: S{selectedSeason} E{selectedEpisode}</span>
                 </div>
                 
                 <div className="flex items-center gap-2">
@@ -19940,7 +20021,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         }}
                         className={`py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
                           isTracked 
-                            ? "bg-cyan-600/20 border-cyan-400 text-cyan-300 hover:bg-cyan-600/30" 
+                            ? "bg-amber-500/20 border-amber-400/40 text-amber-300 hover:bg-amber-500/30" 
                             : "bg-neutral-900 hover:bg-zinc-800 border-white/10 text-gray-300"
                         }`}
                         title={isTracked ? "Remove from watchlist" : "Add to watchlist"}
@@ -20072,12 +20153,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="bg-[#0c0c12] border border-white/5 rounded-xl p-4 space-y-4 font-sans">
                   <div className="flex items-center justify-between border-b border-white/5 pb-2">
                     <div className="flex items-center space-x-2">
-                      <Download className="w-4 h-4 text-cyan-400" />
+                      <Download className="w-4 h-4 text-amber-400" />
                       <h5 className="text-[11px] font-mono font-bold text-white uppercase tracking-wider">
                         📥 TV Show S{selectedSeason} In-App Downloader
                       </h5>
                     </div>
-                    <span className="text-[9px] font-mono text-cyan-400 font-bold bg-cyan-500/10 px-2 py-0.5 rounded">
+                    <span className="text-[9px] font-mono text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded">
                       NO REDIRECTS • IN-APP EXTRACTOR
                     </span>
                   </div>
@@ -20095,9 +20176,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           episode: selectedEpisode
                         });
                       }}
-                      className="w-full py-3 bg-gradient-to-r from-cyan-600 via-blue-600 to-cyan-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-cyan-500/25 border border-cyan-400/30 active:scale-[0.98]"
+                      className="w-full py-3 bg-gradient-to-r from-amber-500 via-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-amber-500/25 border border-amber-400/30 active:scale-[0.98]"
                     >
-                      <Download className="w-4 h-4 text-cyan-200 animate-bounce" />
+                      <Download className="w-4 h-4 text-amber-300 animate-bounce" />
                       <span>DOWNLOAD EPISODE S{selectedSeason}E{selectedEpisode} (1080p / 720p / MP4) 📥</span>
                     </button>
 
@@ -20108,7 +20189,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {/* Column 1: One-click link copy */}
                       <div className="bg-white/5 rounded-lg p-3 border border-white/5 space-y-2">
-                        <span className="text-[10px] font-mono text-cyan-400 font-bold block uppercase tracking-wide">1. Copy Direct Bypass Link</span>
+                        <span className="text-[10px] font-mono text-amber-400 font-bold block uppercase tracking-wide">1. Copy Direct Bypass Link</span>
                         <p className="text-[11.5px] text-gray-400 leading-snug">
                           Copy the high-speed server stream link. Paste it directly in any standalone download manager or player terminal.
                         </p>
@@ -20122,9 +20203,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               setTimeout(() => setTvLinkCopied(false), 2500);
                             }
                           }}
-                          className="w-full py-2 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 rounded text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                          className="w-full py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                         >
-                          <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                          <Copy className="w-3.5 h-3.5 text-amber-400" />
                           <span>{tvLinkCopied ? "Bypass Link Copied! 👍" : `Copy Active Server S${selectedSeason} URL`}</span>
                         </button>
                       </div>
@@ -20149,10 +20230,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </div>
 
                     {/* ✨ Special High-Speed Direct Download & Unmute Portal for TV shows */}
-                    <div className="bg-gradient-to-r from-[#0e1628] to-cyan-950/20 rounded-xl p-3 border border-cyan-500/25 space-y-2">
+                    <div className="bg-gradient-to-r from-[#0e1628] to-[#0d1018] rounded-xl p-3 border border-amber-500/25 space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-1.5">
-                          <span className="text-[10px] font-mono text-cyan-400 font-extrabold uppercase tracking-wide">🚀 Direct High-Speed Download & Unmute Portal (Recommended)</span>
+                          <span className="text-[10px] font-mono text-amber-400 font-extrabold uppercase tracking-wide">🚀 Direct High-Speed Download & Unmute Portal (Recommended)</span>
                         </div>
                         <span className="text-[8px] font-mono text-zinc-400 px-2 py-0.5 bg-zinc-800 rounded">BYPASS ALL BLOCKS • 100% SOUND</span>
                       </div>
@@ -20166,7 +20247,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         })()}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-cyan-500/20 text-center"
+                        className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg hover:shadow-amber-500/20 text-center"
                       >
                         <ExternalLink className="w-4 h-4" />
                         <span>Open Episode on Active Server (Full Sound & High Speed Download) ↗</span>
@@ -20198,7 +20279,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
               {/* Live Rating & Reviews Section for TV Shows */}
               <div className="pt-6 border-t border-white/5 space-y-4">
-                <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest">
+                <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest">
                   💬 Community Hub Reviews
                 </h5>
                 <Suspense fallback={null}>
@@ -20213,7 +20294,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               {/* Similar Genre Recommendations */}
               {recommendations && recommendations.length > 0 && (
                 <div className="pt-6 border-t border-white/5 space-y-4">
-                  <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest flex items-center space-x-2">
+                  <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest flex items-center space-x-2">
                     <span>🍿 Match Mix (Similar Genre Recommendations)</span>
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -20222,7 +20303,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       return (
                       <div 
                         key={rec.id}
-                        className="bg-[#0b0c10] border border-white/5 hover:border-cyan-400/30 rounded-xl p-2 cursor-pointer group transition-all"
+                        className="bg-[#0b0c10] border border-white/5 hover:border-amber-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
                           if (isLikelyTvShow(rec)) {
                             handleSelectTvShow(rec as any);
@@ -20248,7 +20329,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.name || rec.title}</div>
                           )}
                         </div>
-                        <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-cyan-400 transition-colors">
+                        <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-amber-400 transition-colors">
                           {rec.name || rec.title}
                         </h6>
                         <p className="text-[9px] text-gray-500 font-mono">
@@ -20269,12 +20350,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* 📺 Premium Teaser dynamic Youtube Trailer Dialog */}
       {activeTeaserTrailerKey && (
         <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn overflow-y-auto overscroll-contain">
-          <div className="bg-neutral-950 border border-pink-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
+          <div className="bg-neutral-950 border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4.5 py-3 bg-neutral-900/50">
               <div className="flex items-center space-x-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-pink-500 animate-pulse"></span>
-                <span className="font-display font-semibold text-xs tracking-wider text-pink-400 uppercase line-clamp-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                <span className="font-display font-semibold text-xs tracking-wider text-amber-400 uppercase line-clamp-1">
                   Upcoming Teaser: {activeTeaserTitle}
                 </span>
               </div>
@@ -20318,7 +20399,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="p-4 bg-neutral-900 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="text-left">
                 <p className="text-[10px] text-zinc-400 font-mono">Movie Arena & Music VIP • Real-Time Coming Soon Console</p>
-                <p className="text-[9px] text-pink-400 font-mono">Blocked inside the preview frame? Tap the open button to watch instantly!</p>
+                <p className="text-[9px] text-amber-400 font-mono">Blocked inside the preview frame? Tap the open button to watch instantly!</p>
               </div>
               <div className="flex items-center space-x-2 w-full sm:w-auto">
                 <a
@@ -20334,7 +20415,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     showToast(`Alert set! We'll notify you as soon as "${activeTeaserTitle}" is released.`, "success", "Reminder Set");
                     setActiveTeaserTrailerKey(null);
                   }}
-                  className="px-3.5 py-1.5 bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer active:scale-95 text-center flex-1 sm:flex-none"
+                  className="px-3.5 py-1.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer active:scale-95 text-center flex-1 sm:flex-none"
                 >
                   Remind Me! 🔔
                 </button>
@@ -20347,12 +20428,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* 📺 Upcoming Series Episode/Season Schedule Dialog */}
       {activeEpisodesScheduleItem && (
         <div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn overflow-y-auto overscroll-contain">
-          <div className="bg-neutral-950 border border-cyan-500/30 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
+          <div className="bg-neutral-950 border border-amber-500/30 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto my-auto shadow-2xl relative">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4.5 py-4 bg-neutral-900/50">
               <div className="flex items-center space-x-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 animate-pulse"></span>
-                <span className="font-display font-semibold text-xs tracking-wider text-cyan-400 uppercase line-clamp-1 text-left">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                <span className="font-display font-semibold text-xs tracking-wider text-amber-400 uppercase line-clamp-1 text-left">
                   📅 Premiere Schedule: {activeEpisodesScheduleItem.title}
                 </span>
               </div>
@@ -20372,12 +20453,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   src={activeEpisodesScheduleItem.poster} 
                   alt={activeEpisodesScheduleItem.title} 
                   className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               </div>
               <div className="text-left space-y-2">
                 <div className="flex items-center space-x-2">
-                  <span className="bg-cyan-500/10 text-cyan-400 text-[10px] font-mono px-2 py-0.5 rounded-full border border-cyan-500/20">TV Series</span>
+                  <span className="bg-amber-500/10 text-amber-400 text-[10px] font-mono px-2 py-0.5 rounded-full border border-amber-500/20">TV Series</span>
                   <span className="text-[10px] text-zinc-400 font-mono">Bookings Active: {pendingAlerts.includes(activeEpisodesScheduleItem.id) ? "✔️ Registered" : "❌ Standby"}</span>
                 </div>
                 <p className="text-xs text-gray-300 leading-relaxed line-clamp-3">{activeEpisodesScheduleItem.overview}</p>
@@ -20386,7 +20466,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Episodes List */}
             <div className="p-5 max-h-[300px] overflow-y-auto space-y-4">
-              <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest text-left">
+              <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest text-left">
                 🗓️ Slated Season & Episode Launches
               </h5>
               
@@ -20396,7 +20476,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     {[1, 2, 3].map((n) => (
                       <div key={n} className="bg-white/5 border border-white/5 p-3 rounded-xl animate-pulse space-y-2">
                         <div className="flex justify-between items-center">
-                          <div className="h-3.5 bg-cyan-500/10 rounded w-1/4"></div>
+                          <div className="h-3.5 bg-amber-500/10 rounded w-1/4"></div>
                           <div className="h-3 bg-amber-500/10 rounded w-16"></div>
                         </div>
                         <div className="h-3.5 bg-white/5 rounded w-5/6 mt-1"></div>
@@ -20424,7 +20504,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     { ep: "Episode 7", title: "Chapter Seven: The Bridge", date: "June 26, 2026", desc: "The ultimate convergence occurs in the Upside Down, testing Eleven's maximum powers.", isReleased: false },
                     { ep: "Episode 8", title: "Chapter Eight: The Rightside Up (Grand Finale)", date: "July 3, 2026", desc: "The final showdown. A massive war splits Hawkins in two to save humanity forever.", isReleased: false }
                   ].map((e, index) => (
-                    <div key={index} className="bg-white/5 border border-white/5 hover:border-cyan-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
+                    <div key={index} className="bg-white/5 border border-white/5 hover:border-amber-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
                       <div className="space-y-1">
                         <div className="flex items-center space-x-1.5 flex-wrap">
                           <span className="font-mono text-[10px] text-zinc-500 font-bold">{e.ep}</span>
@@ -20450,7 +20530,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     { ep: "Episode 7", title: "Wednesday's End game", date: "May 20, 2026", desc: "Wednesday deciphers the final letter from her stalker, setting a trap in the old greenhouse.", isReleased: false },
                     { ep: "Episode 8", title: "The Finale", date: "May 27, 2026", desc: "The ultimate stalker is unveiled, triggering a duel beneath the blood moon.", isReleased: false }
                   ].map((e, index) => (
-                    <div key={index} className="bg-white/5 border border-white/5 hover:border-cyan-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
+                    <div key={index} className="bg-white/5 border border-white/5 hover:border-amber-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
                       <div className="space-y-1">
                         <div className="flex items-center space-x-1.5 flex-wrap">
                           <span className="font-mono text-[10px] text-zinc-500 font-bold">{e.ep}</span>
@@ -20483,7 +20563,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <div key={index} className={`p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs border ${
                         isEpisodeReleased 
                           ? "bg-amber-500/[0.02] border-amber-500/15 hover:border-amber-500/35" 
-                          : "bg-white/5 border-white/5 hover:border-cyan-500/20"
+                          : "bg-white/5 border-white/5 hover:border-amber-500/20"
                       }`}>
                         <div className="space-y-1 flex-1">
                           <div className="flex items-center space-x-1.5 flex-wrap">
@@ -20522,10 +20602,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   liveEpisodes.map((e, index) => {
                     const isReleased = e.rawDate ? new Date(e.rawDate) < new Date("2026-06-18") : false;
                     return (
-                      <div key={index} className="bg-white/5 border border-white/5 hover:border-cyan-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
+                      <div key={index} className="bg-white/5 border border-white/5 hover:border-amber-500/20 p-3 rounded-xl flex justify-between items-start text-left gap-3.5 transition-all text-xs">
                         <div className="space-y-1">
                           <div className="flex items-center space-x-1.5 flex-wrap">
-                            <span className="font-mono text-[10px] text-cyan-400 font-semibold">{e.ep} :</span>
+                            <span className="font-mono text-[10px] text-amber-400 font-semibold">{e.ep} :</span>
                             <span className="text-white font-bold">{e.title}</span>
                           </div>
                           <p className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">{e.desc}</p>
@@ -20564,7 +20644,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   className={`px-4 py-1.5 font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer active:scale-95 ${
                     pendingAlerts.includes(activeEpisodesScheduleItem.id)
                       ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                      : "bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white"
+                      : "bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white"
                   }`}
                 >
                   {pendingAlerts.includes(activeEpisodesScheduleItem.id) ? "🔔 Alert Scheduled Ok!" : "🔔 Remind Me for All Episodes"}
@@ -20580,12 +20660,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex justify-end animate-fadeIn overscroll-contain">
           {/* Main Panel Content */}
           <div className="bg-neutral-950 border-l border-white/10 w-full max-w-md h-full min-h-0 flex flex-col justify-between relative shadow-2xl animate-slideLeft">
-            <div className="absolute top-0 left-0 w-32 h-32 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none"></div>
+            <div className="absolute top-0 left-0 w-32 h-32 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
             
             {/* Drawer Header */}
             <div className="p-5 border-b border-white/10 bg-neutral-900/40 flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2.5">
-                <div className="p-1.5 bg-cyan-500/10 rounded-lg text-cyan-400 border border-cyan-500/20">
+                <div className="p-1.5 bg-amber-500/10 rounded-lg text-amber-400 border border-amber-500/20">
                   <Bell className="w-4 h-4" />
                 </div>
                 <div className="text-left">
@@ -20611,8 +20691,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="p-5 flex-grow min-h-0 overflow-y-auto overscroll-contain space-y-5 text-left">
               
               {/* Native Push Authorization Quick Console */}
-              <div className="bg-[#121c22] border border-cyan-500/20 rounded-xl p-3.5 space-y-2.5">
-                <h5 className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-widest flex items-center space-x-1.5">
+              <div className="bg-[#121c22] border border-amber-500/20 rounded-xl p-3.5 space-y-2.5">
+                <h5 className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-widest flex items-center space-x-1.5">
                   <span className={notificationsPermission === "granted" ? "text-emerald-400 animate-pulse" : "text-amber-500 animate-pulse"}>●</span>
                   <span>Browser Push Settings</span>
                 </h5>
@@ -20650,7 +20730,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer active:scale-95 ${
                       notificationsPermission === "granted"
                         ? "bg-emerald-600/25 text-emerald-400 border border-emerald-500/20"
-                        : "bg-cyan-600 hover:bg-cyan-700 text-white hover:shadow-lg"
+                        : "bg-amber-500 hover:bg-amber-600 text-black hover:shadow-lg"
                     }`}
                   >
                     {notificationsPermission === "granted" ? "🔔 Push Allowed" : "🔔 Allow Push Notifications"}
@@ -20661,13 +20741,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="border-t border-white/5 pt-2.5">
                   <span className="text-[8.5px] font-mono text-zinc-500 uppercase tracking-widest block mb-1">Device Level Emulation</span>
                   {nativeTestCountdown !== null ? (
-                    <div className="p-2 bg-pink-500/10 border border-pink-500/20 text-pink-400 text-[10px] rounded-lg text-center font-mono animate-pulse">
+                    <div className="p-2 bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] rounded-lg text-center font-mono animate-pulse">
                       ⏳ TESTING DEVICE PUSH: Lock screen or exit tab in <strong className="text-white text-xs">{nativeTestCountdown}s</strong>...
                     </div>
                   ) : (
                     <button
                       onClick={triggerNativeTest}
-                      className="w-full bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-[10px] font-black py-1.5 px-3 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-1 shadow-md"
+                      className="w-full bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white text-[10px] font-black py-1.5 px-3 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-1 shadow-md"
                     >
                       <span>💬 WhatsApp-style Native Device Test (3s Delay)</span>
                     </button>
@@ -20726,7 +20806,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           }
                         });
                       }}
-                      className="bg-pink-600 hover:bg-pink-500 text-white text-[9px] font-black py-1.5 px-2 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-0.5"
+                      className="bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-black py-1.5 px-2 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-0.5"
                     >
                       <span>🍿 AI Recommendation</span>
                     </button>
@@ -20743,7 +20823,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           }
                         });
                       }}
-                      className="bg-rose-600 hover:bg-rose-500 text-white text-[9px] font-black py-1.5 px-2 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-0.5"
+                      className="bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-black py-1.5 px-2 rounded-lg cursor-pointer transition-all uppercase tracking-wider flex items-center justify-center space-x-0.5"
                     >
                       <span>💖 Favorite Release</span>
                     </button>
@@ -20757,7 +20837,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <button
                   onClick={handleCheckForAppUpdates}
                   disabled={isCheckingUpdates}
-                  className="px-2.5 py-1 bg-neutral-900 border border-amber-500/30 hover:border-amber-500/50 hover:bg-neutral-850 rounded-xl text-amber-400 text-[10px] font-mono font-bold uppercase flex items-center space-x-1 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-2.5 py-1 bg-neutral-900 border border-amber-500/30 hover:border-amber-500/50 hover:bg-neutral-800 rounded-xl text-amber-400 text-[10px] font-mono font-bold uppercase flex items-center space-x-1 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <RefreshCw className={`w-3 h-3 ${isCheckingUpdates ? "animate-spin" : ""}`} />
                   <span>{isCheckingUpdates ? "Checking..." : "Check App Updates 🔄"}</span>
@@ -20778,11 +20858,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       className={`p-3.5 rounded-xl border transition-all text-xs flex flex-col justify-between space-y-2.5 relative group ${
                         n.isRead 
                           ? "bg-neutral-900/30 border-white/5 hover:border-white/10" 
-                          : "bg-neutral-900 border-cyan-500/20 shadow shadow-cyan-950/20"
+                          : "bg-neutral-900 border-amber-500/20 shadow shadow-neutral-900/20"
                       }`}
                     >
                       {!n.isRead && (
-                        <span className="absolute top-3.5 right-3.5 w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
+                        <span className="absolute top-3.5 right-3.5 w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
                       )}
                       
                       <div className="space-y-1">
@@ -20799,7 +20879,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           n.type === "update" ? "bg-amber-500/10 text-amber-400 border border-amber-500/10" :
                           n.type === "premiere" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
                           n.type === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
-                          "bg-cyan-500/10 text-cyan-400 border border-cyan-500/10"
+                          "bg-amber-500/10 text-amber-400 border border-amber-500/10"
                         }`}>
                           {n.type}
                         </span>
@@ -20830,7 +20910,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 }
                                 setSearchQuery(n.item.title);
                               }}
-                              className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold rounded-lg transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
+                              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-white text-[10px] font-bold rounded-lg transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
                             >
                               <Play className="w-2.5 h-2.5 shrink-0 fill-white text-white" />
                               <span>Stream Now</span>
@@ -20856,7 +20936,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               {/* 🔔 Dynamic section: My Booked Movies Release Emulator */}
               <div className="border-t border-white/5 pt-4.5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h5 className="text-[11px] font-mono font-black text-cyan-400 uppercase tracking-widest flex items-center space-x-1.5 pt-2">
+                  <h5 className="text-[11px] font-mono font-black text-amber-400 uppercase tracking-widest flex items-center space-x-1.5 pt-2">
                     <span>🎬 Booked Premiere Hub ({pendingAlerts.length})</span>
                   </h5>
                   <span className="text-[9px] text-[#fbbf24] font-mono font-bold animate-pulse pt-2">Test Alerts Live!</span>
@@ -20887,7 +20967,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         <div key={alertId} className="bg-neutral-900/60 p-2.5 rounded-xl border border-white/5 flex items-center justify-between text-xs gap-3">
                           <div className="flex items-center space-x-2 w-2/3">
                             <div className="w-8 h-10 shrink-0 rounded overflow-hidden border border-white/15 bg-neutral-950">
-                              <img src={upcomingItem.poster} alt={upcomingItem.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              <img src={upcomingItem.poster} alt={upcomingItem.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                             </div>
                             <div className="text-left select-none overflow-hidden pr-2">
                               <h6 className="font-bold text-white truncate text-[11px]">{upcomingItem.title}</h6>
@@ -20897,7 +20977,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           
                           <button
                             onClick={() => simulateBookedMoviePremiere(upcomingItem)}
-                            className="bg-cyan-600 hover:bg-cyan-500 text-white text-[9px] font-bold px-2 py-1 rounded-lg shrink-0 cursor-pointer shadow hover:shadow-cyan-900 active:scale-90 transition-all flex items-center space-x-0.5 whitespace-nowrap"
+                            className="bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-bold px-2 py-1 rounded-lg shrink-0 cursor-pointer shadow hover:shadow-neutral-900 active:scale-90 transition-all flex items-center space-x-0.5 whitespace-nowrap"
                             title="Simulate immediate release event trigger for testing"
                           >
                             <span>Launch 🚀</span>
@@ -20953,8 +21033,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <img 
                 src={activeDownloadSong.thumbnail} 
                 alt={activeDownloadSong.title} 
-                className="w-16 h-16 object-cover rounded-lg border border-white/10"
-              />
+                className="w-16 h-16 object-cover rounded-lg border border-white/10" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               <div className="space-y-1">
                 <h5 className="text-sm font-bold text-white line-clamp-1 leading-snug">{activeDownloadSong.title}</h5>
                 <p className="text-xs text-[#a1a1aa] font-medium">{activeDownloadSong.artist}</p>
@@ -21035,7 +21114,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </div>
                     <div className="space-y-0.5">
                       <span className="text-[8px] text-gray-500 uppercase font-bold block">PAYLOAD</span>
-                      <span className="text-[10px] text-cyan-400 font-black truncate block">{downloadDownloadedSize}</span>
+                      <span className="text-[10px] text-amber-400 font-black truncate block">{downloadDownloadedSize}</span>
                     </div>
                   </div>
 
@@ -21043,7 +21122,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <div className="space-y-1">
                     <div className="w-full h-2.5 bg-neutral-900 rounded-full overflow-hidden border border-emerald-500/30 p-0.5 shadow-inner">
                       <div 
-                        className="bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 h-full rounded-full transition-all duration-200 shadow-[0_0_12px_rgba(52,211,153,0.8)]" 
+                        className="bg-gradient-to-r from-emerald-500 via-amber-400 to-amber-400 h-full rounded-full transition-all duration-200 shadow-[0_0_12px_rgba(52,211,153,0.8)]" 
                         style={{ width: `${musicDownloadPercent}%` }}
                       />
                     </div>
@@ -21079,7 +21158,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       "in_app",
                       downloadFallbackUrl
                     )}
-                    className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition-all shadow-xl hover:scale-[1.02] active:scale-95 cursor-pointer text-center"
+                    className="w-full py-3 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition-all shadow-xl hover:scale-[1.02] active:scale-95 cursor-pointer text-center"
                   >
                     <Download className="w-4 h-4" />
                     <span>Save Offline in App (0 Data Needed)</span>
@@ -21174,8 +21253,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   src={resolvePosterUrl(activeDownloadMedia.poster_path, "w185") || ""}
                   alt={activeDownloadMedia.title}
                   className="w-12 h-16 object-cover rounded-xl border border-white/10 shrink-0 shadow-md"
-                  referrerPolicy="no-referrer"
-                />
+                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
               ) : (
                 <div className="w-12 h-16 bg-neutral-800 border border-white/10 rounded-xl flex items-center justify-center shrink-0 text-xl">
                   🎬
@@ -21302,7 +21380,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             },
                             "in_app"
                           )}
-                          className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-md"
+                          className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-md"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Save Offline in App (0 Data)</span>
@@ -21339,7 +21417,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               <button
                                 type="button"
                                 onClick={() => setActiveWebtorUrl(isExpanded ? null : safeWebtor)}
-                                className="flex-1 py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                                className="flex-1 py-2 px-3 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
                               >
                                 <Globe className="w-3.5 h-3.5" />
                                 <span>{isExpanded ? "Hide In-App Webtor Player" : "Stream / Save MP4 In-App"}</span>
@@ -21393,7 +21471,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           </button>
                           <a
                             href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
-                            className="py-2 px-2 bg-purple-600/80 hover:bg-purple-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                            className="py-2 px-2 bg-amber-500/80 hover:bg-amber-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
                           >
                             1DM / Magnet
                           </a>
@@ -21420,7 +21498,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         href={sanitizeExternalUrl(opt.url, { allowRelative: true })}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="block w-full py-2 bg-cyan-600/80 hover:bg-cyan-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                        className="block w-full py-2 bg-amber-500/80 hover:bg-amber-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
                       >
                         Open Stream Node (1DM / ADM)
                       </a>
@@ -21477,7 +21555,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     } as any);
                   }
                 }}
-                className="w-full py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black text-xs font-black uppercase tracking-wider rounded-xl flex items-center justify-center space-x-2 transition-all cursor-pointer font-display"
+                className="w-full py-2.5 bg-gradient-to-r from-emerald-500 to-amber-500 hover:from-emerald-400 hover:to-amber-400 text-black text-xs font-black uppercase tracking-wider rounded-xl flex items-center justify-center space-x-2 transition-all cursor-pointer font-display"
               >
                 <Play className="w-4 h-4 fill-black" />
                 <span>Stream Online in Full HD Instead</span>
@@ -21505,7 +21583,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                 <div className="w-full h-2.5 bg-neutral-900 rounded-full overflow-hidden border border-emerald-500/40 p-0.5">
                   <div
-                    className="bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 h-full rounded-full transition-all duration-200"
+                    className="bg-gradient-to-r from-emerald-500 via-amber-400 to-amber-400 h-full rounded-full transition-all duration-200"
                     style={{ width: `${musicDownloadPercent}%` }}
                   />
                 </div>
@@ -21659,7 +21737,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 setPlayStoreComplianceTab("privacy");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-blue-400 underline transition-colors cursor-pointer"
+              className="hover:text-amber-400 underline transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
@@ -21669,7 +21747,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 setPlayStoreComplianceTab("terms");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-purple-400 underline transition-colors cursor-pointer"
+              className="hover:text-amber-400 underline transition-colors cursor-pointer"
             >
               Terms of Service
             </button>
@@ -21868,9 +21946,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <button
                   type="button"
                   onClick={() => { setIsExploreDrawerOpen(false); setIsVoiceCallOpen(true); }}
-                  className="min-h-[48px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer"
                 >
-                  <Mic className="w-4 h-4 text-cyan-400" />
+                  <Mic className="w-4 h-4 text-amber-400" />
                   <span>Arena AI Voice</span>
                 </button>
                 <button
@@ -22020,8 +22098,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Header */}
             <div className="text-center space-y-2">
-              <div className="w-12 h-12 bg-indigo-600/10 rounded-full flex items-center justify-center mx-auto border border-indigo-500/20">
-                <Share2 className="w-6 h-6 text-indigo-400" />
+              <div className="w-12 h-12 bg-amber-500/10 rounded-full flex items-center justify-center mx-auto border border-amber-500/20">
+                <Share2 className="w-6 h-6 text-amber-400" />
               </div>
               <h3 className="text-sm font-bold tracking-wider text-white uppercase font-sans">Share Movie Arena 🍿</h3>
               <p className="text-xs text-gray-400 leading-relaxed font-sans">
@@ -22039,7 +22117,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               {typeof navigator !== "undefined" && navigator.share && (
                 <button 
                   onClick={handleNativeShare}
-                  className="w-full py-3 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold uppercase rounded-xl shadow-lg shadow-indigo-600/15 transition-all cursor-pointer flex items-center justify-center space-x-2 border border-indigo-500/20"
+                  className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white text-xs font-bold uppercase rounded-xl shadow-lg shadow-amber-500/15 transition-all cursor-pointer flex items-center justify-center space-x-2 border border-amber-500/20"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>Share via Apps (WhatsApp, SMS, etc.) 📱</span>
@@ -22054,7 +22132,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     type="text" 
                     readOnly 
                     value={getSharedOrigin()} 
-                    className="bg-transparent text-xs font-mono text-cyan-400 flex-1 px-2.5 outline-none truncate select-all"
+                    className="bg-transparent text-xs font-mono text-amber-400 flex-1 px-2.5 outline-none truncate select-all"
                   />
                   <button 
                     onClick={handleCopyLink}
@@ -22085,13 +22163,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
                 
                 {/* QR Code Container with nice framing */}
-                <div className="p-3.5 bg-white rounded-xl shadow-inner shadow-black border-4 border-indigo-500/20 hover:scale-105 transition-all">
+                <div className="p-3.5 bg-white rounded-xl shadow-inner shadow-black border-4 border-amber-500/20 hover:scale-105 transition-all">
                   <img 
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=050505&bgcolor=ffffff&data=${encodeURIComponent(getSharedOrigin())}`} 
                     alt="Scan Movie Arena QR Code" 
                     referrerPolicy="no-referrer"
-                    className="w-[180px] h-[180px] object-contain"
-                  />
+                    className="w-[180px] h-[180px] object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
                 </div>
 
                 <span className="text-[9px] text-gray-500 font-mono tracking-wider">
@@ -22113,7 +22190,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   href={`https://t.me/share/url?url=${encodeURIComponent(getSharedOrigin())}&text=${encodeURIComponent("Hey! Join the ultimate Movie Arena to stream movies and download free high-quality songs! 🍿🎬")}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-2 bg-sky-600/10 hover:bg-sky-600/20 border border-sky-500/25 rounded-xl text-xs font-bold text-sky-400 hover:text-sky-300 transition-all text-center flex items-center justify-center space-x-1.5"
+                  className="py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 rounded-xl text-xs font-bold text-amber-400 hover:text-amber-300 transition-all text-center flex items-center justify-center space-x-1.5"
                 >
                   <span>Telegram direct 🔵</span>
                 </a>
@@ -22133,12 +22210,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* FLOATING NETFLIX-STYLE CAST CONTROLLER BAR FOR SMART REMOTES */}
       {isTvConnected && tvPairCode && connectedTvRole === "remote" && (
-        <div className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[420px] bg-neutral-900/95 backdrop-blur-md border border-cyan-500/40 rounded-2xl p-4 shadow-2xl shadow-cyan-950/40 z-[9999] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
+        <div className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[420px] bg-neutral-900/95 backdrop-blur-md border border-amber-500/40 rounded-2xl p-4 shadow-2xl shadow-neutral-900/40 z-[9999] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
             <div className="flex items-center space-x-2">
               <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-450 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500"></span>
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
               </span>
               <p className="text-[11px] font-bold text-white uppercase tracking-wider font-mono">
                 Casting to {connectedTvName || "Smart TV"}
@@ -22151,7 +22228,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   setActiveTab("cast");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="text-[10px] bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 px-2.5 py-1 rounded-lg font-bold font-mono uppercase tracking-wide transition-all cursor-pointer"
+                className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 px-2.5 py-1 rounded-lg font-bold font-mono uppercase tracking-wide transition-all cursor-pointer"
               >
                 Open Remote 📱
               </button>
@@ -22186,7 +22263,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   setCastActiveNotification(`Caster set to: ${nextState ? "PLAYING" : "PAUSED"}`);
                   setTimeout(() => setCastActiveNotification(""), 3000);
                 }}
-                className="w-8 h-8 rounded-full bg-cyan-500 hover:bg-cyan-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all outline-none cursor-pointer"
+                className="w-8 h-8 rounded-full bg-amber-500 hover:bg-amber-400 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all outline-none cursor-pointer"
                 title={isPlaying ? "Pause TV" : "Play TV"}
               >
                 {isPlaying ? <Pause className="w-4 h-4 text-white" /> : <Play className="w-4 h-4 fill-white ml-0.5 text-white" />}
@@ -22207,7 +22284,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           </div>
           
           {castActiveNotification && (
-            <p className="text-[10.5px] font-mono text-cyan-400 text-center animate-pulse py-1 bg-cyan-950/20 border border-cyan-500/10 rounded-lg">
+            <p className="text-[10.5px] font-mono text-amber-400 text-center animate-pulse py-1 bg-neutral-900/20 border border-amber-500/10 rounded-lg">
               👉 {castActiveNotification}
             </p>
           )}
@@ -22224,13 +22301,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* 🍿 FLOATING POPCORN AI ASSISTANT (Bottom Left Overlay - Cleared above Mobile Bottom Dock) */}
       <div className="fixed bottom-20 md:bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-40 flex flex-col items-start space-y-3 font-sans max-w-[calc(100vw-32px)] sm:max-w-none pointer-events-none [&>*]:pointer-events-auto">
         {isPopcornOpen && (
-          <div className="w-full sm:w-[380px] md:w-[420px] h-[500px] max-h-[calc(100vh-130px)] sm:max-h-[520px] bg-neutral-950/95 border border-pink-500/30 rounded-3xl p-4 flex flex-col justify-between shadow-[0_15px_50px_rgba(244,63,94,0.25)] backdrop-blur-2xl animate-slideUp text-left z-50 min-h-0">
+          <div className="w-full sm:w-[380px] md:w-[420px] h-[500px] max-h-[calc(100vh-130px)] sm:max-h-[520px] bg-neutral-950/95 border border-amber-500/30 rounded-3xl p-4 flex flex-col justify-between shadow-[0_15px_50px_rgba(244,63,94,0.25)] backdrop-blur-2xl animate-slideUp text-left z-50 min-h-0">
             {/* Header panel */}
             <div className="pb-2 border-b border-white/5 flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-pink-500 via-rose-500 to-amber-500 p-0.5 animate-pulse flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-amber-500 to-amber-500 p-0.5 animate-pulse flex items-center justify-center">
                   <div className="w-full h-full bg-neutral-950 rounded-full flex items-center justify-center">
-                    <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   </div>
                 </div>
                 <div>
@@ -22273,7 +22350,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     setIsPopcornOpen(false);
                     setIsVoiceCallOpen(true);
                   }}
-                  className="px-2.5 py-1 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center space-x-1 shadow-md transition-all cursor-pointer"
+                  className="px-2.5 py-1 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-400 hover:to-amber-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center space-x-1 shadow-md transition-all cursor-pointer"
                   title="Direct One-on-One Voice Conversation with Super AI (Gemini Live)"
                 >
                   <Mic className="w-3 h-3 text-white animate-pulse" />
@@ -22282,10 +22359,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
                 <button
                   onClick={handleStartNewConversation}
-                  className="px-2 py-1 bg-pink-500/15 hover:bg-pink-500/25 border border-pink-500/30 rounded-lg text-[10px] font-bold text-pink-300 hover:text-white transition-all flex items-center space-x-1 cursor-pointer"
+                  className="px-2 py-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg text-[10px] font-bold text-amber-300 hover:text-white transition-all flex items-center space-x-1 cursor-pointer"
                   title="Start New Conversation"
                 >
-                  <PlusCircle className="w-3 h-3 text-pink-400" />
+                  <PlusCircle className="w-3 h-3 text-amber-400" />
                   <span>New Convo</span>
                 </button>
 
@@ -22312,13 +22389,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="flex border-b border-white/5 py-1 text-[10px] uppercase font-bold text-zinc-400 shrink-0">
               <button 
                 onClick={() => { setPopcornActiveTab("chat"); setShowChatHistoryDrawer(false); }}
-                className={`flex-1 py-1 text-center transition-all cursor-pointer ${popcornActiveTab === "chat" && !showChatHistoryDrawer ? "text-pink-400 border-b-2 border-pink-500 font-black font-sans" : "hover:text-white"}`}
+                className={`flex-1 py-1 text-center transition-all cursor-pointer ${popcornActiveTab === "chat" && !showChatHistoryDrawer ? "text-amber-400 border-b-2 border-amber-500/35 font-black font-sans" : "hover:text-white"}`}
               >
                 💬 Active Chat
               </button>
               <button 
                 onClick={() => setPopcornActiveTab("recommend")}
-                className={`flex-1 py-1 text-center transition-all cursor-pointer ${popcornActiveTab === "recommend" ? "text-pink-400 border-b-2 border-pink-500 font-black font-sans" : "hover:text-white"}`}
+                className={`flex-1 py-1 text-center transition-all cursor-pointer ${popcornActiveTab === "recommend" ? "text-amber-400 border-b-2 border-amber-500/35 font-black font-sans" : "hover:text-white"}`}
               >
                 🪄 Movie Finder
               </button>
@@ -22331,7 +22408,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <h5 className="text-[10px] font-mono font-bold uppercase text-amber-400 tracking-wider">📜 Saved Conversations ({chatSessions.length})</h5>
                   <button
                     onClick={handleStartNewConversation}
-                    className="text-[9px] font-bold text-pink-400 hover:underline cursor-pointer"
+                    className="text-[9px] font-bold text-amber-400 hover:underline cursor-pointer"
                   >
                     + Start Fresh Chat
                   </button>
@@ -22349,13 +22426,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       <div
                         key={session.id}
                         onClick={() => handleLoadPastSession(session)}
-                        className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between group ${session.id === currentSessionId ? "bg-pink-500/15 border-pink-500/40 text-white" : "bg-neutral-900 hover:bg-neutral-800 border-white/10 text-zinc-300"}`}
+                        className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between group ${session.id === currentSessionId ? "bg-amber-500/15 border-amber-500/40 text-white" : "bg-neutral-900 hover:bg-neutral-800 border-white/10 text-zinc-300"}`}
                       >
                         <div className="space-y-1 max-w-[80%]">
                           <div className="flex items-center space-x-1.5">
-                            <span className="text-[9px] font-mono text-pink-400 font-bold">{session.createdAt}</span>
+                            <span className="text-[9px] font-mono text-amber-400 font-bold">{session.createdAt}</span>
                             {session.id === currentSessionId && (
-                              <span className="bg-pink-500 text-white text-[8px] font-black px-1.5 py-0.2 rounded-full uppercase">Active</span>
+                              <span className="bg-amber-500 text-black text-[8px] font-black px-1.5 py-0.2 rounded-full uppercase">Active</span>
                             )}
                           </div>
                           <p className="text-xs font-bold truncate">{session.title}</p>
@@ -22379,7 +22456,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="flex-grow overflow-y-auto px-1 space-y-3.5 pr-2 scrollbar-thin min-h-0">
                   {chatMessages.map((msg, idx) => (
                     <div 
-                      key={idx} 
+                      key={`${msg.role}-${msg.timestamp}-${idx}`} 
                       className={`flex flex-col group/msg ${msg.role === "user" ? "items-end text-right" : "items-start text-left"}`}
                     >
                       <div className="flex items-center space-x-1.5 mb-1">
@@ -22397,8 +22474,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </div>
                       <div className={`max-w-[90%] rounded-2xl px-3 py-2 text-[11px] leading-relaxed relative ${
                         msg.role === "user" 
-                          ? "bg-gradient-to-r from-pink-600 to-rose-600 border border-pink-500/20 text-white rounded-tr-none text-left shadow-sm font-sans" 
-                          : "bg-neutral-900 border border-white/10 text-gray-200 rounded-tl-none hover:border-pink-500/20 transition-all shadow-sm font-sans"
+                          ? "bg-gradient-to-r from-amber-500 to-amber-500 border border-amber-500/20 text-white rounded-tr-none text-left shadow-sm font-sans" 
+                          : "bg-neutral-900 border border-white/10 text-gray-200 rounded-tl-none hover:border-amber-500/20 transition-all shadow-sm font-sans"
                       }`}>
                         {renderChatMessageText(msg.content)}
                       </div>
@@ -22409,8 +22486,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <div className="flex flex-col items-start animate-pulse">
                       <span className="text-[8px] font-mono text-zinc-500 mb-1">Arena AI is choosing cinematic selections...</span>
                       <div className="bg-neutral-900 border border-white/10 rounded-2xl px-3 py-2 rounded-tl-none flex items-center space-x-2 shadow-sm">
-                        <Loader2 className="w-3 h-3 text-pink-500 animate-spin" />
-                        <span className="text-[10px] text-pink-400 font-medium font-sans">Whispering thoughts...</span>
+                        <Loader2 className="w-3 h-3 text-amber-400 animate-spin" />
+                        <span className="text-[10px] text-amber-400 font-medium font-sans">Whispering thoughts...</span>
                       </div>
                     </div>
                   )}
@@ -22438,7 +22515,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                         }]);
                       }}
-                      className="px-2 py-0.5 bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1"
+                      className="px-2 py-0.5 bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1"
                       title="Open Executive Admin Dashboard"
                     >
                       <span>👑 Admin Panel</span>
@@ -22452,7 +22529,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     </button>
                     <button
                       onClick={() => handleSendChatMessage("play Dune: Part Two")}
-                      className="px-2 py-0.5 bg-pink-500/15 hover:bg-pink-500/30 text-pink-300 border border-pink-500/30 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1"
+                      className="px-2 py-0.5 bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1"
                       title="Play Dune: Part Two"
                     >
                       <span>🎬 Play Dune</span>
@@ -22462,7 +22539,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         setIsPopcornOpen(false);
                         setIsVoiceCallOpen(true);
                       }}
-                      className="px-2 py-0.5 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500/30 hover:to-blue-500/30 text-cyan-300 border border-cyan-500/40 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1 font-bold animate-pulse"
+                      className="px-2 py-0.5 bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 text-amber-300 border border-amber-500/40 rounded-md shrink-0 transition-all cursor-pointer flex items-center space-x-1 font-bold animate-pulse"
                       title="Direct One-on-One Voice Conversation with Super AI"
                     >
                       <span>🎙️ Live Voice</span>
@@ -22478,7 +22555,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     onChange={(e) => setUserChatInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleSendChatMessage(); }}
                     placeholder={isSuperAiMode ? "👑 Super AI Online — Command Arena AI, Boss Ian..." : "Ask Arena AI: 'Recommend Dune', etc."}
-                    className={`flex-grow bg-neutral-900 border ${isSuperAiMode ? "border-amber-500/40 focus:ring-amber-500 text-amber-100" : "border-white/10 focus:ring-pink-500 text-white"} rounded-full px-4.5 py-2.5 text-[11px] focus:outline-none focus:ring-1 placeholder-zinc-500 focus:bg-black transition-all font-sans`}
+                    className={`flex-grow bg-neutral-900 border ${isSuperAiMode ? "border-amber-500/40 focus:ring-amber-500 text-amber-100" : "border-white/10 focus:ring-amber-500 text-white"} rounded-full px-4.5 py-2.5 text-[11px] focus:outline-none focus:ring-1 placeholder-zinc-500 focus:bg-black transition-all font-sans`}
                   />
                   <button 
                     type="button"
@@ -22486,7 +22563,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       setIsPopcornOpen(false);
                       setIsVoiceCallOpen(true);
                     }}
-                    className="w-9 h-9 rounded-full bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 flex items-center justify-center transition-all cursor-pointer shadow shrink-0 active:scale-95"
+                    className="w-9 h-9 rounded-full bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 flex items-center justify-center transition-all cursor-pointer shadow shrink-0 active:scale-95"
                     title="Direct One-on-One Voice Conversation with Super AI (Gemini Live)"
                   >
                     <Mic className="w-3.5 h-3.5" />
@@ -22494,7 +22571,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <button 
                     onClick={() => handleSendChatMessage()}
                     disabled={!userChatInput.trim() || isChatLoading}
-                    className={`w-9 h-9 ${isSuperAiMode ? "bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500" : "bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500"} text-white rounded-full flex items-center justify-center transition-all cursor-pointer shadow disabled:opacity-50 shrink-0`}
+                    className={`w-9 h-9 ${isSuperAiMode ? "bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500" : "bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500"} text-white rounded-full flex items-center justify-center transition-all cursor-pointer shadow disabled:opacity-50 shrink-0`}
                   >
                     <ArrowRight className="w-3.5 h-3.5 text-white" />
                   </button>
@@ -22510,7 +22587,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <select 
                       value={recommendationMood}
                       onChange={(e) => setRecommendationMood(e.target.value)}
-                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-pink-500 cursor-pointer font-sans font-bold"
+                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer font-sans font-bold"
                     >
                       <option value="Hyped / Action-ready">Hyped / Action-ready 💥</option>
                       <option value="Cosmic / Thoughtful / Mysterious">Cosmic / Mysterious 🪐</option>
@@ -22526,7 +22603,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <select 
                       value={recommendationGenre}
                       onChange={(e) => setRecommendationGenre(e.target.value)}
-                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-pink-500 cursor-pointer font-sans font-bold"
+                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer font-sans font-bold"
                     >
                       <option value="Sci-Fi / Space Tech">Sci-Fi / Quantum Space 🧪</option>
                       <option value="Tactical Action / Military">Tactical Combat / Action 🔫</option>
@@ -22544,7 +22621,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       value={recommendationCustomPrompt}
                       onChange={(e) => setRecommendationCustomPrompt(e.target.value)}
                       placeholder="e.g. Tom Cruise, space wormholes"
-                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-pink-500 leading-normal font-sans"
+                      className="w-full bg-neutral-900 border border-white/10 rounded-lg p-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-amber-500 leading-normal font-sans"
                     />
                   </div>
 
@@ -22552,7 +22629,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <div className="space-y-1 pt-1">
                     <div className="flex items-center justify-between font-mono font-bold text-gray-400">
                       <span>Amount Of Movies:</span>
-                      <span className="text-pink-400 font-black">{recommendationCount} titles</span>
+                      <span className="text-amber-400 font-black">{recommendationCount} titles</span>
                     </div>
                     <input 
                       type="range"
@@ -22560,14 +22637,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       max={8}
                       value={recommendationCount}
                       onChange={(e) => setRecommendationCount(Number(e.target.value))}
-                      className="w-full h-1 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-pink-500"
+                      className="w-full h-1 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
                     />
                   </div>
 
                   <button 
                     onClick={handleGenerateAIRecommendations}
                     disabled={isRecsLoading}
-                    className="w-full py-2 bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-bold uppercase rounded-lg shadow-sm flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50 text-[10px] font-sans"
+                    className="w-full py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white font-bold uppercase rounded-lg shadow-sm flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50 text-[10px] font-sans"
                   >
                     {isRecsLoading ? (
                       <Loader2 className="w-3 h-3 animate-spin text-white" />
@@ -22581,20 +22658,20 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 {/* CURATED LIST RESULTS */}
                 {aiRecommendations.length > 0 && (
                   <div className="pt-2 border-t border-white/5 space-y-2">
-                    <h5 className="text-[9px] font-mono uppercase text-pink-400 font-extrabold tracking-widest block">Curated Hits:</h5>
+                    <h5 className="text-[9px] font-mono uppercase text-amber-400 font-extrabold tracking-widest block">Curated Hits:</h5>
                     <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1 scrollbar-thin">
                       {aiRecommendations.map((rec, i) => (
                         <div 
-                          key={i}
+                          key={`${rec.title}-${rec.year}-${i}`}
                           onClick={() => {
                             handlePopcornPlay(rec);
                             setIsPopcornOpen(false);
                           }}
-                          className="p-2 bg-white/5 hover:bg-pink-500/10 border border-white/5 hover:border-pink-500/20 rounded-xl cursor-pointer transition-all space-y-1 text-left group"
+                          className="p-2 bg-white/5 hover:bg-amber-500/10 border border-white/5 hover:border-amber-500/20 rounded-xl cursor-pointer transition-all space-y-1 text-left group"
                         >
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-white group-hover:text-pink-400 transition-colors truncate max-w-[70%] font-sans">{rec.title} ({rec.year})</span>
-                            <span className="text-[7px] uppercase font-mono bg-pink-500/10 text-pink-400 px-1 rounded-md font-semibold shrink-0">{rec.genre}</span>
+                            <span className="font-bold text-white group-hover:text-amber-400 transition-colors truncate max-w-[70%] font-sans">{rec.title} ({rec.year})</span>
+                            <span className="text-[7px] uppercase font-mono bg-amber-500/10 text-amber-400 px-1 rounded-md font-semibold shrink-0">{rec.genre}</span>
                           </div>
                           <p className="text-[9px] text-gray-400 leading-normal line-clamp-2 font-sans">{rec.reasonToWatch}</p>
                         </div>
@@ -22611,12 +22688,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         <button
           id="popcorn-ai-toggle"
           onClick={() => setIsPopcornOpen(!isPopcornOpen)}
-          className="w-14 h-14 bg-gradient-to-tr from-pink-600 via-rose-600 to-amber-500 rounded-full flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-[0_4px_25px_rgba(244,63,94,0.35)] cursor-pointer relative group border border-pink-400/20 z-50 shrink-0"
+          className="w-14 h-14 bg-gradient-to-tr from-amber-500 via-amber-500 to-amber-500 rounded-full flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-[0_4px_25px_rgba(244,63,94,0.35)] cursor-pointer relative group border border-amber-400/20 z-50 shrink-0"
           title="Arena AI Popcorn Concierge Agent"
         >
           <span className="absolute -top-1 -right-1 flex h-4 w-4">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-4 w-4 bg-pink-500 text-[8px] text-white font-extrabold items-center justify-center">AI</span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-4 w-4 bg-amber-500 text-[8px] text-white font-extrabold items-center justify-center">AI</span>
           </span>
           <Film className="w-6 h-6 text-white group-hover:rotate-12 transition-transform duration-300" />
           
@@ -22631,16 +22708,16 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 shadow-xl cursor-pointer relative group border z-50 shrink-0 ${
             (isSuperAiMode && isCeo)
               ? "bg-gradient-to-tr from-amber-500 to-yellow-600 border-amber-300/40 shadow-amber-500/30 text-black"
-              : "bg-gradient-to-tr from-cyan-600 to-blue-600 border-cyan-300/40 shadow-cyan-500/30 text-white"
+              : "bg-gradient-to-tr from-amber-500 to-amber-500 border-amber-400/40 shadow-amber-500/30 text-white"
           }`}
           title={(isSuperAiMode && isCeo) ? "Direct One-on-One Voice Conversation with Super AI (Executive Line)" : "Direct Voice Conversation with Arena AI"}
         >
           <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-cyan-500 text-[7px] text-white font-extrabold items-center justify-center">LIVE</span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-500 text-[7px] text-white font-extrabold items-center justify-center">LIVE</span>
           </span>
           <Mic className="w-5 h-5 animate-pulse" />
-          <span className="absolute left-14 bg-neutral-900 border border-white/10 text-[9px] text-cyan-300 font-extrabold px-3 py-1.5 rounded-xl whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-xl pointer-events-none tracking-wide font-sans">
+          <span className="absolute left-14 bg-neutral-900 border border-white/10 text-[9px] text-amber-300 font-extrabold px-3 py-1.5 rounded-xl whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-xl pointer-events-none tracking-wide font-sans">
             {(isSuperAiMode && isCeo) ? "👑 Voice Call with Super AI" : "🎙️ Voice Call with Arena AI"}
           </span>
         </button>
@@ -22679,7 +22756,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           <div className="relative flex items-center justify-center mb-8">
             <div className="absolute w-48 h-48 rounded-full bg-red-600/15 border border-red-500/20 animate-ping"></div>
             <div className="absolute w-32 h-32 rounded-full bg-amber-500/15 border border-amber-500/30 animate-pulse"></div>
-            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-red-600 via-rose-600 to-amber-600 flex items-center justify-center shadow-2xl shadow-red-600/40 z-10 border border-white/20">
+            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-red-600 via-amber-500 to-amber-600 flex items-center justify-center shadow-2xl shadow-red-600/40 z-10 border border-white/20">
               <WifiOff className="w-10 h-10 text-white animate-bounce" />
             </div>
           </div>
@@ -22714,7 +22791,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
               <button
                 onClick={handleCheckConnectionNow}
-                className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white text-xs font-bold uppercase rounded-xl transition-all shadow-lg cursor-pointer flex items-center justify-center space-x-2 active:scale-95 border border-white/10"
+                className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-red-600 via-amber-500 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white text-xs font-bold uppercase rounded-xl transition-all shadow-lg cursor-pointer flex items-center justify-center space-x-2 active:scale-95 border border-white/10"
               >
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 <span>Test Network Connection Now</span>
@@ -22871,7 +22948,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   ? "bg-amber-950/90 border-amber-500/40 text-amber-100"
                   : toast.type === "error"
                   ? "bg-red-950/90 border-red-500/40 text-red-100"
-                  : "bg-neutral-900/95 border-cyan-500/40 text-zinc-100"
+                  : "bg-neutral-900/95 border-amber-500/40 text-zinc-100"
               }`}
             >
               <div className="flex-1 min-w-0">

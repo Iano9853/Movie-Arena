@@ -176,7 +176,7 @@ export default function AdShieldCinemaHUD({
       </div>
 
       {/* 🔊 CINEMA AUDIO AMPLIFIER & DIALOGUE BOOST NOTICE */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-[#0c0f17] to-cyan-950/40 border border-emerald-500/20 p-2.5 rounded-lg text-[11px] text-zinc-300 flex items-center justify-between gap-3">
+      <div className="bg-gradient-to-r from-emerald-950/40 via-[#0c0f17] to-[#0d1018] border border-emerald-500/20 p-2.5 rounded-lg text-[11px] text-zinc-300 flex items-center justify-between gap-3">
         <div className="flex items-center space-x-2">
           <span className="text-base shrink-0 animate-pulse">🔊</span>
           <div>
@@ -201,7 +201,7 @@ export default function AdShieldCinemaHUD({
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
             className="p-3 bg-red-600/20 border border-red-500/40 rounded-lg text-[#ef4444] text-xs font-semibold flex items-center space-x-2 shadow-md"
           >
-            <Sparkles className="w-4 h-4 text-rose-400 shrink-0 animate-spin" />
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0 animate-spin" />
             <span className="font-sans font-medium text-white">{alertMsg}</span>
           </motion.div>
         )}
@@ -259,7 +259,7 @@ export default function AdShieldCinemaHUD({
               max="150"
               value={brightness}
               onChange={(e) => handleBrightnessSlider(Number(e.target.value))}
-              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-750 accent-amber-400"
+              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-amber-400"
               title="Adjust video brightness natively with CSS filters"
             />
             <span className="text-[10px] font-mono text-gray-400 min-w-[24px]">{brightness}%</span>
@@ -285,7 +285,7 @@ export default function AdShieldCinemaHUD({
               step="10"
               value={volume}
               onChange={(e) => handleVolumeBoost(Number(e.target.value))}
-              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-750 accent-red-500"
+              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-red-500"
               title="Boost low movie and film volume up to 400%"
             />
             <span className="text-[10px] font-mono text-emerald-400 font-extrabold min-w-[28px]">{volume}%</span>
@@ -362,11 +362,11 @@ export default function AdShieldCinemaHUD({
             onClick={() => setActiveMenu(activeMenu === "ambient" ? null : "ambient")}
             className={`p-2 px-3 rounded-lg border text-[10px] font-bold uppercase tracking-wide flex items-center space-x-1.5 transition-all cursor-pointer ${
               activeMenu === "ambient" 
-                ? "bg-cyan-600 text-white border-cyan-500 shadow-md shadow-cyan-500/10" 
+                ? "bg-amber-500 text-black border-amber-500/35 shadow-md shadow-amber-500/10" 
                 : "bg-[#121620] border-white/5 text-gray-300 hover:bg-white/5"
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
             <span>Ambient Glow ({isAmbientGlowActive ? "ON" : "OFF"})</span>
           </button>
 
@@ -374,7 +374,7 @@ export default function AdShieldCinemaHUD({
             onClick={() => setActiveMenu(activeMenu === "help" ? null : "help")}
             className={`p-2 rounded-lg border text-[10px] font-bold uppercase flex items-center justify-center transition-all cursor-pointer ${
               activeMenu === "help" 
-                ? "bg-blue-600 text-white border-blue-500" 
+                ? "bg-amber-500 text-black border-amber-500/35" 
                 : "bg-neutral-800 border-white/5 text-gray-400 hover:text-white"
             }`}
             title="Show Cinema Guide"
@@ -395,7 +395,7 @@ export default function AdShieldCinemaHUD({
             className="overflow-hidden bg-[#090d13]/95 border border-white/5 rounded-lg p-3 text-left space-y-3 shadow-inner"
           >
             <div className="flex items-center justify-between border-b border-white/5 pb-1.5">
-              <span className="text-[9px] font-mono font-black text-rose-500 uppercase tracking-widest">
+              <span className="text-[9px] font-mono font-black text-amber-400 uppercase tracking-widest">
                 ⚙️ {activeMenu} parameters panel
               </span>
               <span className="text-[10px] text-gray-500 italic">Tap parameter to commit track</span>
@@ -493,7 +493,7 @@ export default function AdShieldCinemaHUD({
             {/* Subtitles Option Tab panel */}
             {activeMenu === "subs" && (
               <div className="space-y-1">
-                <div className="bg-blue-500/10 border border-blue-500/20 p-2 rounded text-[10px] text-blue-300 leading-relaxed">
+                <div className="bg-amber-500/10 border border-amber-500/20 p-2 rounded text-[10px] text-amber-300 leading-relaxed">
                   💡 <strong>Native Captions tip:</strong> Hit the CC (Closed Captions) list selector inside the media stream container player to toggle live-sync hard subs generated directly by the cloud servers!
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -521,7 +521,7 @@ export default function AdShieldCinemaHUD({
             {/* Ambient Glow Settings Panel */}
             {activeMenu === "ambient" && (
               <div className="space-y-3">
-                <div className="bg-cyan-500/10 border border-cyan-500/20 p-2 rounded text-[10px] text-cyan-300 leading-relaxed text-left">
+                <div className="bg-amber-500/10 border border-amber-500/20 p-2 rounded text-[10px] text-amber-300 leading-relaxed text-left">
                   ✨ <strong>Interactive Backlight (Ambilight Mode):</strong> Ambient Glow casts an active, color-matched soft glow backdrop behind the theater player. This mimics premium home theater setups, reduces eye strain in dark environments, and adds an elite aesthetic vibe to your cinema session!
                 </div>
 
@@ -537,7 +537,7 @@ export default function AdShieldCinemaHUD({
                     }}
                     className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all duration-300 cursor-pointer ${
                       isAmbientGlowActive 
-                        ? "bg-cyan-600 text-white shadow-lg shadow-cyan-500/20 border border-cyan-400/40" 
+                        ? "bg-amber-500 text-black shadow-lg shadow-amber-500/20 border border-amber-400/40" 
                         : "bg-neutral-800 text-zinc-400 border border-white/5"
                     }`}
                   >
@@ -564,10 +564,10 @@ export default function AdShieldCinemaHUD({
                             if (onAmbientGlowIntensityChange) onAmbientGlowIntensityChange(val);
                             triggerAlert(`✨ Ambilight dynamic projection set to ${val}% power!`);
                           }}
-                          className="w-28 sm:w-32 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-750 accent-cyan-400"
+                          className="w-28 sm:w-32 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-amber-400"
                           title="Tune room coverage spread and glow intensity"
                         />
-                        <span className="text-[10px] font-mono text-cyan-400 min-w-[32px] text-right font-bold bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-500/15">{ambientGlowIntensity}%</span>
+                        <span className="text-[10px] font-mono text-amber-400 min-w-[32px] text-right font-bold bg-neutral-900/40 px-1.5 py-0.5 rounded border border-amber-500/15">{ambientGlowIntensity}%</span>
                       </div>
                     </div>
 
@@ -595,7 +595,7 @@ export default function AdShieldCinemaHUD({
                               }}
                               className={`p-1.5 rounded border text-[9.5px] text-center flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                                 isSel
-                                  ? "bg-cyan-600/30 border-cyan-400 text-white font-extrabold scale-[1.02] shadow-md shadow-cyan-500/10"
+                                  ? "bg-amber-500/30 border-amber-400/40 text-white font-extrabold scale-[1.02] shadow-md shadow-amber-500/10"
                                   : "bg-neutral-800 text-zinc-400 border border-white/5 hover:border-zinc-700 hover:text-zinc-200"
                               }`}
                             >
@@ -622,7 +622,7 @@ export default function AdShieldCinemaHUD({
                           }}
                           className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
                             isAiDirectorActive 
-                              ? "bg-pink-600 text-white shadow-md shadow-pink-500/20 border border-pink-400/30" 
+                              ? "bg-amber-500 text-black shadow-md shadow-amber-500/20 border border-amber-400/30" 
                               : "bg-neutral-800 text-zinc-400 border border-white/5"
                           }`}
                         >
@@ -631,7 +631,7 @@ export default function AdShieldCinemaHUD({
                       </div>
                       
                       {isAiDirectorActive && (
-                        <div className="p-2 bg-neutral-950/80 rounded border border-pink-500/15 font-mono text-[8.5px] text-pink-400 flex items-center space-x-2 animate-pulse">
+                        <div className="p-2 bg-neutral-950/80 rounded border border-amber-500/15 font-mono text-[8.5px] text-amber-400 flex items-center space-x-2 animate-pulse">
                           <span className="shrink-0 text-[10px]">📟</span>
                           <span className="truncate">{aiDirectorLog}</span>
                         </div>
@@ -646,7 +646,7 @@ export default function AdShieldCinemaHUD({
                           <span className="text-[9px] text-zinc-500 font-mono">Dynamic LED flashing synced with the virtual rhythm of playback audio</span>
                         </div>
                         {ambilightPulseMode === "theater" && (
-                          <span className="px-2 py-0.5 bg-cyan-950/80 text-cyan-400 font-mono font-extrabold text-[8.5px] rounded border border-cyan-500/30 animate-pulse tracking-widest uppercase shrink-0">
+                          <span className="px-2 py-0.5 bg-neutral-900/80 text-amber-400 font-mono font-extrabold text-[8.5px] rounded border border-amber-500/30 animate-pulse tracking-widest uppercase shrink-0">
                             🎭 THEATER ACTIVE
                           </span>
                         )}
@@ -669,7 +669,7 @@ export default function AdShieldCinemaHUD({
                               }}
                               className={`p-2 rounded border text-[10px] font-bold text-center transition-all cursor-pointer flex flex-col items-center justify-between gap-1.5 ${
                                 isSel 
-                                  ? "bg-cyan-600/30 border-cyan-400 text-white font-extrabold scale-[1.02] shadow-md shadow-cyan-500/10" 
+                                  ? "bg-amber-500/30 border-amber-400/40 text-white font-extrabold scale-[1.02] shadow-md shadow-amber-500/10" 
                                   : "bg-neutral-800 text-zinc-400 border border-white/5 hover:border-zinc-700 hover:text-zinc-200"
                               }`}
                             >
@@ -691,7 +691,7 @@ export default function AdShieldCinemaHUD({
                             </span>
                           )}
                           {cinematicScene === "suspense" && (
-                            <span className="text-blue-400 font-bold flex items-center gap-1.5">
+                            <span className="text-amber-400 font-bold flex items-center gap-1.5">
                               <span className="text-[11px]">🤫</span> Tension Shadow (Deep slow blue heartbeat)
                             </span>
                           )}
@@ -789,7 +789,7 @@ export default function AdShieldCinemaHUD({
       {/* 🔄 ULTRA REMOTE CONTROL CONSOLE ROW (ZERO-TOUCH AD PROTECTION) */}
       <div className="bg-neutral-950 border border-red-500/15 rounded-xl p-3 flex flex-col md:flex-row items-center justify-between gap-3.5 mt-2.5">
         <div className="text-left">
-          <span className="text-[10px] font-mono font-black text-rose-500 uppercase tracking-widest block">
+          <span className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-widest block">
             🎮 INTUITIVE CINEMA CONTROLLER
           </span>
           <span className="text-[10px] text-gray-400">
@@ -848,7 +848,7 @@ export default function AdShieldCinemaHUD({
               if (onFullscreenToggle) onFullscreenToggle();
               triggerAlert("📺 Adapting full-screen cinema presentation mode!");
             }}
-            className="p-2 px-3.5 bg-blue-600/95 hover:bg-blue-700 rounded-lg text-[10px] font-extrabold uppercase tracking-wide tracking-wider text-white flex items-center space-x-1.5 hover:scale-105 transition-all cursor-pointer shadow-md"
+            className="p-2 px-3.5 bg-amber-500/95 hover:bg-amber-600 rounded-lg text-[10px] font-extrabold uppercase tracking-wide tracking-wider text-white flex items-center space-x-1.5 hover:scale-105 transition-all cursor-pointer shadow-md"
             title="Toggle Fullscreen"
           >
             <Laptop className="w-3.5 h-3.5" />

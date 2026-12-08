@@ -230,7 +230,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-neutral-900/70 border border-white/5 space-y-2">
-                  <div className="w-8 h-8 rounded-lg bg-cyan-500/10 flex items-center justify-center text-cyan-400">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
                     <Smartphone className="w-4 h-4" />
                   </div>
                   <h5 className="text-xs font-bold text-white uppercase font-sans">100% PWA Native App</h5>
@@ -310,7 +310,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">2. Flippa.com</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">High Traffic</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">High Traffic</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     The highest-volume public marketplace for turnkey websites, entertainment apps, and online media businesses.
@@ -335,7 +335,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">3. CodeCanyon (License Model)</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold">Recurring Sales</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Recurring Sales</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     Instead of selling the app just once, sell commercial developer licenses repeatedly! Charge $49 - $99 per license, earning $1,000s monthly.

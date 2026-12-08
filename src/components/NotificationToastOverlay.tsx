@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 
 export interface ToastMessage {
   id: string;
@@ -64,79 +64,77 @@ export const playNotificationChime = () => {
 
 export default function NotificationToastOverlay({ toasts, onDismiss }: NotificationToastOverlayProps) {
   const [visibleToasts, setVisibleToasts] = useState<ToastMessage[]>([]);
+  const shownToastIdsRef = useRef<Set<string>>(new Set());
 
-  // Track and play chime for newly arrived toasts
+  // Track and play chime only once per newly arrived toast ID
   useEffect(() => {
-    if (toasts.length > 0) {
-      const latest = toasts[0];
-      // Check if this toast is already displayed
-      const isAlreadyDisplayed = visibleToasts.some(t => t.id === latest.id);
-      if (!isAlreadyDisplayed) {
-        setVisibleToasts(prev => [latest, ...prev].slice(0, 3)); // Max 3 visible toasts at a time
-        playNotificationChime();
-        
-        // Auto dismiss after 8 seconds
-        const timer = setTimeout(() => {
-          onDismiss(latest.id);
-          setVisibleToasts(prev => prev.filter(t => t.id !== latest.id));
-        }, 8000);
-        
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [toasts, onDismiss, visibleToasts]);
+    if (toasts.length === 0) return;
+    const latest = toasts[0];
+    if (!latest || shownToastIdsRef.current.has(latest.id)) return;
+
+    shownToastIdsRef.current.add(latest.id);
+    setVisibleToasts((prev) => [latest, ...prev.filter((t) => t.id !== latest.id)].slice(0, 3));
+    playNotificationChime();
+
+    const timer = setTimeout(() => {
+      onDismiss(latest.id);
+      setVisibleToasts((prev) => prev.filter((t) => t.id !== latest.id));
+    }, 8000);
+
+    return () => clearTimeout(timer);
+  }, [toasts, onDismiss]);
 
   // Handle local dismiss
   const handleLocalDismiss = (id: string) => {
     onDismiss(id);
-    setVisibleToasts(prev => prev.filter(t => t.id !== id));
+    setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
   if (visibleToasts.length === 0) return null;
 
   return (
     <div className="fixed top-4 right-4 z-[9999] w-full max-w-sm sm:max-w-md pointer-events-none flex flex-col space-y-3 px-4">
-      {visibleToasts.map((toast, index) => {
-        // Color mapping based on type
+      {visibleToasts.map((toast) => {
+        // Unified Obsidian & Amber Gold + semantic status mapping
         const typeConfig = {
           premiere: {
-            bg: "bg-neutral-900/95 border-emerald-500/40 shadow-emerald-950/20",
-            badgeBg: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+            bg: "bg-[#0d1018]/95 border-amber-500/40 shadow-black/60",
+            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
             icon: "🚨",
             label: "Premiere Release"
           },
           recommendation: {
-            bg: "bg-neutral-900/95 border-pink-500/40 shadow-pink-950/20",
-            badgeBg: "bg-pink-500/10 text-pink-400 border-pink-500/20",
+            bg: "bg-[#0d1018]/95 border-amber-500/35 shadow-black/60",
+            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
             icon: "🍿",
-            label: "AI Taste Match"
+            label: "Taste Match"
           },
           favorite: {
-            bg: "bg-neutral-900/95 border-rose-500/40 shadow-rose-950/20",
-            badgeBg: "bg-rose-500/10 text-rose-400 border-rose-500/20",
-            icon: "💖",
-            label: "Favorite Updated"
+            bg: "bg-[#0d1018]/95 border-amber-500/35 shadow-black/60",
+            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            icon: "★",
+            label: "Watchlist"
           },
           update: {
-            bg: "bg-neutral-900/95 border-cyan-500/40 shadow-cyan-950/20",
-            badgeBg: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-            icon: "🚀",
-            label: "System Patch"
+            bg: "bg-[#0d1018]/95 border-white/15 shadow-black/60",
+            badgeBg: "bg-white/10 text-zinc-200 border-white/15",
+            icon: "⚡",
+            label: "System Update"
           },
           success: {
-            bg: "bg-neutral-900/95 border-green-500/40 shadow-green-950/20",
-            badgeBg: "bg-green-500/10 text-green-400 border-green-500/20",
-            icon: "✔️",
+            bg: "bg-[#0d1018]/95 border-emerald-500/40 shadow-black/60",
+            badgeBg: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+            icon: "✓",
             label: "Success"
           },
           info: {
-            bg: "bg-neutral-900/95 border-blue-500/40 shadow-blue-950/20",
-            badgeBg: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+            bg: "bg-[#0d1018]/95 border-white/15 shadow-black/60",
+            badgeBg: "bg-white/10 text-zinc-200 border-white/15",
             icon: "🔔",
-            label: "Alert Channel"
+            label: "Alert"
           }
         }[toast.type] || {
-          bg: "bg-neutral-900/95 border-white/10 shadow-black/40",
+          bg: "bg-[#0d1018]/95 border-white/15 shadow-black/60",
           badgeBg: "bg-white/5 text-zinc-300 border-white/10",
           icon: "🔔",
           label: "Notification"
@@ -151,9 +149,8 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
               boxShadow: "0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5)"
             }}
           >
-            {/* Header / WhatsApp style profile row */}
+            {/* Header row */}
             <div className="flex items-start gap-3">
-              {/* Profile Pic / Poster / Icon */}
               <div className="relative shrink-0 w-11 h-11 rounded-xl overflow-hidden bg-neutral-950 border border-white/10 flex items-center justify-center">
                 {toast.poster ? (
                   <img
@@ -161,15 +158,11 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
                     alt={toast.title}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                   />
                 ) : (
-                  <span className="text-xl">{typeConfig.icon}</span>
+                  <span className="text-lg">{typeConfig.icon}</span>
                 )}
-                
-                {/* Status Dot (WhatsApp Green Pulse) */}
-                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 border-2 border-neutral-900 rounded-full flex items-center justify-center">
-                  <span className="absolute inset-0 w-full h-full rounded-full bg-green-400 animate-ping opacity-75"></span>
-                </span>
               </div>
 
               {/* Message Body */}
@@ -209,9 +202,9 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
                     toast.onAction?.();
                     handleLocalDismiss(toast.id);
                   }}
-                  className="bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-black px-3.5 py-1.5 rounded-lg shrink-0 cursor-pointer shadow-md shadow-cyan-900/20 active:scale-95 transition-all flex items-center space-x-1 uppercase tracking-wider"
+                  className="bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-black px-3.5 py-1.5 rounded-lg shrink-0 cursor-pointer shadow-md active:scale-95 transition-all flex items-center space-x-1 uppercase tracking-wider"
                 >
-                  <span>{toast.actionLabel || "Open Now 🍿"}</span>
+                  <span>{toast.actionLabel || "Open Now"}</span>
                   <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M9 5l7 7-7 7" />
                   </svg>
@@ -219,14 +212,10 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
               )}
             </div>
 
-            {/* Simulated Animated Countdown Progress Bar */}
+            {/* Animated Countdown Progress Bar */}
             <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-neutral-950/40 rounded-b-2xl overflow-hidden">
-              <div 
-                className={`h-full ${
-                  toast.type === "premiere" ? "bg-emerald-500" :
-                  toast.type === "recommendation" ? "bg-pink-500" :
-                  toast.type === "favorite" ? "bg-rose-500" : "bg-cyan-500"
-                } animate-[toast-progress_8s_linear_forwards]`}
+              <div
+                className={`h-full ${toast.type === "success" ? "bg-emerald-500" : "bg-amber-500"} animate-[toast-progress_8s_linear_forwards]`}
                 style={{
                   animationName: "toastProgress",
                   animationDuration: "8000ms",

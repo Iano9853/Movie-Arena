@@ -74,19 +74,19 @@ const themeConfigurations: Record<SectionThemeType, {
   floatingBadgeColor: string;
 }> = {
   cyan: {
-    border: "border-cyan-500/40",
-    borderFocus: "focus:border-cyan-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(6,182,212,0.25)]",
-    accentText: "text-cyan-400",
-    badgeBg: "bg-gradient-to-r from-cyan-600 to-teal-600",
-    badgeText: "text-cyan-50",
-    placeholder: "placeholder-cyan-500/40",
-    bgGlowGradient: "from-cyan-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-cyan-500/25",
-    voiceActiveBg: "bg-cyan-500 text-black border-cyan-300 shadow-[0_0_20px_#06b6d4]",
-    voiceRing: "ring-cyan-400",
-    iconColor: "text-cyan-400",
-    floatingBadgeColor: "border-cyan-500/30 text-cyan-300 bg-cyan-950/60"
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
+    badgeText: "text-amber-300",
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#06b6d4]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   amber: {
     border: "border-amber-500/50",
@@ -104,56 +104,56 @@ const themeConfigurations: Record<SectionThemeType, {
     floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-amber-950/60"
   },
   rose: {
-    border: "border-rose-500/40",
-    borderFocus: "focus:border-rose-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-500/30",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(244,63,94,0.25)]",
-    accentText: "text-rose-400",
-    badgeBg: "bg-gradient-to-r from-rose-600 to-pink-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
     badgeText: "text-white font-bold",
     placeholder: "placeholder-rose-500/40",
-    bgGlowGradient: "from-rose-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-rose-500/25",
-    voiceActiveBg: "bg-rose-500 text-white border-rose-300 shadow-[0_0_20px_#f43f5e]",
-    voiceRing: "ring-rose-400",
-    iconColor: "text-rose-400",
-    floatingBadgeColor: "border-rose-500/30 text-rose-300 bg-rose-950/60"
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-500/30 shadow-[0_0_20px_#f43f5e]",
+    voiceRing: "ring-amber-500",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-amber-500/25"
   },
   purple: {
-    border: "border-purple-500/40",
-    borderFocus: "focus:border-purple-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(168,85,247,0.25)]",
-    accentText: "text-purple-400",
-    badgeBg: "bg-gradient-to-r from-purple-600 to-indigo-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-purple-500/40",
-    bgGlowGradient: "from-purple-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-purple-500/25",
-    voiceActiveBg: "bg-purple-500 text-white border-purple-300 shadow-[0_0_20px_#a855f7]",
-    voiceRing: "ring-purple-400",
-    iconColor: "text-purple-400",
-    floatingBadgeColor: "border-purple-500/30 text-purple-300 bg-purple-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#a855f7]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   blue: {
-    border: "border-blue-500/40",
-    borderFocus: "focus:border-blue-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(59,130,246,0.25)]",
-    accentText: "text-blue-400",
-    badgeBg: "bg-gradient-to-r from-blue-600 to-cyan-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-blue-500/40",
-    bgGlowGradient: "from-blue-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-blue-500/25",
-    voiceActiveBg: "bg-blue-500 text-white border-blue-300 shadow-[0_0_20px_#3b82f6]",
-    voiceRing: "ring-blue-400",
-    iconColor: "text-blue-400",
-    floatingBadgeColor: "border-blue-500/30 text-blue-300 bg-blue-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#3b82f6]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   emerald: {
     border: "border-emerald-500/40",
     borderFocus: "focus:border-emerald-300",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(16,185,129,0.25)]",
     accentText: "text-emerald-400",
-    badgeBg: "bg-gradient-to-r from-emerald-600 to-teal-600",
+    badgeBg: "bg-gradient-to-r from-emerald-600 to-amber-500",
     badgeText: "text-white font-bold",
     placeholder: "placeholder-emerald-500/40",
     bgGlowGradient: "from-emerald-950/40 via-neutral-900/90 to-neutral-950",
@@ -164,19 +164,19 @@ const themeConfigurations: Record<SectionThemeType, {
     floatingBadgeColor: "border-emerald-500/30 text-emerald-300 bg-emerald-950/60"
   },
   violet: {
-    border: "border-violet-500/40",
-    borderFocus: "focus:border-violet-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(139,92,246,0.25)]",
-    accentText: "text-violet-400",
-    badgeBg: "bg-gradient-to-r from-violet-600 to-fuchsia-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-violet-500/40",
-    bgGlowGradient: "from-violet-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-violet-500/25",
-    voiceActiveBg: "bg-violet-500 text-white border-violet-300 shadow-[0_0_20px_#8b5cf6]",
-    voiceRing: "ring-violet-400",
-    iconColor: "text-violet-400",
-    floatingBadgeColor: "border-violet-500/30 text-violet-300 bg-violet-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#8b5cf6]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   gold: {
     border: "border-yellow-500/40",
@@ -198,7 +198,7 @@ const themeConfigurations: Record<SectionThemeType, {
     borderFocus: "focus:border-red-300",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(239,68,68,0.28)]",
     accentText: "text-red-400",
-    badgeBg: "bg-gradient-to-r from-red-600 to-rose-700",
+    badgeBg: "bg-gradient-to-r from-red-600 to-amber-500",
     badgeText: "text-white font-bold",
     placeholder: "placeholder-red-500/40",
     bgGlowGradient: "from-red-950/40 via-neutral-900/90 to-neutral-950",
@@ -209,49 +209,49 @@ const themeConfigurations: Record<SectionThemeType, {
     floatingBadgeColor: "border-red-500/30 text-red-300 bg-red-950/60"
   },
   pink: {
-    border: "border-pink-500/40",
-    borderFocus: "focus:border-pink-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(236,72,153,0.28)]",
-    accentText: "text-pink-400",
-    badgeBg: "bg-gradient-to-r from-pink-600 to-rose-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-500",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-pink-500/40",
-    bgGlowGradient: "from-pink-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-pink-500/25",
-    voiceActiveBg: "bg-pink-500 text-white border-pink-300 shadow-[0_0_20px_#ec4899]",
-    voiceRing: "ring-pink-400",
-    iconColor: "text-pink-400",
-    floatingBadgeColor: "border-pink-500/30 text-pink-300 bg-pink-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#ec4899]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   orange: {
-    border: "border-orange-500/40",
-    borderFocus: "focus:border-orange-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(249,115,22,0.28)]",
-    accentText: "text-orange-400",
-    badgeBg: "bg-gradient-to-r from-orange-600 to-amber-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-amber-600",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-orange-500/40",
-    bgGlowGradient: "from-orange-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-orange-500/25",
-    voiceActiveBg: "bg-orange-500 text-white border-orange-300 shadow-[0_0_20px_#f97316]",
-    voiceRing: "ring-orange-400",
-    iconColor: "text-orange-400",
-    floatingBadgeColor: "border-orange-500/30 text-orange-300 bg-orange-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#f97316]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   },
   teal: {
-    border: "border-teal-500/40",
-    borderFocus: "focus:border-teal-300",
+    border: "border-amber-500/40",
+    borderFocus: "focus:border-amber-400/40",
     glowShadow: "shadow-[0_12px_35px_-5px_rgba(20,184,166,0.25)]",
-    accentText: "text-teal-400",
-    badgeBg: "bg-gradient-to-r from-teal-600 to-emerald-600",
+    accentText: "text-amber-400",
+    badgeBg: "bg-gradient-to-r from-amber-500 to-emerald-600",
     badgeText: "text-white font-bold",
-    placeholder: "placeholder-teal-500/40",
-    bgGlowGradient: "from-teal-950/40 via-neutral-900/90 to-neutral-950",
-    ringColor: "focus:ring-teal-500/25",
-    voiceActiveBg: "bg-teal-500 text-black border-teal-300 shadow-[0_0_20px_#14b8a6]",
-    voiceRing: "ring-teal-400",
-    iconColor: "text-teal-400",
-    floatingBadgeColor: "border-teal-500/30 text-teal-300 bg-teal-950/60"
+    placeholder: "placeholder-amber-500/40",
+    bgGlowGradient: "from-[#0d1018] via-neutral-900/90 to-neutral-950",
+    ringColor: "focus:ring-amber-500/25",
+    voiceActiveBg: "bg-amber-500 text-black border-amber-400/40 shadow-[0_0_20px_#14b8a6]",
+    voiceRing: "ring-amber-400",
+    iconColor: "text-amber-400",
+    floatingBadgeColor: "border-amber-500/30 text-amber-300 bg-neutral-900/60"
   }
 };
 
@@ -271,20 +271,20 @@ export const Anime3DAnimation: React.FC = () => {
           rotate: 360
         }}
         transition={{ repeat: Infinity, duration: 4, ease: "linear" }}
-        className="absolute inset-1 rounded-full bg-gradient-to-r from-pink-500 via-purple-500 to-cyan-400 blur-sm opacity-70"
+        className="absolute inset-1 rounded-full bg-gradient-to-r from-amber-500 via-amber-500 to-amber-400 blur-sm opacity-70"
       />
       
       {/* Outer rotating Chakra rings with 3D tilt */}
       <motion.div
         animate={{ rotateZ: 360, rotateX: [15, -15, 15] }}
         transition={{ repeat: Infinity, duration: 3, ease: "linear" }}
-        className="absolute inset-0 rounded-full border-2 border-dashed border-pink-400/60"
+        className="absolute inset-0 rounded-full border-2 border-dashed border-amber-400/60"
       />
       
       <motion.div
         animate={{ rotateZ: -360, rotateY: [20, -20, 20] }}
         transition={{ repeat: Infinity, duration: 2.5, ease: "linear" }}
-        className="absolute inset-1.5 rounded-full border border-cyan-400/60"
+        className="absolute inset-1.5 rounded-full border border-amber-400/60"
       />
 
       {/* 3D Spinning Ninja Shuriken Star */}
@@ -293,7 +293,7 @@ export const Anime3DAnimation: React.FC = () => {
         transition={{ repeat: Infinity, duration: 1.6, ease: "linear" }}
         className="relative z-10 w-7 h-7 md:w-8 md:h-8 flex items-center justify-center drop-shadow-[0_0_12px_rgba(244,63,94,0.9)]"
       >
-        <svg viewBox="0 0 100 100" className="w-full h-full fill-white stroke-pink-500 stroke-2">
+        <svg viewBox="0 0 100 100" className="w-full h-full fill-white stroke-amber-500 stroke-2">
           {/* 4-point aerodynamic ninja shuriken */}
           <path d="M50 0 L58 38 L95 42 L62 60 L78 95 L50 68 L22 95 L38 60 L5 42 L42 38 Z" fill="url(#shuriken-metal)" />
           <circle cx="50" cy="50" r="10" fill="#111" stroke="#ec4899" strokeWidth="3" />
@@ -347,27 +347,27 @@ export const Movies3DAnimation: React.FC = () => {
           opacity: [0.15, 0.35, 0.15]
         }}
         transition={{ repeat: Infinity, duration: 4, ease: "easeInOut" }}
-        className="absolute -top-6 w-16 h-28 bg-gradient-to-b from-cyan-400/30 via-cyan-500/10 to-transparent blur-md origin-top"
+        className="absolute -top-6 w-16 h-28 bg-gradient-to-b from-amber-400/30 via-amber-500/10 to-transparent blur-md origin-top"
       />
 
       {/* 3D Spinning Golden Film Reel */}
       <motion.div
         animate={{ rotateZ: 360 }}
         transition={{ repeat: Infinity, duration: 6, ease: "linear" }}
-        className="relative z-10 w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-tr from-neutral-900 via-neutral-800 to-neutral-700 border-2 border-cyan-400/80 shadow-[0_0_15px_rgba(6,182,212,0.6)] flex items-center justify-center"
+        className="relative z-10 w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-tr from-neutral-900 via-neutral-800 to-neutral-700 border-2 border-amber-400/80 shadow-[0_0_15px_rgba(6,182,212,0.6)] flex items-center justify-center"
       >
         {/* Celluloid Film Sprocket Cutouts */}
         {[0, 60, 120, 180, 240, 300].map((deg) => (
           <div
             key={deg}
-            className="absolute w-2 h-2 rounded-full bg-black border border-cyan-400/60"
+            className="absolute w-2 h-2 rounded-full bg-black border border-amber-400/60"
             style={{
               transform: `rotate(${deg}deg) translate(13px)`
             }}
           />
         ))}
         {/* Center Axle */}
-        <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-r from-cyan-400 to-teal-400 border border-white shadow-inner flex items-center justify-center">
+        <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-r from-amber-400 to-amber-400 border border-white shadow-inner flex items-center justify-center">
           <div className="w-1 h-1 rounded-full bg-black" />
         </div>
       </motion.div>
@@ -379,7 +379,7 @@ export const Movies3DAnimation: React.FC = () => {
           rotateZ: [-5, 5, -5]
         }}
         transition={{ repeat: Infinity, duration: 2.4, ease: "easeInOut" }}
-        className="absolute -bottom-1 -right-1 z-20 bg-black/90 text-cyan-400 text-[10px] p-1 rounded-lg border border-cyan-400/50 shadow-md"
+        className="absolute -bottom-1 -right-1 z-20 bg-black/90 text-amber-400 text-[10px] p-1 rounded-lg border border-amber-400/50 shadow-md"
       >
         🎬
       </motion.div>
@@ -444,7 +444,7 @@ export const Tv3DAnimation: React.FC = () => {
           opacity: [0.3, 0.7, 0.3]
         }}
         transition={{ repeat: Infinity, duration: 2.2, ease: "easeInOut" }}
-        className="absolute inset-1 rounded-2xl bg-blue-500/30 blur-md"
+        className="absolute inset-1 rounded-2xl bg-amber-500/30 blur-md"
       />
 
       {/* 3D TV Set Box */}
@@ -454,16 +454,16 @@ export const Tv3DAnimation: React.FC = () => {
           rotateY: [-8, 8, -8]
         }}
         transition={{ repeat: Infinity, duration: 3, ease: "easeInOut" }}
-        className="relative z-10 w-9 h-8 md:w-11 md:h-9 bg-gradient-to-b from-neutral-800 to-neutral-950 rounded-xl border-2 border-blue-400 shadow-[0_0_15px_rgba(59,130,246,0.6)] flex flex-col items-center justify-center p-1"
+        className="relative z-10 w-9 h-8 md:w-11 md:h-9 bg-gradient-to-b from-neutral-800 to-neutral-950 rounded-xl border-2 border-amber-400/40 shadow-[0_0_15px_rgba(59,130,246,0.6)] flex flex-col items-center justify-center p-1"
       >
         {/* Antenna Rabbit Ears */}
         <div className="absolute -top-2 flex space-x-2">
-          <div className="w-0.5 h-2.5 bg-blue-400 -rotate-25 origin-bottom" />
-          <div className="w-0.5 h-2.5 bg-blue-400 rotate-25 origin-bottom" />
+          <div className="w-0.5 h-2.5 bg-amber-400 -rotate-25 origin-bottom" />
+          <div className="w-0.5 h-2.5 bg-amber-400 rotate-25 origin-bottom" />
         </div>
 
         {/* CRT Glass Screen */}
-        <div className="w-full h-full bg-gradient-to-tr from-blue-950 via-blue-900 to-blue-600 rounded-md flex items-center justify-center overflow-hidden relative">
+        <div className="w-full h-full bg-gradient-to-tr from-[#0d1018] via-[#0d1018] to-amber-500 rounded-md flex items-center justify-center overflow-hidden relative">
           <motion.div
             animate={{ x: [-20, 20, -20] }}
             transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
@@ -477,7 +477,7 @@ export const Tv3DAnimation: React.FC = () => {
       <motion.div
         animate={{ scale: [1, 1.1, 1], rotateZ: [0, 5, 0] }}
         transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
-        className="absolute -bottom-1 -left-1 z-20 text-[10px] bg-neutral-900 p-0.5 rounded border border-blue-400 shadow"
+        className="absolute -bottom-1 -left-1 z-20 text-[10px] bg-neutral-900 p-0.5 rounded border border-amber-400/40 shadow"
       >
         🍿
       </motion.div>
@@ -496,7 +496,7 @@ export const Cartoons3DAnimation: React.FC = () => {
           rotate: 360
         }}
         transition={{ repeat: Infinity, duration: 4, ease: "linear" }}
-        className="absolute inset-0 rounded-full bg-gradient-to-r from-emerald-400 via-yellow-400 to-pink-400 blur-md opacity-40"
+        className="absolute inset-0 rounded-full bg-gradient-to-r from-emerald-400 via-yellow-400 to-amber-400 blur-md opacity-40"
       />
 
       {/* 3D Bouncing Cartoon Star with Eyes */}
@@ -552,7 +552,7 @@ export const Kdrama3DAnimation: React.FC = () => {
           opacity: [0.4, 0.8, 0.4]
         }}
         transition={{ repeat: Infinity, duration: 2.6, ease: "easeInOut" }}
-        className="absolute inset-0 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-purple-500 blur-md opacity-50"
+        className="absolute inset-0 rounded-full bg-gradient-to-r from-amber-500 via-amber-500 to-amber-500 blur-md opacity-50"
       />
 
       {/* 3D Floating Finger Heart */}
@@ -595,7 +595,7 @@ export const Music3DAnimation: React.FC = () => {
           opacity: [0.5, 0.9, 0.5]
         }}
         transition={{ repeat: Infinity, duration: 0.8, ease: "easeOut" }}
-        className="absolute inset-0 rounded-full bg-gradient-to-r from-cyan-400 via-purple-500 to-pink-500 blur-md opacity-40"
+        className="absolute inset-0 rounded-full bg-gradient-to-r from-amber-400 via-amber-500 to-amber-500 blur-md opacity-40"
       />
 
       {/* 3D Speaker Subwoofer Cone */}
@@ -604,10 +604,10 @@ export const Music3DAnimation: React.FC = () => {
           scale: [1, 1.18, 0.95, 1.12, 1]
         }}
         transition={{ repeat: Infinity, duration: 0.8, ease: "easeInOut" }}
-        className="relative z-10 w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-tr from-neutral-950 via-neutral-850 to-neutral-700 border-2 border-purple-400 shadow-[0_0_16px_rgba(168,85,247,0.7)] flex items-center justify-center"
+        className="relative z-10 w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-tr from-neutral-950 via-neutral-800 to-neutral-700 border-2 border-amber-400/40 shadow-[0_0_16px_rgba(168,85,247,0.7)] flex items-center justify-center"
       >
-        <div className="w-5 h-5 rounded-full bg-purple-950 border border-purple-300 flex items-center justify-center shadow-inner">
-          <div className="w-2 h-2 rounded-full bg-gradient-to-r from-cyan-400 to-pink-400 shadow" />
+        <div className="w-5 h-5 rounded-full bg-[#131826] border border-amber-400/40 flex items-center justify-center shadow-inner">
+          <div className="w-2 h-2 rounded-full bg-gradient-to-r from-amber-400 to-amber-400 shadow" />
         </div>
       </motion.div>
 
@@ -620,7 +620,7 @@ export const Music3DAnimation: React.FC = () => {
         transition={{ repeat: Infinity, duration: 3.5, ease: "linear" }}
         className="absolute inset-0 flex items-start justify-center"
       >
-        <span className="text-xs text-cyan-300 -mt-2 drop-shadow-[0_0_8px_#06b6d4]">𝄞</span>
+        <span className="text-xs text-amber-300 -mt-2 drop-shadow-[0_0_8px_#06b6d4]">𝄞</span>
       </motion.div>
       <motion.div
         animate={{
@@ -630,7 +630,7 @@ export const Music3DAnimation: React.FC = () => {
         transition={{ repeat: Infinity, duration: 4, ease: "linear" }}
         className="absolute inset-0 flex items-end justify-center"
       >
-        <span className="text-xs text-pink-400 -mb-2 drop-shadow-[0_0_8px_#ec4899]">♫</span>
+        <span className="text-xs text-amber-400 -mb-2 drop-shadow-[0_0_8px_#ec4899]">♫</span>
       </motion.div>
     </div>
   );
@@ -1111,7 +1111,7 @@ export const Section3DSearchBar: React.FC<Section3DSearchBarProps> = ({
               <motion.span 
                 animate={{ height: ["4px", "20px", "8px", "18px", "4px"] }} 
                 transition={{ repeat: Infinity, duration: 0.8, ease: "easeInOut" }} 
-                className="w-1 bg-cyan-400 rounded-full" 
+                className="w-1 bg-amber-400 rounded-full" 
               />
               <motion.span 
                 animate={{ height: ["12px", "6px", "24px", "10px", "12px"] }} 
@@ -1121,7 +1121,7 @@ export const Section3DSearchBar: React.FC<Section3DSearchBarProps> = ({
               <motion.span 
                 animate={{ height: ["8px", "22px", "14px", "6px", "8px"] }} 
                 transition={{ repeat: Infinity, duration: 0.9, ease: "easeInOut", delay: 0.2 }} 
-                className="w-1 bg-rose-400 rounded-full" 
+                className="w-1 bg-amber-400 rounded-full" 
               />
               <motion.span 
                 animate={{ height: ["16px", "4px", "18px", "24px", "16px"] }} 
@@ -1131,7 +1131,7 @@ export const Section3DSearchBar: React.FC<Section3DSearchBarProps> = ({
               <motion.span 
                 animate={{ height: ["6px", "18px", "8px", "14px", "6px"] }} 
                 transition={{ repeat: Infinity, duration: 0.85, ease: "easeInOut", delay: 0.05 }} 
-                className="w-1 bg-purple-400 rounded-full" 
+                className="w-1 bg-amber-400 rounded-full" 
               />
             </div>
           </motion.div>

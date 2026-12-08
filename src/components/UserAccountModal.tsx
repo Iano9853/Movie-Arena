@@ -80,11 +80,11 @@ interface UserAccountModalProps {
 
 const AVATARS = [
   { id: "cinema_vip", emoji: "👑", label: "VIP Master", bg: "from-amber-600 to-yellow-500" },
-  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-pink-600 to-rose-500" },
-  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-cyan-600 to-blue-500" },
-  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-teal-500" },
-  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-purple-600 to-violet-500" },
-  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-orange-600 to-amber-500" },
+  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-amber-500 to-amber-500" },
+  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-amber-500 to-amber-500" },
+  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-amber-500" },
+  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-amber-500 to-amber-500" },
+  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-amber-500 to-amber-500" },
 ];
 
 export default function UserAccountModal({
@@ -490,7 +490,7 @@ export default function UserAccountModal({
       <div className="bg-[#0b0d14] border border-white/10 rounded-3xl w-full max-w-2xl max-h-[92dvh] my-auto flex flex-col shadow-2xl overflow-hidden relative font-sans text-white">
         
         {/* Header Bar */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-cyan-950/40 via-neutral-900/80 to-pink-950/30 border-b border-white/10 flex items-center justify-between">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-[#0d1018] via-neutral-900/80 to-[#0d1018] border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-2xl bg-gradient-to-br ${activeAvatarObj.bg} flex items-center justify-center text-xl shadow-lg border border-white/20`}>
               {activeAvatarObj.emoji}
@@ -531,7 +531,7 @@ export default function UserAccountModal({
                 onClick={() => setActiveSubTab(tab.id as any)}
                 className={`px-3.5 py-2.5 text-xs font-bold whitespace-nowrap transition-all border-b-2 flex items-center space-x-1.5 cursor-pointer ${
                   isActive
-                    ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
+                    ? "border-amber-400/40 text-amber-300 bg-neutral-900/20"
                     : "border-transparent text-gray-400 hover:text-gray-200 hover:bg-white/5"
                 }`}
               >
@@ -550,8 +550,8 @@ export default function UserAccountModal({
           </div>
         )}
         {authError && (
-          <div className="mx-4 mt-3 p-3 bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs rounded-xl flex items-center space-x-2 animate-fadeIn">
-            <ShieldCheck className="w-4 h-4 shrink-0 text-rose-400" />
+          <div className="mx-4 mt-3 p-3 bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs rounded-xl flex items-center space-x-2 animate-fadeIn">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" />
             <span className="font-medium">{authError}</span>
           </div>
         )}
@@ -590,7 +590,7 @@ export default function UserAccountModal({
                             </button>
                           )}
                         </div>
-                        <p className="text-[11px] text-cyan-400 mt-1">{appProfile?.bio}</p>
+                        <p className="text-[11px] text-amber-400 mt-1">{appProfile?.bio}</p>
                       </div>
                     </div>
 
@@ -615,7 +615,7 @@ export default function UserAccountModal({
                               onClick={() => setSelectedAvatar(av.id)}
                               className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
                                 selectedAvatar === av.id
-                                  ? "bg-cyan-950/60 border-cyan-400 shadow-md shadow-cyan-500/20 scale-105"
+                                  ? "bg-neutral-900/60 border-amber-400/40 shadow-md shadow-amber-500/20 scale-105"
                                   : "bg-neutral-950 border-white/5 hover:border-white/20"
                               }`}
                             >
@@ -632,7 +632,7 @@ export default function UserAccountModal({
                           type="text"
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400/40"
                           placeholder="Your stream handle..."
                         />
                       </div>
@@ -643,14 +643,14 @@ export default function UserAccountModal({
                           type="text"
                           value={editBio}
                           onChange={(e) => setEditBio(e.target.value)}
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400/40"
                           placeholder="What kind of movies do you love?"
                         />
                       </div>
 
                       <button
                         onClick={handleSaveProfile}
-                        className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow cursor-pointer"
+                        className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow cursor-pointer"
                       >
                         Save Profile Changes ✨
                       </button>
@@ -661,7 +661,7 @@ export default function UserAccountModal({
                   <div className="pt-3 border-t border-white/10 flex justify-end">
                     <button
                       onClick={handleSignOut}
-                      className="px-4 py-2 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 text-rose-400 hover:text-rose-200 text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
+                      className="px-4 py-2 bg-amber-500/25 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 hover:text-amber-300 text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span>Sign Out</span>
@@ -683,7 +683,7 @@ export default function UserAccountModal({
                       <button
                         onClick={() => setAuthMode("login")}
                         className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                          authMode === "login" ? "bg-amber-500 text-black" : "text-gray-400 hover:text-white"
+                          authMode === "login" ? "bg-amber-500 text-black" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Login
@@ -691,7 +691,7 @@ export default function UserAccountModal({
                       <button
                         onClick={() => setAuthMode("signup")}
                         className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                          authMode === "signup" ? "bg-cyan-500 text-black" : "text-gray-400 hover:text-white"
+                          authMode === "signup" ? "bg-amber-500 text-black" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Register
@@ -733,7 +733,7 @@ export default function UserAccountModal({
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
                             placeholder="e.g. Cinema Boss"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-cyan-400"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
                           />
                           <UserIcon className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                         </div>
@@ -749,7 +749,7 @@ export default function UserAccountModal({
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@domain.com"
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-cyan-400"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
                         />
                         <Mail className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                       </div>
@@ -776,7 +776,7 @@ export default function UserAccountModal({
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-cyan-400"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
                           />
                           <Lock className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                           <button
@@ -800,7 +800,7 @@ export default function UserAccountModal({
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-cyan-400"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
                           />
                           <Lock className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                           <button
@@ -872,6 +872,7 @@ export default function UserAccountModal({
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                           />
                         ) : (
@@ -903,7 +904,7 @@ export default function UserAccountModal({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black uppercase text-gray-300 flex items-center gap-1.5">
-                  <History className="w-4 h-4 text-cyan-400" />
+                  <History className="w-4 h-4 text-amber-400" />
                   <span>Recent Watch History ({watchHistory.length})</span>
                 </h4>
               </div>
@@ -920,7 +921,7 @@ export default function UserAccountModal({
                 <div className="space-y-2">
                   {watchHistory.map((item, idx) => (
                     <div
-                      key={idx}
+                      key={`${item.mediaId}-${item.type}-${idx}`}
                       onClick={() => {
                         if (item.type === "tv" || item.type === "animations") {
                           onPlayTvEpisode(item.mediaId, item.title, item.season || 1, item.episode || 1);
@@ -929,7 +930,7 @@ export default function UserAccountModal({
                         }
                         onClose();
                       }}
-                      className="p-3 bg-neutral-950 hover:bg-neutral-900 border border-white/5 hover:border-cyan-500/40 rounded-xl flex items-center justify-between cursor-pointer transition-all group"
+                      className="p-3 bg-neutral-950 hover:bg-neutral-900 border border-white/5 hover:border-amber-500/40 rounded-xl flex items-center justify-between cursor-pointer transition-all group"
                     >
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="w-10 h-10 rounded-lg bg-neutral-900 overflow-hidden shrink-0 border border-white/10">
@@ -940,6 +941,7 @@ export default function UserAccountModal({
                               loading="lazy"
                               decoding="async"
                               referrerPolicy="no-referrer"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -949,17 +951,17 @@ export default function UserAccountModal({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white group-hover:text-cyan-300 truncate transition-colors">{item.title}</p>
+                          <p className="text-xs font-bold text-white group-hover:text-amber-300 truncate transition-colors">{item.title}</p>
                           <div className="flex items-center space-x-2 text-[10px] text-gray-400 font-mono">
                             <span>{item.type?.toUpperCase()}</span>
                             {item.season && item.episode && (
-                              <span className="text-cyan-400 font-bold">S{item.season} Ep{item.episode}</span>
+                              <span className="text-amber-400 font-bold">S{item.season} Ep{item.episode}</span>
                             )}
                           </div>
                         </div>
                       </div>
 
-                      <div className="w-7 h-7 rounded-full bg-neutral-900 group-hover:bg-cyan-500 group-hover:text-black flex items-center justify-center transition-colors">
+                      <div className="w-7 h-7 rounded-full bg-neutral-900 group-hover:bg-amber-500 group-hover:text-black flex items-center justify-center transition-colors">
                         <Play className="w-3 h-3 fill-current" />
                       </div>
                     </div>
@@ -1016,16 +1018,16 @@ export default function UserAccountModal({
                         onClick={() => onChangeEmbedServer(srv.id)}
                         className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
                           isActive
-                            ? "bg-cyan-950/60 border-cyan-400 text-white"
+                            ? "bg-neutral-900/60 border-amber-400/40 text-white"
                             : "bg-neutral-950 border-white/5 text-gray-400 hover:text-white hover:border-white/20"
                         }`}
                       >
                         <div>
                           <p className="text-xs font-bold">{srv.label}: {srv.name}</p>
-                          <span className="text-[9px] text-cyan-400 font-mono">{srv.slot === 1 ? "Default ⭐" : srv.description}</span>
+                          <span className="text-[9px] text-amber-400 font-mono">{srv.slot === 1 ? "Default ⭐" : srv.description}</span>
                         </div>
                         {isActive && (
-                          <CheckCircle className="w-4 h-4 text-cyan-400" />
+                          <CheckCircle className="w-4 h-4 text-amber-400" />
                         )}
                       </button>
                     );
@@ -1077,7 +1079,7 @@ export default function UserAccountModal({
                 {/* Network Speed & Latency Test */}
                 <div className="pt-2 border-t border-white/5 flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Gauge className="w-4 h-4 text-cyan-400" />
+                    <Gauge className="w-4 h-4 text-amber-400" />
                     <span className="text-xs font-bold text-zinc-300">Network Latency:</span>
                     {pingSpeed !== null ? (
                       <span className={`text-xs font-mono font-bold ${pingSpeed < 100 ? "text-emerald-400" : pingSpeed < 300 ? "text-amber-400" : "text-red-400"}`}>
@@ -1091,7 +1093,7 @@ export default function UserAccountModal({
                     type="button"
                     onClick={handleTestLatency}
                     disabled={isTestingSpeed}
-                    className="px-3 py-1.5 bg-neutral-950 border border-white/10 hover:border-cyan-500/40 text-cyan-300 rounded-lg text-[10px] font-bold uppercase transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1.5 bg-neutral-950 border border-white/10 hover:border-amber-500/40 text-amber-300 rounded-lg text-[10px] font-bold uppercase transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Activity className={`w-3 h-3 ${isTestingSpeed ? "animate-spin" : ""}`} />
                     <span>{isTestingSpeed ? "Testing..." : "Test Speed"}</span>
@@ -1135,9 +1137,9 @@ export default function UserAccountModal({
                       setPlayStoreInitialTab("privacy");
                       setIsPlayStoreModalOpen(true);
                     }}
-                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-blue-500/50 rounded-xl text-center transition-all cursor-pointer group"
+                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-amber-500/50 rounded-xl text-center transition-all cursor-pointer group"
                   >
-                    <Lock className="w-4 h-4 text-blue-400 mx-auto group-hover:scale-110 transition-transform" />
+                    <Lock className="w-4 h-4 text-amber-400 mx-auto group-hover:scale-110 transition-transform" />
                     <span className="text-[10px] font-bold text-zinc-300 block mt-1.5">Privacy Policy</span>
                   </button>
 
@@ -1147,9 +1149,9 @@ export default function UserAccountModal({
                       setPlayStoreInitialTab("terms");
                       setIsPlayStoreModalOpen(true);
                     }}
-                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-purple-500/50 rounded-xl text-center transition-all cursor-pointer group"
+                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-amber-500/50 rounded-xl text-center transition-all cursor-pointer group"
                   >
-                    <FileText className="w-4 h-4 text-purple-400 mx-auto group-hover:scale-110 transition-transform" />
+                    <FileText className="w-4 h-4 text-amber-400 mx-auto group-hover:scale-110 transition-transform" />
                     <span className="text-[10px] font-bold text-zinc-300 block mt-1.5">Terms of Service</span>
                   </button>
 

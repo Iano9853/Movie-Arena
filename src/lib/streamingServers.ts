@@ -190,8 +190,8 @@ export function buildCanonicalEmbedUrl(
 
     case "twoembed":
       return type === "movie"
-        ? `https://www.2embed.skin/embed/${tmdbId}`
-        : `https://www.2embed.skin/embedtv/${tmdbId}&s=${s}&e=${e}`;
+        ? `https://www.2embed.cc/embed/${tmdbId}`
+        : `https://www.2embed.cc/embedtv/${tmdbId}&s=${s}&e=${e}`;
 
     case "nontongo":
       return type === "movie"
@@ -210,8 +210,8 @@ export function buildCanonicalEmbedUrl(
 
     case "moviesapi":
       return type === "movie"
-        ? `https://moviesapi.to/movie/${tmdbId}`
-        : `https://moviesapi.to/tv/${tmdbId}/${s}/${e}`;
+        ? `https://bingeapi.st/embed/movie/${tmdbId}`
+        : `https://bingeapi.st/embed/tv/${tmdbId}/${s}/${e}`;
 
     default:
       return type === "movie"

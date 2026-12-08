@@ -421,7 +421,7 @@ export default function DynamicIslandMusicPlayer({
           >
             {/* Subtle Ambient Radial Glow */}
             <div className="absolute -top-10 -right-10 w-36 h-36 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
-            <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
+            <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
 
             {/* Compact Island Pill View */}
             <div className="flex items-center justify-between gap-2 sm:gap-3">
@@ -432,6 +432,7 @@ export default function DynamicIslandMusicPlayer({
                     src={currentTrack.coverArt}
                     alt={currentTrack.title}
                     referrerPolicy="no-referrer"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
                     className={`w-full h-full object-cover rounded-full ${
                       isPlaying ? "animate-spin" : ""
                     }`}
@@ -448,13 +449,13 @@ export default function DynamicIslandMusicPlayer({
                       🍿 ARENA 3D
                     </span>
                     {activeLyricLine && isPlaying && (
-                      <span className="text-[9px] font-mono text-cyan-300 font-bold bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20 flex items-center gap-1">
-                        <Mic2 className="w-2.5 h-2.5 text-cyan-400" />
+                      <span className="text-[9px] font-mono text-amber-300 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 flex items-center gap-1">
+                        <Mic2 className="w-2.5 h-2.5 text-amber-400" />
                         <span>LYRICS</span>
                       </span>
                     )}
                     {autoplayBlocked && (
-                      <span className="text-[9px] text-cyan-300 animate-pulse font-bold">
+                      <span className="text-[9px] text-amber-300 animate-pulse font-bold">
                         Tap play ♫
                       </span>
                     )}
@@ -487,7 +488,7 @@ export default function DynamicIslandMusicPlayer({
                 {[40, 90, 60, 100, 75, 45, 85].map((height, i) => (
                   <span
                     key={i}
-                    className={`w-0.5 sm:w-1 rounded-full bg-gradient-to-t from-cyan-400 to-amber-400 transition-all duration-200 ${
+                    className={`w-0.5 sm:w-1 rounded-full bg-gradient-to-t from-amber-400 to-amber-400 transition-all duration-200 ${
                       isPlaying ? "animate-pulse" : "opacity-30"
                     }`}
                     style={{
@@ -588,6 +589,7 @@ export default function DynamicIslandMusicPlayer({
                   src={currentTrack.coverArt}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
                   className="w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full object-cover border border-amber-400/80 shadow"
                 />
 
@@ -623,7 +625,7 @@ export default function DynamicIslandMusicPlayer({
                     DISC
                   </span>
                   {activeLyricLine && isPlaying ? (
-                    <span className="text-[8px] font-mono text-cyan-300 font-bold truncate">
+                    <span className="text-[8px] font-mono text-amber-300 font-bold truncate">
                       ♫ {activeLyricLine.text}
                     </span>
                   ) : (
@@ -648,7 +650,7 @@ export default function DynamicIslandMusicPlayer({
                   {[35, 80, 55, 100, 65].map((bar, i) => (
                     <span
                       key={i}
-                      className={`w-0.5 rounded-full bg-gradient-to-t from-cyan-400 to-amber-400 transition-all duration-150 ${
+                      className={`w-0.5 rounded-full bg-gradient-to-t from-amber-400 to-amber-400 transition-all duration-150 ${
                         isPlaying ? "opacity-100 animate-pulse" : "opacity-30"
                       }`}
                       style={{
@@ -735,7 +737,7 @@ export default function DynamicIslandMusicPlayer({
             >
               {/* Subtle Ambient Radial Glow */}
               <div className="absolute -top-12 -right-12 w-44 h-44 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
               {/* Modal Header Bar */}
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -746,7 +748,7 @@ export default function DynamicIslandMusicPlayer({
                   <div>
                     <h4 className="text-sm font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
                       <span>Movie Arena Soundstage</span>
-                      <span className="text-[9px] font-mono text-cyan-400 font-normal bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20">
+                      <span className="text-[9px] font-mono text-amber-400 font-normal bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
                         DOLBY 3D
                       </span>
                     </h4>
@@ -800,7 +802,7 @@ export default function DynamicIslandMusicPlayer({
                   <button
                     type="button"
                     onClick={() => setShowAddModal(true)}
-                    className="p-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs flex items-center gap-1 transition-all cursor-pointer"
+                    className="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs flex items-center gap-1 transition-all cursor-pointer"
                     title="Insert Custom Song URL"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -857,7 +859,7 @@ export default function DynamicIslandMusicPlayer({
                             onClick={() => jumpToLyricTime(line.time)}
                             className={`group cursor-pointer transition-all duration-300 rounded-xl p-2.5 relative ${
                               isActive
-                                ? "bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-cyan-500/20 border border-amber-500/50 shadow-[0_0_20px_rgba(245,158,11,0.25)] scale-[1.02]"
+                                ? "bg-gradient-to-r from-amber-500/25 via-amber-500/20 to-amber-500/20 border border-amber-500/50 shadow-[0_0_20px_rgba(245,158,11,0.25)] scale-[1.02]"
                                 : isPast
                                 ? "opacity-40 hover:opacity-80 hover:bg-white/5"
                                 : "opacity-75 hover:opacity-100 hover:bg-white/5"
@@ -947,13 +949,14 @@ export default function DynamicIslandMusicPlayer({
                               src={track.coverArt}
                               alt=""
                               referrerPolicy="no-referrer"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
                               className="w-7 h-7 rounded-lg object-cover flex-shrink-0 border border-white/10"
                             />
                             <div className="min-w-0">
                               <p className="truncate text-xs font-semibold leading-tight flex items-center gap-1">
                                 <span>{track.title}</span>
                                 {track.lyrics && (
-                                  <Mic2 className="w-3 h-3 text-cyan-400 shrink-0" />
+                                  <Mic2 className="w-3 h-3 text-amber-400 shrink-0" />
                                 )}
                               </p>
                               <p className="text-[10px] text-zinc-400 truncate">
@@ -981,6 +984,7 @@ export default function DynamicIslandMusicPlayer({
                         src={currentTrack.coverArt}
                         alt={currentTrack.title}
                         referrerPolicy="no-referrer"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
                         className={`w-full h-full object-cover ${
                           isPlaying ? "scale-105" : "scale-100"
                         } transition-all duration-700`}
@@ -1031,7 +1035,7 @@ export default function DynamicIslandMusicPlayer({
                         {[35, 80, 50, 95, 70, 40, 85, 60, 90, 45, 75, 100, 65, 30].map((bar, i) => (
                           <span
                             key={i}
-                            className={`flex-1 rounded-full bg-gradient-to-t from-cyan-500 via-amber-400 to-rose-400 transition-all duration-150 ${
+                            className={`flex-1 rounded-full bg-gradient-to-t from-amber-500 via-amber-400 to-amber-400 transition-all duration-150 ${
                               isPlaying ? "opacity-100" : "opacity-25"
                             }`}
                             style={{
@@ -1119,7 +1123,7 @@ export default function DynamicIslandMusicPlayer({
                   }}
                   className={`p-2 rounded-xl transition-all cursor-pointer ${
                     repeatMode !== "off" 
-                      ? "text-cyan-400 bg-cyan-500/20 border border-cyan-500/40" 
+                      ? "text-amber-400 bg-amber-500/20 border border-amber-500/40" 
                       : "text-zinc-400 hover:text-white"
                   }`}
                   title={`Repeat: ${repeatMode.toUpperCase()}`}
@@ -1139,7 +1143,7 @@ export default function DynamicIslandMusicPlayer({
                     title={isMuted ? "Unmute" : "Mute"}
                   >
                     {isMuted || volume === 0 ? (
-                      <VolumeX className="w-4 h-4 text-rose-400" />
+                      <VolumeX className="w-4 h-4 text-amber-400" />
                     ) : volume < 0.5 ? (
                       <Volume1 className="w-4 h-4 text-amber-400" />
                     ) : (
@@ -1156,7 +1160,7 @@ export default function DynamicIslandMusicPlayer({
                       setVolume(parseFloat(e.target.value));
                       if (isMuted) setIsMuted(false);
                     }}
-                    className="w-full h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                    className="w-full h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
                   />
                 </div>
 
@@ -1236,7 +1240,7 @@ export default function DynamicIslandMusicPlayer({
                     placeholder="https://example.com/song.mp3"
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-cyan-400 placeholder:text-zinc-600 font-mono text-[11px]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-amber-400/40 placeholder:text-zinc-600 font-mono text-[11px]"
                   />
                 </div>
 

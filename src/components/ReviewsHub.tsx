@@ -194,11 +194,11 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
       {/* Review Box Title */}
       <div className="flex justify-between items-center border-b border-white/10 pb-3">
         <div className="flex items-center space-x-2">
-          <MessageSquare className="w-5 h-5 text-cyan-400" />
+          <MessageSquare className="w-5 h-5 text-amber-400" />
           <h4 className="font-display font-bold text-sm text-white tracking-widest uppercase">Viewer Feedback & reviews</h4>
         </div>
         {averageRating && (
-          <div className="flex items-center space-x-1.5 bg-cyan-950/40 border border-cyan-500/20 px-2.5 py-1 rounded-full text-xs font-mono text-cyan-300">
+          <div className="flex items-center space-x-1.5 bg-neutral-900/40 border border-amber-500/20 px-2.5 py-1 rounded-full text-xs font-mono text-amber-300">
             <span>Average:</span>
             <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
             <strong className="font-bold">{averageRating}</strong>
@@ -242,7 +242,7 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
               required
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 placeholder-zinc-500"
+              className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 placeholder-zinc-500"
             />
           )}
 
@@ -252,7 +252,7 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
             rows={2}
             value={reviewText}
             onChange={(e) => setReviewText(e.target.value)}
-            className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 placeholder-zinc-500 resize-none font-sans"
+            className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 placeholder-zinc-500 resize-none font-sans"
           />
         </div>
 
@@ -261,7 +261,7 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5"
+          className="w-full py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg transition-all active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5"
         >
           {isSubmitting ? (
             <span>Posting Review...</span>
@@ -331,10 +331,10 @@ export default function ReviewsHub({ movieId, movieTitle, currentUserProfile }: 
                     <button
                       onClick={() => handleLikeReview(r.id)}
                       className={`flex items-center space-x-1.5 transition-all cursor-pointer ${
-                        isLiked ? "text-cyan-400 scale-105" : "text-zinc-500 hover:text-white"
+                        isLiked ? "text-amber-400 scale-105" : "text-zinc-500 hover:text-white"
                       }`}
                     >
-                      <ThumbsUp className={`w-3 h-3 ${isLiked ? "fill-cyan-400" : ""}`} />
+                      <ThumbsUp className={`w-3 h-3 ${isLiked ? "fill-amber-400" : ""}`} />
                       <span>{r.likes || 0} Helpful</span>
                     </button>
                   </div>

@@ -145,7 +145,7 @@ export default function PlayStoreComplianceModal({
         {/* Top Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-gradient-to-r from-zinc-950 via-[#0d121c] to-zinc-950">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-amber-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
               <ShieldCheck className="w-6 h-6 text-white" />
             </div>
             <div>
@@ -190,7 +190,7 @@ export default function PlayStoreComplianceModal({
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`flex items-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   isActive 
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 font-bold" 
+                    ? "bg-amber-500 text-black shadow-md shadow-amber-500/30 font-bold" 
                     : "text-zinc-400 hover:text-white hover:bg-white/5"
                 }`}
               >
@@ -206,7 +206,7 @@ export default function PlayStoreComplianceModal({
           {/* TAB 1: AUDIT & CHECKLIST */}
           {activeTab === "checklist" && (
             <div className="space-y-6">
-              <div className="p-4 bg-gradient-to-br from-emerald-950/40 to-teal-950/20 border border-emerald-500/30 rounded-xl flex items-start space-x-3.5">
+              <div className="p-4 bg-gradient-to-br from-emerald-950/40 to-[#0d1018] border border-emerald-500/30 rounded-xl flex items-start space-x-3.5">
                 <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
                   <Sparkles className="w-4 h-4" />
                 </div>
@@ -285,14 +285,14 @@ export default function PlayStoreComplianceModal({
               <div className="p-4 bg-zinc-950 border border-white/10 rounded-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Smartphone className="w-4 h-4 text-blue-400" />
+                    <Smartphone className="w-4 h-4 text-amber-400" />
                     <h5 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
                       Google Play Store APK / AAB Packaging Command
                     </h5>
                   </div>
                   <span className="text-[10px] font-mono text-zinc-400">Bubblewrap CLI</span>
                 </div>
-                <pre className="p-3 bg-black rounded-lg border border-white/5 text-[11px] font-mono text-cyan-300 overflow-x-auto">
+                <pre className="p-3 bg-black rounded-lg border border-white/5 text-[11px] font-mono text-amber-300 overflow-x-auto">
 {`# 1. Install Google Bubblewrap CLI
 npm i -g @bubblewrap/cli
 
@@ -381,7 +381,7 @@ bubblewrap build`}
                 </p>
                 <div className="p-3 bg-zinc-950 border border-white/10 rounded-lg space-y-1 font-mono text-[11px]">
                   <div className="text-white font-bold">Designated Copyright Agent: Mutindi Technologies</div>
-                  <div className="text-blue-400">Email: mutinditechnologies@gmail.com</div>
+                  <div className="text-amber-400">Email: mutinditechnologies@gmail.com</div>
                   <div className="text-zinc-400">Response Time: Within 24-48 business hours</div>
                 </div>
                 <p>
@@ -418,7 +418,7 @@ bubblewrap build`}
                     <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1">
                       Current Active Account
                     </label>
-                    <div className="p-2.5 bg-black/60 rounded-lg border border-white/5 text-xs font-mono text-cyan-300">
+                    <div className="p-2.5 bg-black/60 rounded-lg border border-white/5 text-xs font-mono text-amber-300">
                       {currentUser?.email || appProfile?.email || "Guest Session / Local Device"}
                     </div>
                   </div>
@@ -499,7 +499,7 @@ bubblewrap build`}
                   <p className="text-[10px] text-zinc-400">All-ages curated animated series and educational shows</p>
                 </div>
                 <div className="p-3 bg-zinc-950 border border-white/10 rounded-xl text-center space-y-1.5">
-                  <span className="text-2xl font-black text-blue-400 font-mono">SafeSearch</span>
+                  <span className="text-2xl font-black text-amber-400 font-mono">SafeSearch</span>
                   <p className="text-[10px] text-zinc-400">Adult 18+ content filters permanently engaged</p>
                 </div>
               </div>

@@ -152,6 +152,15 @@ export default function WildlifeDocumentariesHub({
     video.volume = 1.0;
     video.muted = isMuted;
 
+    let destroyed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+    const safePlay = () => {
+      if (destroyed || !video) return;
+      video.play().catch(() => {});
+    };
+
     const lowData = isDataSaver || bufferStrategy === "data_saver";
     const proxyStreamUrl = activeStreamUrl.startsWith("http")
       ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}`
@@ -159,59 +168,152 @@ export default function WildlifeDocumentariesHub({
 
     if (Hls.isSupported() && activeStreamUrl.includes(".m3u8")) {
       let networkRetries = 0;
+      let mediaRecoveries = 0;
+      let lastTime = -1;
+      let stuckTicks = 0;
+
       const hls = new Hls({
-        enableWorker: true,
+        enableWorker: false,
         lowLatencyMode: false,
-        capLevelToPlayerSize: lowData,
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 10,
+        capLevelToPlayerSize: true,
         startLevel: lowData ? 0 : -1,
-        maxBufferLength: lowData ? 10 : 30,
-        maxMaxBufferLength: lowData ? 15 : 45,
-        backBufferLength: lowData ? 10 : 60,
-        maxBufferSize: (lowData ? 8 : 30) * 1000 * 1000,
-        manifestLoadingMaxRetry: 3,
-        levelLoadingMaxRetry: 3,
-        fragLoadingMaxRetry: 3
+        abrEwmaDefaultEstimate: lowData ? 600_000 : 1_200_000,
+        maxBufferLength: lowData ? 12 : 24,
+        maxMaxBufferLength: lowData ? 22 : 40,
+        backBufferLength: lowData ? 10 : 45,
+        maxBufferSize: (lowData ? 10 : 35) * 1000 * 1000,
+        maxBufferHole: 1.0,
+        nudgeOffset: 0.3,
+        nudgeMaxRetry: 15,
+        manifestLoadingMaxRetry: 6,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingRetryDelay: 800,
+        levelLoadingMaxRetry: 6,
+        levelLoadingTimeOut: 15000,
+        levelLoadingRetryDelay: 800,
+        fragLoadingMaxRetry: 6,
+        fragLoadingTimeOut: 20000,
+        fragLoadingRetryDelay: 700,
+        appendErrorMaxRetry: 6
       });
       hls.autoLevelCapping = lowData ? 1 : -1;
       hlsRef.current = hls;
       hls.loadSource(proxyStreamUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(() => {});
+        safePlay();
       });
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
-            networkRetries++;
-            hls.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            hls.destroy();
-            failedServersRef.current.add(activeServer);
-            const candidates: ("server1" | "server2" | "server3")[] = ["server1", "server2", "server3"];
-            const next = candidates.find(c => c !== activeServer && !failedServersRef.current.has(c) && activeDoc?.servers?.[c]);
-            if (next) {
-              setActiveServer(next);
-            } else {
-              setStreamError("Stream temporarily unreachable. Try another documentary or server mirror above.");
+      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        networkRetries = 0;
+        mediaRecoveries = 0;
+        stuckTicks = 0;
+      });
+
+      watchdogTimer = setInterval(() => {
+        if (destroyed || !video || video.paused || video.ended) return;
+        const ct = video.currentTime;
+        if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
+          stuckTicks++;
+          if (stuckTicks >= 2) {
+            const buffered = video.buffered;
+            let nudged = false;
+            for (let i = 0; i < buffered.length; i++) {
+              if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
+                video.currentTime = buffered.start(i) + 0.15;
+                safePlay();
+                nudged = true;
+                break;
+              }
             }
+            if (!nudged) {
+              hls.startLoad(-1);
+              safePlay();
+            }
+            if (stuckTicks >= 5) {
+              stuckTicks = 0;
+              if (hls.currentLevel > 0) {
+                hls.currentLevel = 0;
+              } else {
+                hls.recoverMediaError();
+              }
+            }
+          }
+        } else {
+          stuckTicks = 0;
+        }
+        lastTime = ct;
+      }, 2500);
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (destroyed) return;
+        if (!data.fatal) {
+          if (
+            data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+            data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
+          ) {
+            const buffered = video.buffered;
+            if (buffered.length > 0) {
+              const ct = video.currentTime;
+              for (let i = 0; i < buffered.length; i++) {
+                if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
+                  video.currentTime = buffered.start(i) + 0.15;
+                  safePlay();
+                  break;
+                }
+              }
+            }
+          }
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+          networkRetries++;
+          const delay = Math.min(2400, 600 * networkRetries);
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => {
+            if (!destroyed && hlsRef.current === hls) {
+              hls.startLoad(-1);
+            }
+          }, delay);
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+          mediaRecoveries++;
+          hls.recoverMediaError();
+        } else {
+          hls.destroy();
+          hlsRef.current = null;
+          failedServersRef.current.add(activeServer);
+          const candidates: ("server1" | "server2" | "server3")[] = ["server1", "server2", "server3"];
+          const next = candidates.find(c => c !== activeServer && !failedServersRef.current.has(c) && activeDoc?.servers?.[c]);
+          if (next) {
+            setActiveServer(next);
+          } else {
+            setStreamError("Stream temporarily unreachable. Try another documentary or server mirror above.");
           }
         }
       });
     } else {
       video.src = proxyStreamUrl;
       video.load();
-      video.play().catch(() => {});
+      safePlay();
     }
 
     return () => {
+      destroyed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (watchdogTimer) clearInterval(watchdogTimer);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
     };
-  }, [activeStreamUrl, isMuted, isEmbed, activeServer, shouldAutoPlay, isDataSaver, bufferStrategy]);
+  }, [activeStreamUrl, isEmbed, activeServer, shouldAutoPlay, isDataSaver, bufferStrategy]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+    }
+  }, [isMuted]);
 
   const handleSelectDoc = (doc: WildlifeDoc) => {
     failedServersRef.current.clear();
@@ -377,6 +479,8 @@ export default function WildlifeDocumentariesHub({
                   src={activeDoc.thumbnail}
                   alt={activeDoc.title}
                   className="absolute inset-0 w-full h-full object-cover opacity-35 -z-10"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                 />
                 <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-mono text-[10px] font-bold uppercase">
                   {activeDoc.duration} • Ready to Stream
@@ -598,6 +702,8 @@ export default function WildlifeDocumentariesHub({
                     src={doc.thumbnail}
                     alt={doc.title}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0e111a] via-transparent to-black/30" />

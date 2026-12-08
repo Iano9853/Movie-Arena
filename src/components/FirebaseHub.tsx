@@ -191,7 +191,20 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
 
   // Current logged in user profile sync listener
   useEffect(() => {
+    let activeUnsubs: Array<() => void> = [];
+    const cleanupSnapshotListeners = () => {
+      activeUnsubs.forEach((fn) => {
+        try { fn(); } catch {}
+      });
+      activeUnsubs = [];
+    };
+
+    let isEffectDisposed = false;
+
     const unsubAuth = onAuthStateChanged(auth, async (currUser) => {
+      cleanupSnapshotListeners();
+      if (isEffectDisposed) return;
+
       if (currUser) {
         const isPasswordProvider = currUser.providerData.some(p => p.providerId === "password");
         if (isPasswordProvider && !currUser.emailVerified) {
@@ -227,6 +240,8 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
         } catch (deviceErr) {
           logFirestoreError(deviceErr, OperationType.UPDATE, `users/${currUser.uid}`);
         }
+
+        if (isEffectDisposed) return;
 
         // Sync user profile document from Firestore with robust error handler
         const unsubDoc = onSnapshot(userRef, (snap) => {
@@ -284,11 +299,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           }
         );
 
-        return () => {
-          unsubDoc();
-          unsubRooms();
-          unsubTickets();
-        };
+        activeUnsubs.push(unsubDoc, unsubRooms, unsubTickets);
       } else {
         setUser(null);
         changeProfileAndSync(null);
@@ -300,6 +311,8 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
     });
 
     return () => {
+      isEffectDisposed = true;
+      cleanupSnapshotListeners();
       unsubAuth();
     };
   }, []);
@@ -749,6 +762,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
         },
         body: JSON.stringify({ message: ticket.message, userEmail: ticket.userEmail })
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const resData = await res.json();
       setAiDrafts(prev => ({ ...prev, [ticket.id]: resData.draft || "Hello dear! We have checked your billing, and reinstated your premium channel manually. Feel cozy watching!" }));
     } catch (e) {
@@ -1043,7 +1057,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
             <div className="text-center pt-2">
               <span 
                 onClick={() => { setError(null); setSuccessMsg(null); setAuthMode(authMode === "signup" ? "login" : "signup"); }}
-                className="text-xs text-rose-500 hover:underline cursor-pointer"
+                className="text-xs text-amber-400 hover:underline cursor-pointer"
               >
                 {authMode === "signup" ? "Already have an account? Log In" : "New member? Sign up & Get Trial"}
               </span>
@@ -1070,7 +1084,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
       {/* Top Banner Auth status bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between border-b border-white/5 pb-4 gap-4">
         <div className="flex items-center space-x-3">
-          <div className="w-12 h-12 bg-gradient-to-tr from-rose-500 to-pink-600 rounded-full flex items-center justify-center border border-pink-400/30 shadow-lg shadow-rose-950/20">
+          <div className="w-12 h-12 bg-gradient-to-tr from-amber-500 to-amber-500 rounded-full flex items-center justify-center border border-amber-400/30 shadow-lg shadow-amber-500/25">
             <UserIcon className="w-6 h-6 text-white" />
           </div>
           <div>
@@ -1102,14 +1116,14 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 </div>
                 <div className="w-px h-4 bg-white/10"></div>
                 <div className="flex items-center space-x-1.5">
-                  <Clock className="w-4 h-4 text-rose-500" />
+                  <Clock className="w-4 h-4 text-amber-400" />
                   <span className="text-gray-300 font-sans font-medium">{subState.status} ({subState.daysLeft} Days)</span>
                 </div>
               </div>
 
               <button 
                 onClick={() => signOut(auth)}
-                className="p-2.5 bg-white/5 hover:bg-rose-950/20 hover:text-red-400 hover:border-red-500/20 rounded-xl border border-white/5 text-gray-300 text-xs font-bold transition-all flex items-center space-x-2 cursor-pointer"
+                className="p-2.5 bg-white/5 hover:bg-amber-500/25 hover:text-red-400 hover:border-red-500/20 rounded-xl border border-white/5 text-gray-300 text-xs font-bold transition-all flex items-center space-x-2 cursor-pointer"
                 title="Log out of site"
               >
                 <LogOut className="w-4 h-4" />
@@ -1135,7 +1149,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           {/* Custom music playlists container */}
           <div className="bg-neutral-950/40 p-5 rounded-2xl border border-white/5 space-y-4">
             <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center space-x-2 font-display">
-              <FolderHeart className="w-4 h-4 text-blue-400" />
+              <FolderHeart className="w-4 h-4 text-amber-400" />
               <span>Personal Music Playlists ({playlists.length}/8)</span>
             </h4>
             <p className="text-[11px] text-gray-400 leading-relaxed">
@@ -1149,11 +1163,11 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                   placeholder="Insert playlist title (e.g. DJ Afro Mixes)..."
                   value={newPlaylistName}
                   onChange={(e) => setNewPlaylistName(e.target.value)}
-                  className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-full placeholder-gray-500"
+                  className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full placeholder-gray-500"
                 />
                 <button 
                   onClick={handleCreatePlaylist}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-4 py-2 rounded-xl font-bold flex items-center space-x-1.5 transition-all cursor-pointer shadow-lg shadow-blue-700/20"
+                  className="bg-amber-500 hover:bg-amber-600 text-black text-xs px-4 py-2 rounded-xl font-bold flex items-center space-x-1.5 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Create</span>
@@ -1172,7 +1186,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                     {p.songs.length > 0 && (
                       <button 
                         onClick={() => onPlaySong(p.songs[0])}
-                        className="px-2.5 py-1.5 bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-bold rounded-lg transition-all flex items-center space-x-1"
+                        className="px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500 text-amber-400 hover:text-white text-[10px] font-bold rounded-lg transition-all flex items-center space-x-1"
                         title="Stream entire track session"
                       >
                         <Play className="w-3 h-3 fill-current" />
@@ -1195,7 +1209,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           {/* Social Sync watch coupling room sync */}
           <div className="bg-neutral-950/40 p-5 rounded-2xl border border-white/5 space-y-4">
             <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center space-x-2 font-display">
-              <Activity className="w-4 h-4 text-rose-500" />
+              <Activity className="w-4 h-4 text-amber-400" />
               <span>Coupled Real-time Synchronization (Sync-Play)</span>
             </h4>
             <p className="text-[11px] text-gray-400 leading-relaxed">
@@ -1208,20 +1222,20 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 placeholder="Insert room ID to join Coupled Watching session..."
                 value={joiningRoomId}
                 onChange={(e) => setJoiningRoomId(e.target.value)}
-                className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-rose-500 w-full placeholder-gray-500"
+                className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full placeholder-gray-500"
               />
               <button 
                 onClick={handleJoinRoom}
-                className="bg-rose-600 hover:bg-rose-700 text-white text-xs px-4 py-2 rounded-xl font-bold transition-all cursor-pointer shadow-lg shadow-rose-700/20"
+                className="bg-amber-500 hover:bg-amber-400 text-black text-xs px-4 py-2 rounded-xl font-bold transition-all cursor-pointer shadow-lg shadow-amber-500/20"
               >
                 Join Room
               </button>
             </div>
 
             {activeRoom ? (
-              <div className="p-4 bg-rose-950/10 border border-rose-500/20 rounded-xl space-y-2.5 animate-fadeIn">
+              <div className="p-4 bg-amber-500/25 border border-amber-500/20 rounded-xl space-y-2.5 animate-fadeIn">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs font-bold text-rose-400">Successfully Joined Coupled Room!</span>
+                  <span className="text-xs font-bold text-amber-400">Successfully Joined Coupled Room!</span>
                   <button onClick={handleLeaveRoom} className="p-1 px-2.5 bg-white/5 hover:bg-red-600 hover:text-white rounded-lg text-[10px] text-gray-400 transition-all">
                     Leave
                   </button>
@@ -1236,10 +1250,10 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                   <div className="pt-2 border-t border-white/5 mt-2 space-y-1 text-left">
                     <p className="text-[9px] font-mono text-gray-400 uppercase tracking-widest block">Invite viewers to sync:</p>
                     <div className="flex items-center space-x-1 bg-black/40 border border-white/5 rounded-lg p-1">
-                      <p className="text-[10px] font-mono text-rose-400 truncate flex-grow pl-1">{getAppOrigin()}/?room={activeRoom.id}</p>
+                      <p className="text-[10px] font-mono text-amber-400 truncate flex-grow pl-1">{getAppOrigin()}/?room={activeRoom.id}</p>
                       <button 
                         onClick={() => handleCopyLink(activeRoom.id)}
-                        className="p-1 px-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-[9px] font-bold transition-all flex items-center space-x-1 shrink-0 cursor-pointer"
+                        className="p-1 px-2.5 bg-amber-500 hover:bg-amber-400 text-white rounded-md text-[9px] font-bold transition-all flex items-center space-x-1 shrink-0 cursor-pointer"
                       >
                         {copiedLink ? <Check className="w-2.5 h-2.5" /> : <Link className="w-2.5 h-2.5" />}
                         <span>{copiedLink ? "Copied!" : "Copy"}</span>
@@ -1253,7 +1267,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 <p className="text-xs text-gray-300 font-bold">Or Host a new Coupling Room directly:</p>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <select 
-                    className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-rose-500 flex-grow"
+                    className="bg-neutral-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 flex-grow"
                     onChange={(e) => {
                       const val = e.target.value;
                       const selected = moviesList.find(m => String(m.id || m.title) === val);
@@ -1265,7 +1279,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                   >
                     <option value="" disabled>--- Choose Movie or Show to Host ---</option>
                     {moviesList && moviesList.map((m, idx) => (
-                      <option key={m.id || idx} value={m.id || m.title}>{m.title || m.name || "Untitled Video"}</option>
+                      <option key={`${m.id || "movie"}_${idx}`} value={m.id || m.title}>{m.title || m.name || "Untitled Video"}</option>
                     ))}
                   </select>
                   <button 
@@ -1276,7 +1290,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                       }
                       handleCreateRoom(selectedHostMovie, "movie");
                     }}
-                    className="bg-rose-600 hover:bg-rose-700 text-white text-xs px-4 py-2 rounded-xl font-bold transition-all cursor-pointer shadow-lg shadow-rose-700/20 whitespace-nowrap"
+                    className="bg-amber-500 hover:bg-amber-400 text-black text-xs px-4 py-2 rounded-xl font-bold transition-all cursor-pointer shadow-lg shadow-amber-500/20 whitespace-nowrap"
                   >
                     Host Room 🎬
                   </button>
@@ -1344,7 +1358,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
       {profile && profile.role === "customer" && (
         <div className="bg-neutral-950/40 border border-white/5 p-5 rounded-2xl space-y-4">
           <h4 className="text-sm font-black text-white uppercase tracking-wider font-display flex items-center space-x-2">
-            <MessageSquare className="w-4 h-4 text-blue-400" />
+            <MessageSquare className="w-4 h-4 text-amber-400" />
             <span>Customer Service Care Ticket Portal</span>
           </h4>
           <p className="text-[11px] text-gray-400">
@@ -1357,9 +1371,9 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
               placeholder="State your problem here (e.g., Music player skips mix tracks or season trailer failed)..."
               value={supportMessage}
               onChange={(e) => setSupportMessage(e.target.value)}
-              className="bg-neutral-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-full placeholder-gray-500"
+              className="bg-neutral-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full placeholder-gray-500"
             />
-            <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-4 rounded-xl font-bold shadow-lg shadow-blue-700/10 cursor-pointer">
+            <button type="submit" className="bg-amber-500 hover:bg-amber-600 text-black text-xs px-4 rounded-xl font-bold shadow-lg shadow-amber-500/10 cursor-pointer">
               Send Ticket
             </button>
           </form>
@@ -1373,8 +1387,8 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 </div>
                 <p className="text-xs text-gray-200 font-medium">Q: {t.message}</p>
                 {t.response && (
-                  <div className="p-2.5 bg-blue-950/20 border border-blue-500/10 rounded-lg text-xs text-gray-300 font-sans italic space-y-1">
-                    <span className="font-bold text-[10px] text-blue-400 uppercase font-mono tracking-wider flex items-center gap-1">
+                  <div className="p-2.5 bg-neutral-900/20 border border-amber-500/10 rounded-lg text-xs text-gray-300 font-sans italic space-y-1">
+                    <span className="font-bold text-[10px] text-amber-400 uppercase font-mono tracking-wider flex items-center gap-1">
                       <Bot className="w-3.5 h-3.5" />
                       Representative Response:
                     </span>
@@ -1441,11 +1455,11 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 <div className="bg-neutral-900 border border-white/5 p-4 rounded-xl space-y-2.5">
                   <span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold block font-mono">Google Workspace integrations</span>
                   <div className="grid grid-cols-1 gap-1.5 font-sans">
-                    <a href="https://meet.google.com" target="_blank" rel="noreferrer" className="flex items-center space-x-2 text-xs text-rose-400 hover:text-white hover:underline transition-all">
+                    <a href="https://meet.google.com" target="_blank" rel="noreferrer" className="flex items-center space-x-2 text-xs text-amber-400 hover:text-white hover:underline transition-all">
                       <Video className="w-3.5 h-3.5" />
                       <span>Launch Google Meet Video Call</span>
                     </a>
-                    <a href="https://chat.google.com" target="_blank" rel="noreferrer" className="flex items-center space-x-2 text-xs text-blue-400 hover:text-white hover:underline transition-all">
+                    <a href="https://chat.google.com" target="_blank" rel="noreferrer" className="flex items-center space-x-2 text-xs text-amber-400 hover:text-white hover:underline transition-all">
                       <MessageSquare className="w-3.5 h-3.5" />
                       <span>Ping Supervisor via Google Chat</span>
                     </a>
@@ -1476,7 +1490,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                           <button 
                             onClick={() => handleDraftAiSupportResponse(ticket)}
                             disabled={draftingTicketId === ticket.id}
-                            className="bg-blue-600/20 hover:bg-blue-600 font-bold hover:text-white border border-blue-500/20 text-blue-400 text-[10px] px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center space-x-1"
+                            className="bg-amber-500/20 hover:bg-amber-500 font-bold hover:text-white border border-amber-500/20 text-amber-400 text-[10px] px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center space-x-1"
                           >
                             <Bot className="w-3.5 h-3.5" />
                             <span>{draftingTicketId === ticket.id ? "Analyzing watch history..." : "Generate AI-CoPilot Recommended Answer"}</span>
@@ -1484,7 +1498,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                         </div>
 
                         {aiDrafts[ticket.id] && (
-                          <div className="p-3 bg-blue-950/20 border border-blue-500/10 rounded-lg space-y-2 font-sans animate-fadeIn">
+                          <div className="p-3 bg-neutral-900/20 border border-amber-500/10 rounded-lg space-y-2 font-sans animate-fadeIn">
                             <p className="text-[11px] text-gray-300 italic">" {aiDrafts[ticket.id]} "</p>
                             <div className="flex gap-2">
                               <button 
@@ -1612,7 +1626,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <h5 className="text-xs font-black text-white uppercase tracking-wider flex items-center space-x-2 font-display">
-                  <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                  <span className="w-2 h-2 rounded-full bg-amber-500"></span>
                   <span>🔐 Master User Session Directory & History Log</span>
                 </h5>
                 <p className="text-[10px] text-gray-500">View real-time heartbeats and active profiles of all users.</p>
@@ -1684,7 +1698,13 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                     
                     {p.screenshotUrl && (
                       <div className="relative group text-center bg-black/40 p-1.5 rounded-lg border border-white/5">
-                        <img src={p.screenshotUrl} alt="MPESA Screenshot" className="max-h-24 mx-auto rounded border border-white/10" />
+                        <img
+                          src={p.screenshotUrl}
+                          alt="MPESA Screenshot"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                          className="max-h-24 mx-auto rounded border border-white/10"
+                        />
                         <span className="text-[9px] text-gray-500 block mt-1">Review MPESA Receipt text snippet</span>
                       </div>
                     )}
@@ -1708,7 +1728,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
             {/* Employee applications approval / active staff queue */}
             <div className="bg-neutral-900 border border-white/5 p-4 rounded-xl space-y-3.5">
               <h5 className="text-xs font-black text-white uppercase tracking-wider flex items-center space-x-1.5 font-display">
-                <Users className="w-4 h-4 text-blue-400" />
+                <Users className="w-4 h-4 text-amber-400" />
                 <span>Employee Staff Manager ({adminUsers.filter(u => u.role === "employee").length} Registered)</span>
               </h5>
 
@@ -1782,7 +1802,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
             </button>
 
             <div className="text-center space-y-1">
-              <h3 className="text-xl font-black text-rose-500 font-display flex items-center justify-center space-x-2">
+              <h3 className="text-xl font-black text-amber-400 font-display flex items-center justify-center space-x-2">
                 <Sparkles className="w-5 h-5 animate-pulse" />
                 <span>MOVIE ARENA AUTH CORE</span>
               </h3>
@@ -1822,7 +1842,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                   Send Password Reset Link
                 </button>
                 <div className="text-center">
-                  <span onClick={() => setAuthMode("login")} className="text-xs text-rose-500 hover:underline cursor-pointer">Back to Login</span>
+                  <span onClick={() => setAuthMode("login")} className="text-xs text-amber-400 hover:underline cursor-pointer">Back to Login</span>
                 </div>
               </div>
             ) : (
@@ -1895,7 +1915,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                   <div className="flex justify-between items-center mb-1.5">
                     <label className="block text-[10px] text-gray-400 font-bold uppercase">Secret Password</label>
                     {authMode === "login" && (
-                      <span onClick={() => setAuthMode("forgot")} className="text-[10px] text-rose-500 hover:underline cursor-pointer">Forgot?</span>
+                      <span onClick={() => setAuthMode("forgot")} className="text-[10px] text-amber-400 hover:underline cursor-pointer">Forgot?</span>
                     )}
                   </div>
                   <div className="relative">
@@ -1976,7 +1996,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
                 <div className="text-center">
                   <span 
                     onClick={() => setAuthMode(authMode === "signup" ? "login" : "signup")}
-                    className="text-xs text-rose-500 hover:underline cursor-pointer transition-all"
+                    className="text-xs text-amber-400 hover:underline cursor-pointer transition-all"
                   >
                     {authMode === "signup" ? "Already have an account? Log In" : "New member? Sign up and get free Trial"}
                   </span>

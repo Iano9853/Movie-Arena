@@ -233,7 +233,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
       {/* Netflix Season Bar Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
         <div className="flex items-center space-x-3">
-          <div className="p-2 bg-red-650/20 border border-red-500/30 rounded-xl text-red-400">
+          <div className="p-2 bg-red-600/20 border border-red-500/30 rounded-xl text-red-400">
             <Tv className="w-5 h-5" />
           </div>
           <div>
@@ -353,7 +353,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
               setExtraEpisodesCount(prev => prev + 25);
               setEpisodeBatchFilter("all");
             }}
-            className="px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all bg-blue-600/30 hover:bg-blue-600 border border-blue-500/40 text-blue-200 hover:text-white"
+            className="px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all bg-amber-500/30 hover:bg-amber-500 border border-amber-500/40 text-amber-300 hover:text-white"
             title="Reveal 25 more episodes for this series"
           >
             +25 Episodes
@@ -363,7 +363,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
               setExtraEpisodesCount(prev => prev + 50);
               setEpisodeBatchFilter("all");
             }}
-            className="px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all bg-fuchsia-600/30 hover:bg-fuchsia-600 border border-fuchsia-500/40 text-fuchsia-200 hover:text-white"
+            className="px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all bg-amber-500/30 hover:bg-amber-500 border border-amber-500/40 text-amber-300 hover:text-white"
             title="Reveal 50 more episodes (Anime/Cartoon Mode)"
           >
             +50 Episodes
@@ -444,6 +444,8 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                     src={stillImage}
                     alt={ep.name || `Episode ${epNum}`}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
 
@@ -454,11 +456,11 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                       onPlayEpisode(selectedSeason, epNum);
                     }}
                     className={`absolute inset-0 flex items-center justify-center bg-black/40 transition-all duration-200 ${
-                      isCurrentSelected ? "opacity-100 bg-red-950/40" : "opacity-0 group-hover:opacity-100"
+                      isCurrentSelected ? "opacity-100 bg-amber-950/40" : "opacity-0 group-hover:opacity-100"
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-full bg-red-650 hover:bg-red-500 text-white flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform">
-                      <Play className="w-4 h-4 fill-white ml-0.5" />
+                    <div className="w-10 h-10 rounded-full bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform">
+                      <Play className="w-4 h-4 fill-black ml-0.5" />
                     </div>
                   </div>
 
@@ -543,7 +545,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                           e.stopPropagation();
                           onPlayEpisode(selectedSeason, epNum);
                         }}
-                        className="py-1.5 px-3 bg-red-650 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition-all flex items-center space-x-1 shadow-md hover:scale-105 active:scale-95 cursor-pointer"
+                        className="py-1.5 px-3 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition-all flex items-center space-x-1 shadow-md hover:scale-105 active:scale-95 cursor-pointer"
                         title={`Play S${selectedSeason} E${epNum}`}
                       >
                         <Play className="w-3 h-3 fill-white" />
@@ -555,7 +557,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                           e.stopPropagation();
                           onDownloadEpisode(selectedSeason, epNum);
                         }}
-                        className="p-1.5 bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-cyan-400 rounded-lg text-xs transition-all border border-white/10 cursor-pointer"
+                        className="p-1.5 bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-amber-400 rounded-lg text-xs transition-all border border-white/10 cursor-pointer"
                         title={`Download S${selectedSeason} E${epNum}`}
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -575,7 +577,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                     {overviewText.length > 120 && (
                       <button
                         onClick={(e) => toggleExpand(epNum, e)}
-                        className="text-[10px] font-mono text-cyan-400 hover:text-cyan-300 font-bold mt-0.5 inline-flex items-center gap-0.5 cursor-pointer"
+                        className="text-[10px] font-mono text-amber-400 hover:text-amber-300 font-bold mt-0.5 inline-flex items-center gap-0.5 cursor-pointer"
                       >
                         <span>{isExpanded ? "Show Less" : "Read More"}</span>
                         {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -590,11 +592,11 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
       </div>
 
       {/* Manual Episode Force-Loader (for newly aired episodes unindexed by TMDB) */}
-      <div className="mt-4 bg-cyan-950/20 border border-cyan-500/20 rounded-2xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-sans">
+      <div className="mt-4 bg-neutral-900/20 border border-amber-500/20 rounded-2xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-sans">
         <div className="space-y-0.5 text-center sm:text-left">
           <div className="flex items-center justify-center sm:justify-start space-x-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="text-[11px] font-bold text-cyan-300 uppercase tracking-wide">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wide">
               Force-Load Newly Aired Episodes
             </span>
           </div>
@@ -626,7 +628,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
           </div>
           <button
             onClick={() => onPlayEpisode(customSeasonInput, customEpisodeInput)}
-            className="px-4 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center space-x-1.5 shrink-0 shadow-md active:scale-95"
+            className="px-4 py-1.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center space-x-1.5 shrink-0 shadow-md active:scale-95"
           >
             <Play className="w-3 h-3 fill-white" />
             <span>Launch</span>

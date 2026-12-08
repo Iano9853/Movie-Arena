@@ -8,6 +8,7 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { execFile, spawn } from "child_process";
 import fs from "fs";
+import { Readable } from "stream";
 import {
   getFallbackMoviesPopular,
   getFallbackTvPopular,
@@ -1648,11 +1649,11 @@ const STREAM_HEALTH_TARGETS = [
   { id: "vidsrc_fast", host: "vidsrc.sh", url: "https://vidsrc.sh/embed/movie/533535/" },
   { id: "autoembed", host: "player.autoembed.me", url: "https://player.autoembed.me/embed/movie/533535" },
   { id: "vidfast", host: "vidfast.vc", url: "https://vidfast.vc/movie/533535?autoPlay=true" },
-  { id: "twoembed", host: "www.2embed.skin", url: "https://www.2embed.skin/embed/533535" },
+  { id: "twoembed", host: "www.2embed.cc", url: "https://www.2embed.cc/embed/533535" },
   { id: "nontongo", host: "www.nontongo.win", url: "https://www.nontongo.win/embed/movie/533535" },
   { id: "vidrock", host: "vidrock.net", url: "https://vidrock.net/embed/movie/533535" },
   { id: "vidsrc_to", host: "vidsrc.to", url: "https://vidsrc.to/embed/movie/533535" },
-  { id: "moviesapi", host: "moviesapi.to", url: "https://moviesapi.to/movie/533535" }
+  { id: "moviesapi", host: "bingeapi.st", url: "https://bingeapi.st/embed/movie/533535" }
 ] as const;
 
 interface StreamNodeStatus {
@@ -2606,6 +2607,33 @@ app.get("/api/highschool/search", async (req, res) => {
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
     const fb = await getFallbackHighSchool(Number(page) || 1, "all", query);
+    return res.json({ configured: true, fallback: true, results: fb });
+  }
+});
+
+app.get("/api/movies/trending", async (req, res) => {
+  const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+  try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackMoviesPopular({ page });
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    const url = `https://api.themoviedb.org/3/trending/movie/week?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${page}`;
+    const r = await fetch(url);
+    if (!r.ok) {
+      const fb = await getFallbackMoviesPopular({ page });
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    const data = await r.json();
+    const list = (data.results || []).map((m: any) => ({ ...m, media_type: "movie" })).filter((m: any) => isMovieReleased(m.release_date));
+    if (list.length === 0) {
+      const fb = await getFallbackMoviesPopular({ page });
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    return res.json({ configured: true, results: list });
+  } catch (error: any) {
+    console.error("[Trending Movies Error]:", error?.message || error);
+    const fb = await getFallbackMoviesPopular({ page });
     return res.json({ configured: true, fallback: true, results: fb });
   }
 });
@@ -10521,14 +10549,27 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "bein_sports_usa_live",
-    name: "beIN Sports Live HD",
+    name: "beIN Sports XTRA HD",
     group: "Sports Network 🏆",
     logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+    streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
     category: "Sports",
-    country: "US",
+    country: "INT",
     servers: {
-      server1: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+      server1: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
+      server2: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "cbs_golazo_network_live",
+    name: "World of Freesports EU HD",
+    group: "UEFA & Serie A Live 🏆",
+    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+    category: "Sports",
+    country: "EU",
+    servers: {
+      server1: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
       server2: "https://bein-xtra-bein.amagi.tv/playlist.m3u8"
     }
   },
@@ -10542,20 +10583,33 @@ const BULLETPROOF_CHANNELS: any[] = [
     country: "INT",
     servers: {
       server1: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
-      server2: "https://d2w9q46ikgrcwx.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-of5cbk3sav3w5/v1/sysdata_s_p_a_fifa_7/samsungheadend_us/latest/main/hls/playlist.m3u8"
+      server2: "https://bein-xtra-bein.amagi.tv/playlist.m3u8"
     }
   },
   {
     id: "eurosport1_live_hd",
-    name: "Eurosport 1 Live HD",
+    name: "FTF Sports European Football HD",
     group: "Sports Network 🏆",
     logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://s7.iptv-24.net/1439/playlist.m3u8",
+    streamUrl: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
     category: "Sports",
     country: "EU",
     servers: {
-      server1: "https://s7.iptv-24.net/1439/playlist.m3u8",
-      server2: "https://s7.iptv-24.net/1452/playlist.m3u8"
+      server1: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+      server2: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "premier_sports_live_hd",
+    name: "beIN Sports English 3 HD",
+    group: "La Liga & European Cup 🏆",
+    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    streamUrl: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+    category: "Sports",
+    country: "EU",
+    servers: {
+      server1: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+      server2: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8"
     }
   },
   {
@@ -10568,20 +10622,20 @@ const BULLETPROOF_CHANNELS: any[] = [
     country: "US",
     servers: {
       server1: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
-      server2: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8"
+      server2: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8"
     }
   },
   {
     id: "fightbox_hd_live",
-    name: "FightBox Combat HD",
+    name: "SportsGrid Live Sports HD",
     group: "Sports Network 🏆",
     logo: "https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?auto=format&fit=crop&q=80&w=150",
-    streamUrl: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
+    streamUrl: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
     category: "Sports",
     country: "INT",
     servers: {
-      server1: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
-      server2: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8"
+      server1: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
+      server2: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8"
     }
   },
   {
@@ -12086,41 +12140,47 @@ async function fetchRealWorldSportsFixtures(): Promise<RealSportsFixture[]> {
 }
 
 const SPORTS_NETWORK_STREAMS = {
-  cbs_hq: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
-  cbs_golazo: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
-  eurosport1_uk: "https://s7.iptv-24.net/1439/playlist.m3u8",
-  eurosport2_uk: "https://s7.iptv-24.net/1452/playlist.m3u8",
+  cbs_hq: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
+  cbs_golazo: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+  bein_en_1: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
+  bein_en_2: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  bein_en_3: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  premier_sports_1: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+  premier_sports_2: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+  match_premier: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+  eurosport1_uk: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+  eurosport2_uk: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
   bein_xtra: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
   bein_espanol: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
-  dazn_combat: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
+  dazn_combat: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
   fox_sports_hd: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
-  bellator_mma: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8",
-  fifa_plus: "https://d2w9q46ikgrcwx.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-of5cbk3sav3w5/v1/sysdata_s_p_a_fifa_7/samsungheadend_us/latest/main/hls/playlist.m3u8",
+  bellator_mma: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
+  fifa_plus: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
   dd_sports: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
   nbc_sports: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
-  eurovision: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
-  africa24_sport: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
+  eurovision: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
+  africa24_sport: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
   redbull_tv: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
   ftf_sports: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
   crtv_lite: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8",
-  espn_ocho: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8",
+  espn_ocho: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
   nba_tv: "https://stream1.antenaplay.ro/promo/nba-meci/playlist.m3u8"
 };
 
 const VERIFIED_SPORTS_SERVERS_POOL = {
-  paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-  golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+  paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
+  golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
   eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
   eurosport2_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
   vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
-  dazn_aq: SPORTS_NETWORK_STREAMS.dazn_combat,
-  foxsports_aq: SPORTS_NETWORK_STREAMS.fox_sports_hd,
-  bellator_aq: SPORTS_NETWORK_STREAMS.bellator_mma,
-  sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
+  dazn_aq: SPORTS_NETWORK_STREAMS.premier_sports_1,
+  foxsports_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
+  bellator_aq: SPORTS_NETWORK_STREAMS.bein_en_3,
+  sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_1,
   sonyliv_hin: SPORTS_NETWORK_STREAMS.dd_sports,
-  sonyliv_tam: SPORTS_NETWORK_STREAMS.bein_xtra,
-  sonyliv_tel: SPORTS_NETWORK_STREAMS.eurovision,
-  sonyliv_kan: SPORTS_NETWORK_STREAMS.africa24_sport,
+  sonyliv_tam: SPORTS_NETWORK_STREAMS.fifa_plus,
+  sonyliv_tel: SPORTS_NETWORK_STREAMS.dazn_combat,
+  sonyliv_kan: SPORTS_NETWORK_STREAMS.fox_sports_hd,
   low: SPORTS_NETWORK_STREAMS.crtv_lite
 };
 
@@ -12196,7 +12256,7 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
       dazn_aq: SPORTS_NETWORK_STREAMS.espn_ocho,
-      sonyliv_eng: SPORTS_NETWORK_STREAMS.ftf_sports,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.eurovision,
       server1: SPORTS_NETWORK_STREAMS.nbc_sports,
       server2: SPORTS_NETWORK_STREAMS.espn_ocho,
       server3: SPORTS_NETWORK_STREAMS.fox_sports_hd,
@@ -12204,72 +12264,106 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
     };
   }
 
-  // Football leagues differentiated by region & rights broadcaster
+  // UEFA Champions League & UEFA Europa League fixtures -> rotate across CBS Golazo, beIN XTRA & beIN English 3/1
+  if (league.includes("champions") || league.includes("europa") || league.includes("uefa")) {
+    const hash = Math.abs(
+      String(fixture.id || fixture.homeTeam || "").split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+    );
+    const primaryFeed = hash % 3 === 0
+      ? SPORTS_NETWORK_STREAMS.cbs_golazo
+      : hash % 3 === 1
+        ? SPORTS_NETWORK_STREAMS.bein_xtra
+        : SPORTS_NETWORK_STREAMS.bein_en_3;
+    return {
+      ...VERIFIED_SPORTS_SERVERS_POOL,
+      paramount_aq: primaryFeed,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
+      eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      eurosport2_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
+      dazn_aq: SPORTS_NETWORK_STREAMS.premier_sports_1,
+      bellator_aq: SPORTS_NETWORK_STREAMS.bein_en_3,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_1,
+      sonyliv_tam: SPORTS_NETWORK_STREAMS.fifa_plus,
+      sonyliv_tel: SPORTS_NETWORK_STREAMS.dazn_combat,
+      server1: primaryFeed,
+      server2: SPORTS_NETWORK_STREAMS.bein_xtra,
+      server3: SPORTS_NETWORK_STREAMS.premier_sports_1,
+      server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
+    };
+  }
+
+  // La Liga & Ligue 1
   if (league.includes("la liga") || league.includes("ligue 1") || broadcaster.includes("bein")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      golazo_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
+      paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
+      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
       vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
-      dazn_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      server2: SPORTS_NETWORK_STREAMS.bein_xtra,
-      server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      server4: SPORTS_NETWORK_STREAMS.fifa_plus
+      dazn_aq: SPORTS_NETWORK_STREAMS.premier_sports_1,
+      bellator_aq: SPORTS_NETWORK_STREAMS.bein_en_3,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_1,
+      sonyliv_tam: SPORTS_NETWORK_STREAMS.fifa_plus,
+      server1: SPORTS_NETWORK_STREAMS.bein_xtra,
+      server2: SPORTS_NETWORK_STREAMS.premier_sports_1,
+      server3: SPORTS_NETWORK_STREAMS.bein_espanol,
+      server4: SPORTS_NETWORK_STREAMS.bein_en_3
     };
   }
+  // Premier League
   if (league.includes("premier league") || broadcaster.includes("nbc") || broadcaster.includes("peacock")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.nbc_sports,
       golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      dazn_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
-      sonyliv_eng: SPORTS_NETWORK_STREAMS.ftf_sports,
+      dazn_aq: SPORTS_NETWORK_STREAMS.match_premier,
+      bellator_aq: SPORTS_NETWORK_STREAMS.bein_en_3,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_1,
+      sonyliv_tam: SPORTS_NETWORK_STREAMS.bein_xtra,
       server1: SPORTS_NETWORK_STREAMS.nbc_sports,
       server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      server4: SPORTS_NETWORK_STREAMS.fifa_plus
+      server3: SPORTS_NETWORK_STREAMS.match_premier,
+      server4: SPORTS_NETWORK_STREAMS.bein_en_3
     };
   }
-  if (league.includes("serie a") || league.includes("bundesliga") || league.includes("europa")) {
+  if (league.includes("serie a") || league.includes("bundesliga")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
       paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+      golazo_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
       eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
       dazn_aq: SPORTS_NETWORK_STREAMS.eurosport2_uk,
-      sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
+      sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_3,
       server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
-      server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-      server3: SPORTS_NETWORK_STREAMS.eurosport2_uk,
-      server4: SPORTS_NETWORK_STREAMS.fifa_plus
+      server2: SPORTS_NETWORK_STREAMS.bein_xtra,
+      server3: SPORTS_NETWORK_STREAMS.eurosport1_uk,
+      server4: SPORTS_NETWORK_STREAMS.premier_sports_1
     };
   }
   if (league.includes("caf") || league.includes("afcon") || league.includes("africa")) {
     return {
       ...VERIFIED_SPORTS_SERVERS_POOL,
-      paramount_aq: SPORTS_NETWORK_STREAMS.africa24_sport,
+      paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
       sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server1: SPORTS_NETWORK_STREAMS.africa24_sport,
+      server1: SPORTS_NETWORK_STREAMS.bein_xtra,
       server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
       server3: SPORTS_NETWORK_STREAMS.fifa_plus,
-      server4: SPORTS_NETWORK_STREAMS.bein_xtra
+      server4: SPORTS_NETWORK_STREAMS.bein_en_3
     };
   }
 
   return {
     ...VERIFIED_SPORTS_SERVERS_POOL,
-    paramount_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
-    golazo_aq: SPORTS_NETWORK_STREAMS.cbs_hq,
+    paramount_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
+    golazo_aq: SPORTS_NETWORK_STREAMS.cbs_golazo,
     eurosport1_aq: SPORTS_NETWORK_STREAMS.eurosport1_uk,
     vix_espaniol_aq: SPORTS_NETWORK_STREAMS.bein_espanol,
-    dazn_aq: SPORTS_NETWORK_STREAMS.bein_xtra,
-    sonyliv_eng: SPORTS_NETWORK_STREAMS.fifa_plus,
-    server1: SPORTS_NETWORK_STREAMS.cbs_golazo,
-    server2: SPORTS_NETWORK_STREAMS.eurosport1_uk,
-    server3: SPORTS_NETWORK_STREAMS.bein_xtra,
-    server4: SPORTS_NETWORK_STREAMS.fifa_plus
+    dazn_aq: SPORTS_NETWORK_STREAMS.premier_sports_1,
+    bellator_aq: SPORTS_NETWORK_STREAMS.bein_en_3,
+    sonyliv_eng: SPORTS_NETWORK_STREAMS.bein_en_1,
+    server1: SPORTS_NETWORK_STREAMS.bein_xtra,
+    server2: SPORTS_NETWORK_STREAMS.cbs_golazo,
+    server3: SPORTS_NETWORK_STREAMS.premier_sports_1,
+    server4: SPORTS_NETWORK_STREAMS.eurosport1_uk
   };
 }
 
@@ -12434,16 +12528,39 @@ function normalizeTeamNameTokens(name: string): string[] {
 async function fetchLiveMatchServerEmbeds(home: string, away: string): Promise<any[]> {
   try {
     const now = Date.now();
+    const sportsrcKey = (process.env.SPORTSRC_API_KEY || "").trim();
     if (!sportsrcMatchListCache || now - sportsrcMatchListCache.ts > 90 * 1000) {
-      const listRes = await fetch("https://api.sportsrc.org/?data=matches&category=football", {
-        signal: AbortSignal.timeout(4000),
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-      });
-      if (listRes.ok) {
-        const listJson: any = await listRes.json();
-        const items = Array.isArray(listJson?.data) ? listJson.data : [];
-        sportsrcMatchListCache = { ts: now, data: items };
+      let items: any[] = [];
+      if (sportsrcKey) {
+        try {
+          const v3Res = await fetch("https://api.sportsrc.org/v3/?data=matches&category=football", {
+            signal: AbortSignal.timeout(4000),
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+              "X-API-KEY": sportsrcKey
+            }
+          });
+          if (v3Res.ok) {
+            const v3Json: any = await v3Res.json();
+            if (Array.isArray(v3Json?.data)) items = v3Json.data;
+          }
+        } catch {}
       }
+      if (items.length === 0) {
+        const listRes = await fetch("https://api.sportsrc.org/?data=matches&category=football", {
+          signal: AbortSignal.timeout(4000),
+          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
+        });
+        if (listRes.ok) {
+          const listJson: any = await listRes.json();
+          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+          items = (Array.isArray(listJson?.data) ? listJson.data : []).filter((m: any) => {
+            const ts = typeof m?.date === "number" ? m.date : Date.parse(String(m?.date || ""));
+            return Number.isFinite(ts) && Math.abs(now - ts) <= threeDaysMs;
+          });
+        }
+      }
+      sportsrcMatchListCache = { ts: now, data: items };
     }
     const candidates = sportsrcMatchListCache?.data || [];
     if (!candidates.length) return [];
@@ -12460,13 +12577,16 @@ async function fetchLiveMatchServerEmbeds(home: string, away: string): Promise<a
     });
     if (!matchedFixture?.id) return [];
 
-    const detailRes = await fetch(
-      `https://api.sportsrc.org/?data=detail&category=football&id=${encodeURIComponent(String(matchedFixture.id))}`,
-      {
-        signal: AbortSignal.timeout(4000),
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-      }
-    );
+    const detailUrl = sportsrcKey
+      ? `https://api.sportsrc.org/v3/?data=detail&category=football&id=${encodeURIComponent(String(matchedFixture.id))}`
+      : `https://api.sportsrc.org/?data=detail&category=football&id=${encodeURIComponent(String(matchedFixture.id))}`;
+    const detailHeaders: Record<string, string> = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" };
+    if (sportsrcKey) detailHeaders["X-API-KEY"] = sportsrcKey;
+
+    const detailRes = await fetch(detailUrl, {
+      signal: AbortSignal.timeout(4000),
+      headers: detailHeaders
+    });
     if (!detailRes.ok) return [];
     const detailJson: any = await detailRes.json();
     const sources = Array.isArray(detailJson?.data?.sources) ? detailJson.data.sources : [];
@@ -12503,7 +12623,7 @@ app.get("/api/sports/match-streams", async (req, res) => {
   }
 
   try {
-    const suffix = status === "LIVE" ? "live watchalong commentary stream" : (status === "FT" ? "highlights goals" : "preview press conference");
+    const suffix = status === "FT" ? "highlights goals" : "live stream watchalong commentary";
     const query = `${home} vs ${away} ${suffix}`.trim();
     const spParam = status === "LIVE" ? "&sp=EgJAAQ%253D%253D" : "";
     const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}${spParam}`;
@@ -13000,11 +13120,17 @@ app.get("/api/proxy-m3u8", async (req, res) => {
       }
     };
     
+    let isMasterVariantPlaylist = false;
     const rewrittenLines = lines.map(line => {
       const trimmed = line.trim();
       if (!trimmed) return "";
-      
+
       if (trimmed.startsWith("#")) {
+        if (trimmed.startsWith("#EXT-X-STREAM-INF")) {
+          isMasterVariantPlaylist = true;
+        } else if (trimmed.startsWith("#EXTINF")) {
+          isMasterVariantPlaylist = false;
+        }
         let rewrittenLine = line;
         const uriMatch = line.match(/URI="([^"]+)"/);
         if (uriMatch) {
@@ -13019,18 +13145,32 @@ app.get("/api/proxy-m3u8", async (req, res) => {
         }
         return rewrittenLine;
       }
-      
+
       const absoluteUrl = resolveUrl(trimmed);
       if (!absoluteUrl) return "";
-      if (absoluteUrl.includes(".m3u8") || absoluteUrl.includes(".m3u") || absoluteUrl.includes("m3u8")) {
+      let isSubPlaylist = isMasterVariantPlaylist;
+      isMasterVariantPlaylist = false;
+      if (!isSubPlaylist) {
+        try {
+          const pathnameLower = new URL(absoluteUrl).pathname.toLowerCase();
+          isSubPlaylist = pathnameLower.endsWith(".m3u8") || pathnameLower.endsWith(".m3u");
+        } catch {
+          isSubPlaylist = /\.m3u8?(\?|$)/i.test(absoluteUrl);
+        }
+      }
+      if (isSubPlaylist) {
         return makeProxyRef("/api/proxy-m3u8", absoluteUrl);
       }
       return makeProxyRef("/api/proxy-segment", absoluteUrl);
     });
-    
+
     res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.send(rewrittenLines.join("\n"));
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Surrogate-Control", "no-store");
+    res.status(200).send(rewrittenLines.join("\n"));
   } catch (err: any) {
     console.error("M3U8 proxy error:", err?.message || err);
     res.status(502).send("Stream playlist proxy unavailable");
@@ -13040,15 +13180,33 @@ app.get("/api/proxy-m3u8", async (req, res) => {
 app.get("/api/proxy-segment", async (req, res) => {
   const urlString = resolveProxyTarget(req);
   if (!urlString) return res.status(400).send("No URL provided or token expired");
-  
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  let upstreamStream: Readable | null = null;
+  let cleaned = false;
+  const finishCleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(timeout);
+    if (upstreamStream) {
+      try { upstreamStream.destroy(); } catch {}
+    }
+  };
+
+  req.on("close", () => {
+    if (!res.writableEnded) {
+      try { controller.abort(); } catch {}
+      finishCleanup();
+    }
+  });
+
   try {
     const safeTarget = await assertSafeExternalUrl(urlString);
     if (!safeTarget) {
+      finishCleanup();
       return res.status(403).send("Restricted or invalid target URL");
     }
-    
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
 
     const upstreamHeaders: Record<string, string> = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -13064,38 +13222,35 @@ app.get("/api/proxy-segment", async (req, res) => {
       signal: controller.signal,
       headers: upstreamHeaders
     });
-    
-    clearTimeout(timeout);
-    
+
     if (!response.ok && response.status !== 206) {
+      finishCleanup();
       return res.status(response.status).send(`Segment error ${response.status}`);
     }
 
     const clHeader = parseInt(response.headers.get("content-length") || "0", 10);
     if (clHeader > 25 * 1024 * 1024) {
       try { await response.body?.cancel(); } catch {}
+      finishCleanup();
       return res.status(413).send("Segment exceeds maximum allowed size");
     }
-    
+
+    const isKeyRequest = urlString.includes(".key") || urlString.includes("userkey") || urlString.includes("aes-key");
     let contentType = response.headers.get("content-type") || "video/MP2T";
-    if (contentType === "text/plain" || urlString.includes(".ts") || urlString.includes(".key") || urlString.includes("userkey")) {
-      if (urlString.includes(".key") || urlString.includes("userkey")) {
-        contentType = "application/octet-stream";
-      } else {
-        contentType = "video/MP2T";
-      }
+    if (contentType === "text/plain" || urlString.includes(".ts") || isKeyRequest) {
+      contentType = isKeyRequest ? "application/octet-stream" : "video/MP2T";
     }
-    
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > 25 * 1024 * 1024) {
-      return res.status(413).send("Segment exceeds maximum allowed size");
-    }
-    const nodeBuffer = Buffer.from(buffer);
 
     const shouldTranscode = req.query.transcode === "1";
     const isTsSegment = shouldTranscode && (contentType === "video/MP2T" || urlString.includes(".ts"));
 
     if (isTsSegment) {
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength > 25 * 1024 * 1024) {
+        finishCleanup();
+        return res.status(413).send("Segment exceeds maximum allowed size");
+      }
+      const nodeBuffer = Buffer.from(buffer);
       const ffmpeg = spawn("ffmpeg", [
         "-i", "pipe:0",
         "-c:v", "copy",
@@ -13110,13 +13265,16 @@ app.get("/api/proxy-segment", async (req, res) => {
 
       ffmpeg.stdout.on("data", (chunk: Buffer) => { chunks.push(chunk); });
       ffmpeg.on("close", (code) => {
-        if (killed) return;
+        finishCleanup();
+        if (killed || res.headersSent) return;
         res.setHeader("Content-Type", "video/MP2T");
         res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Cache-Control", "public, max-age=60");
         res.send(code === 0 ? Buffer.concat(chunks) : nodeBuffer);
       });
       ffmpeg.on("error", () => {
-        if (killed) return;
+        finishCleanup();
+        if (killed || res.headersSent) return;
         res.setHeader("Content-Type", "video/MP2T");
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.send(nodeBuffer);
@@ -13127,19 +13285,63 @@ app.get("/api/proxy-segment", async (req, res) => {
       });
       ffmpeg.stdin.write(nodeBuffer);
       ffmpeg.stdin.end();
+      return;
+    }
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range");
+    res.setHeader("Accept-Ranges", response.headers.get("accept-ranges") || "bytes");
+    if (isKeyRequest) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Pragma", "no-cache");
     } else {
-      res.setHeader("Content-Type", contentType);
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Accept-Ranges", response.headers.get("accept-ranges") || "bytes");
-      const contentRange = response.headers.get("content-range");
-      if (contentRange) {
-        res.setHeader("Content-Range", contentRange);
+      res.setHeader("Cache-Control", "public, max-age=60");
+    }
+    const contentLengthHeader = response.headers.get("content-length");
+    if (contentLengthHeader) {
+      res.setHeader("Content-Length", contentLengthHeader);
+    }
+    const contentRange = response.headers.get("content-range");
+    if (contentRange) {
+      res.setHeader("Content-Range", contentRange);
+    }
+
+    if (response.body) {
+      res.status(response.status === 206 ? 206 : 200);
+      upstreamStream = Readable.fromWeb(response.body as any);
+      let totalBytes = 0;
+      upstreamStream.on("data", (chunk: Buffer) => {
+        totalBytes += chunk.length;
+        if (totalBytes > 25 * 1024 * 1024) {
+          try { controller.abort(); } catch {}
+          finishCleanup();
+          if (!res.writableEnded) res.end();
+        }
+      });
+      upstreamStream.on("end", () => {
+        finishCleanup();
+        if (!res.writableEnded) res.end();
+      });
+      upstreamStream.on("error", () => {
+        finishCleanup();
+        if (!res.writableEnded) res.end();
+      });
+      upstreamStream.pipe(res);
+    } else {
+      const buffer = await response.arrayBuffer();
+      finishCleanup();
+      if (buffer.byteLength > 25 * 1024 * 1024) {
+        return res.status(413).send("Segment exceeds maximum allowed size");
       }
-      res.status(response.status === 206 ? 206 : 200).send(nodeBuffer);
+      res.status(response.status === 206 ? 206 : 200).send(Buffer.from(buffer));
     }
   } catch (err: any) {
-    console.error("Segment proxy error:", err?.message || err);
-    res.status(502).send("Stream segment proxy unavailable");
+    finishCleanup();
+    if (!res.headersSent) {
+      console.error("Segment proxy error:", err?.message || err);
+      res.status(502).send("Stream segment proxy unavailable");
+    }
   }
 });
 

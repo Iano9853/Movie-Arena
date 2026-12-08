@@ -69,13 +69,15 @@ html.light-theme .bg-\[\#05060a\],
 html.light-theme .bg-\[\#07080c\],
 html.light-theme .bg-\[\#07080d\],
 html.light-theme .bg-\[\#0d0e16\],
-html.light-theme .bg-\[\#0d1017\] {
+html.light-theme .bg-\[\#0d1017\],
+html.light-theme .bg-\[\#0d1018\] {
   background-color: #ffffff !important;
   color: #090a0f !important;
 }
 
 html.light-theme .bg-neutral-900,
-html.light-theme .bg-neutral-850 {
+html.light-theme .bg-neutral-850,
+html.light-theme .bg-\[\#131826\] {
   background-color: #f4f4f7 !important;
   color: #090a0f !important;
 }

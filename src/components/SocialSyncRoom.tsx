@@ -453,7 +453,9 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       (snap) => {
         setRoomUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       },
-      () => {}
+      (err) => {
+        console.warn("[Room Members Listener Error]", err?.message || err);
+      }
     );
 
     const chatsQ = query(collection(db, "rooms", activeRoomId, "chats"), orderBy("timestamp", "asc"), limit(120));
@@ -467,7 +469,9 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
           }))
         );
       },
-      () => {}
+      (err) => {
+        console.warn("[Room Chats Listener Error]", err?.message || err);
+      }
     );
 
     return () => {
@@ -506,7 +510,9 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
           }
         }
       },
-      () => {}
+      (err) => {
+        console.warn("[TV Receiver Sync Error]", err?.message || err);
+      }
     );
     return () => unsubTv();
   }, [mode, tvPairingCode]);
@@ -718,6 +724,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
         ? `/api/arena-tv/episode-stream?title=${encodeURIComponent(title)}&season=${roomData.season || 1}&episode=${roomData.episode || 1}`
         : `/api/movies/sandbox-fallback?title=${encodeURIComponent(title)}&type=movie`;
       const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setMirrorData({
         loading: false,
@@ -1030,7 +1037,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   type="button"
                   onClick={() => setHubTab("party")}
                   className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    hubTab === "party" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-white"
+                    hubTab === "party" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -1040,7 +1047,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   type="button"
                   onClick={() => setHubTab("cast")}
                   className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    hubTab === "cast" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-white"
+                    hubTab === "cast" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   <Tv className="w-3.5 h-3.5" />
@@ -1102,6 +1109,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                         "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=200&q=70"
                       }
                       alt={selectedMovie.title || selectedMovie.name || "Selected"}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=200&q=70"; }}
                       className="w-12 h-16 rounded-lg object-cover shrink-0 bg-zinc-900"
                     />
                     <div className="min-w-0 flex-1">
@@ -1153,6 +1161,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                                 alt={m.title || m.name || "Poster"}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                 loading="lazy"
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] text-zinc-400">
@@ -1248,7 +1257,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               </div>
 
               <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
                   <Smartphone className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
@@ -1347,7 +1356,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                 onClick={() => setShowParticipants((v) => !v)}
                 className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#141926] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5 text-cyan-400" />
+                <Users className="w-3.5 h-3.5 text-amber-400" />
                 <span>{Math.max(1, roomUsers.length)}</span>
               </button>
             </div>
@@ -1656,7 +1665,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                           >
                             <div className="aspect-[2/3] bg-zinc-900">
                               {poster ? (
-                                <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" />
+                                <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center p-1.5 text-[10px] text-center text-zinc-400">
                                   {m.title || m.name}
@@ -1966,7 +1975,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   >
                     <div className="aspect-[2/3] bg-zinc-900">
                       {poster ? (
-                        <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" />
+                        <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center p-2 text-[10px] text-center text-zinc-400">
                           {m.title || m.name}

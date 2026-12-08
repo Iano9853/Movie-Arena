@@ -71,41 +71,41 @@ export interface SportsServerOption {
 }
 
 export const SPORTS_SERVER_OPTIONS: SportsServerOption[] = [
-  { key: "paramount_aq", label: "Primary Feed", badge: "LIVE HD", quality: "1080p 60FPS", desc: "Sport & League Matched Live Sports Broadcast", language: "English" },
-  { key: "golazo_aq", label: "FIFA+ Global", badge: "FOOTBALL", quality: "1080p 60FPS", desc: "FIFA+ Global Football 24/7 Live Network", language: "English" },
-  { key: "eurosport1_aq", label: "Eurosport 1 Live", badge: "EUROPE", quality: "1080p HD", desc: "Eurosport 1 Live European Football & Tennis", language: "English / EU" },
-  { key: "eurosport2_aq", label: "Eurosport 2 Live", badge: "MULTI-SPORT", quality: "1080p HD", desc: "Eurosport 2 Alternate Match & Tourney Feed", language: "English / EU" },
+  { key: "paramount_aq", label: "beIN XTRA HD", badge: "UEFA LIVE", quality: "1080p HD", desc: "beIN Sports XTRA · Fast Cloud Relay (UEFA & La Liga)", language: "English" },
+  { key: "golazo_aq", label: "Freesports EU HD", badge: "UEFA / UCL", quality: "1080p HD", desc: "World of Freesports 24/7 European Action", language: "English" },
+  { key: "bellator_aq", label: "beIN Sports 3 HD", badge: "EPL / UCL", quality: "1080p HD", desc: "beIN Sports English 3 · Live Matches", language: "English" },
+  { key: "sonyliv_eng", label: "beIN Sports 1 HD", badge: "LA LIGA", quality: "1080p HD", desc: "beIN Sports English 1 · Alternate Feed", language: "English" },
+  { key: "dazn_aq", label: "FTF Pro Soccer", badge: "EURO CUP", quality: "1080p HD", desc: "FTF Sports HD Live Football & Track", language: "English" },
+  { key: "sonyliv_tel", label: "SportsGrid HD", badge: "SPORTS HUB", quality: "1080p HD", desc: "SportsGrid Live 24/7 Global Action Feed", language: "English" },
+  { key: "eurosport1_aq", label: "Freesports EU 2", badge: "EUROPE", quality: "1080p HD", desc: "European Multi-Sport Continuous Relay", language: "English / EU" },
+  { key: "eurosport2_aq", label: "TSN The Ocho HD", badge: "MULTI-SPORT", quality: "1080p HD", desc: "TSN The Ocho 24/7 Global Sports Feed", language: "English" },
+  { key: "sonyliv_tam", label: "FIFA+ Live HD", badge: "FIFA", quality: "1080p HD", desc: "FIFA+ Global Football Live Network", language: "English" },
   { key: "vix_espaniol_aq", label: "beIN Español", badge: "ESPAÑOL", quality: "1080p HD", desc: "beIN Sports XTRA en Español 24/7 Broadcast", language: "Español" },
-  { key: "dazn_aq", label: "FightBox HD", badge: "COMBAT", quality: "1080p 60FPS", desc: "FightBox UFC, MMA & Kickboxing 24/7", language: "English" },
-  { key: "foxsports_aq", label: "Fox Sports HD", badge: "MATCHDESK", quality: "1080p HD", desc: "Fox Sports Live Scores & Highlights Desk", language: "English" },
-  { key: "bellator_aq", label: "MMA-TV 1080p", badge: "FIGHT LIVE", quality: "1080p HD", desc: "MMA-TV Live Fight Cards & Highlights", language: "English" },
-  { key: "sonyliv_eng", label: "FIFA+ US HD", badge: "SOCCER", quality: "1080p HD", desc: "FIFA+ Official Football & Replay Stream", language: "English (US)" },
+  { key: "foxsports_aq", label: "NBC Sports NOW", badge: "EPL DESK", quality: "1080p HD", desc: "Live Match Studio & Premier League Highlights", language: "English" },
   { key: "sonyliv_hin", label: "DD Sports HD", badge: "CRICKET+", quality: "1080p HD", desc: "DD Sports Live Cricket & Multi-Sport Feed", language: "English/Hindi" },
-  { key: "sonyliv_tam", label: "beIN XTRA", badge: "LA LIGA", quality: "1080p HD", desc: "beIN Sports XTRA Global Feed", language: "English" },
-  { key: "sonyliv_tel", label: "Eurovision HD", badge: "EURO", quality: "1080p HD", desc: "Eurovision European Athletics & Tournaments", language: "English" },
-  { key: "sonyliv_kan", label: "Africa 24 Sport", badge: "CAF", quality: "720p HD", desc: "Africa 24 Live Sports & Continental News", language: "English/FR" },
+  { key: "sonyliv_kan", label: "Fox Sports Live", badge: "HIGHLIGHTS", quality: "1080p HD", desc: "Fox Sports 24/7 Live Scores & News", language: "English" },
   { key: "low", label: "Data Saver", badge: "LITE", quality: "480p LITE", desc: "Low Bandwidth Sports Relay", language: "Adaptive Lite" }
 ];
 
 export const DEFAULT_SPORTS_SERVERS: FootballMatchServers = {
-  paramount_aq: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
-  golazo_aq: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
-  eurosport1_aq: "https://s7.iptv-24.net/1439/playlist.m3u8",
-  eurosport2_aq: "https://s7.iptv-24.net/1452/playlist.m3u8",
+  paramount_aq: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
+  golazo_aq: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+  eurosport1_aq: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+  eurosport2_aq: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
   vix_espaniol_aq: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
-  dazn_aq: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
-  foxsports_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
-  bellator_aq: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8",
-  sonyliv_eng: "https://d2w9q46ikgrcwx.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-of5cbk3sav3w5/v1/sysdata_s_p_a_fifa_7/samsungheadend_us/latest/main/hls/playlist.m3u8",
+  dazn_aq: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+  foxsports_aq: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
+  bellator_aq: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  sonyliv_eng: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
   sonyliv_hin: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
-  sonyliv_tam: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-  sonyliv_tel: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
-  sonyliv_kan: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
+  sonyliv_tam: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
+  sonyliv_tel: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
+  sonyliv_kan: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
   low: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8",
-  server1: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
-  server2: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
-  server3: "https://s7.iptv-24.net/1439/playlist.m3u8",
-  server4: "https://bein-xtra-bein.amagi.tv/playlist.m3u8"
+  server1: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
+  server2: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+  server3: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  server4: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8"
 };
 
 export interface SportsTvBroadcaster {
@@ -119,19 +119,75 @@ export interface SportsTvBroadcaster {
   servers: FootballMatchServers;
 }
 
-// Segment-verified unencrypted 24/7 Live Sports Broadcaster Channels
+// Segment-verified unencrypted 24/7 Live Sports Broadcaster Channels (pure H.264 + AAC, zero MP2/HEVC/Pluto-DRM)
 export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
   {
-    id: "broadcaster_bein_usa",
-    name: "beIN Sports Live HD",
-    badge: "FOOTBALL 24/7",
-    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    id: "broadcaster_bein_sports_xtra",
+    name: "beIN SPORTS XTRA HD",
+    badge: "UEFA & LA LIGA",
+    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
     group: "beIN Sports Network",
-    streamUrl: "https://tvsen6.aynaott.com/beinsports/index.m3u8",
+    streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
     resolution: "1080p HD",
     servers: {
       ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://tvsen6.aynaott.com/beinsports/index.m3u8"
+      paramount_aq: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
+      vix_espaniol_aq: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_cbs_golazo",
+    name: "World of Freesports EU HD",
+    badge: "UEFA & MULTI-SPORT",
+    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    group: "European Sports Network",
+    streamUrl: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+    resolution: "1080p 60FPS",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8",
+      golazo_aq: "https://mainstreammedia-worldoffreesportsintl-rakuten.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_bein_en_3",
+    name: "beIN Sports English 3 HD",
+    badge: "PREMIER & LA LIGA",
+    logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150",
+    group: "beIN Sports English",
+    streamUrl: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+      bellator_aq: "http://27.124.71.27/beIN_Sports_3/index.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_bein_usa",
+    name: "beIN Sports English 1 HD",
+    badge: "UEFA & EPL LIVE",
+    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    group: "beIN Sports English",
+    streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "http://27.124.71.27/beIN_Sports_1/index.m3u8"
+    }
+  },
+  {
+    id: "broadcaster_premier_sports_1",
+    name: "FTF Pro Football Live HD",
+    badge: "LA LIGA & CUPS",
+    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    group: "European Football HD",
+    streamUrl: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+    resolution: "1080p HD",
+    servers: {
+      ...DEFAULT_SPORTS_SERVERS,
+      paramount_aq: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+      dazn_aq: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8"
     }
   },
   {
@@ -148,45 +204,17 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     }
   },
   {
-    id: "broadcaster_bein_sports_xtra",
-    name: "beIN SPORTS XTRA HD",
-    badge: "LA LIGA & LIGUE 1",
-    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
-    group: "beIN Sports Network",
-    streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-    resolution: "1080p HD",
-    servers: {
-      ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-      vix_espaniol_aq: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8"
-    }
-  },
-  {
     id: "broadcaster_eurosport1_live",
-    name: "Eurosport 1 Live HD",
+    name: "TSN The Ocho Sports HD",
     badge: "EUROPEAN ARENA",
     logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
-    group: "Eurosport Europe",
-    streamUrl: "https://s7.iptv-24.net/1439/playlist.m3u8",
+    group: "Global Sports Network",
+    streamUrl: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
     resolution: "1080p HD",
     servers: {
       ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://s7.iptv-24.net/1439/playlist.m3u8",
-      eurosport1_aq: "https://s7.iptv-24.net/1439/playlist.m3u8"
-    }
-  },
-  {
-    id: "broadcaster_eurosport2_live",
-    name: "Eurosport 2 Live HD",
-    badge: "MULTI-SPORT HD",
-    logo: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&q=80&w=150",
-    group: "Eurosport Europe",
-    streamUrl: "https://s7.iptv-24.net/1452/playlist.m3u8",
-    resolution: "1080p HD",
-    servers: {
-      ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://s7.iptv-24.net/1452/playlist.m3u8",
-      eurosport2_aq: "https://s7.iptv-24.net/1452/playlist.m3u8"
+      paramount_aq: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
+      eurosport2_aq: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8"
     }
   },
   {
@@ -218,16 +246,16 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
   },
   {
     id: "broadcaster_fightbox_hd",
-    name: "FightBox Combat & UFC Hub",
-    badge: "UFC & BOXING LIVE",
+    name: "SportsGrid Live Sports HD",
+    badge: "LIVE COVERAGE 24/7",
     logo: "https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&q=80&w=150",
-    group: "MMA, Combat & Boxing",
-    streamUrl: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
+    group: "Global Live Action",
+    streamUrl: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
     resolution: "1080p HD",
     servers: {
       ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8",
-      dazn_aq: "https://nosignal1.antenaplay.ro/hls/fightbox-hd/index.m3u8"
+      paramount_aq: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
+      sonyliv_tel: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8"
     }
   },
   {
@@ -259,41 +287,15 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
   },
   {
     id: "broadcaster_espn_ocho",
-    name: "ESPN8: The Ocho Live HD",
+    name: "TSN The Ocho Live HD",
     badge: "ALL SPORTS 24/7",
     logo: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&q=80&w=150",
-    group: "ESPN Network",
-    streamUrl: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8",
+    group: "Global Sports Network",
+    streamUrl: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
     resolution: "1080p HD",
     servers: {
       ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8"
-    }
-  },
-  {
-    id: "broadcaster_eurovision_sport",
-    name: "Eurovision Sport Live HD",
-    badge: "EUROPEAN SPORTS",
-    logo: "https://images.unsplash.com/photo-1540747737956-fd63fa261867?auto=format&fit=crop&q=80&w=150",
-    group: "European Championships",
-    streamUrl: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
-    resolution: "1080p HD",
-    servers: {
-      ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8"
-    }
-  },
-  {
-    id: "broadcaster_africa24_sport",
-    name: "Africa 24 Sport Live HD",
-    badge: "CAF & AFRICAN SPORTS",
-    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
-    group: "Africa Football & Athletics",
-    streamUrl: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
-    resolution: "1080p HD",
-    servers: {
-      ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8"
+      paramount_aq: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8"
     }
   },
   {
@@ -320,21 +322,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     servers: {
       ...DEFAULT_SPORTS_SERVERS,
       paramount_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
-      foxsports_aq: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8"
-    }
-  },
-  {
-    id: "broadcaster_mma_tv",
-    name: "MMA-TV Live Fight Channel",
-    badge: "COMBAT 24/7",
-    logo: "https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?auto=format&fit=crop&q=80&w=150",
-    group: "MMA, Combat & Boxing",
-    streamUrl: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8",
-    resolution: "1080p HD",
-    servers: {
-      ...DEFAULT_SPORTS_SERVERS,
-      paramount_aq: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8",
-      bellator_aq: "https://stream8.cinerama.uz/1226/tracks-v1a1/mono.m3u8"
+      sonyliv_kan: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8"
     }
   },
   {
@@ -401,6 +389,7 @@ export default function FootballCenter({
   const [streamError, setStreamError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "LIVE" | "UPCOMING" | "CHANNELS">("ALL");
+  const [leagueFilter, setLeagueFilter] = useState<"ALL" | "UEFA" | "PREMIER" | "LALIGA" | "EUROPA">("ALL");
   const [cheerNotice, setCheerNotice] = useState<string | null>(null);
   const [isCopiedLink, setIsCopiedLink] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -505,9 +494,9 @@ export default function FootballCenter({
     let cancelled = false;
     setIsLoadingMatchStreams(true);
     fetch(`/api/sports/match-streams?home=${encodeURIComponent(activeMatch.homeTeam)}&away=${encodeURIComponent(activeMatch.awayTeam)}&status=${encodeURIComponent(activeMatch.status)}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(data => {
-        if (!cancelled && data.success && Array.isArray(data.streams)) {
+        if (!cancelled && data?.success && Array.isArray(data.streams)) {
           setMatchStreams(data.streams);
         }
       })
@@ -573,10 +562,13 @@ export default function FootballCenter({
 
     let onWaiting: (() => void) | null = null;
     let onPlaying: (() => void) | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+    let destroyed = false;
     const video = videoRef.current;
 
     const safeStartPlayback = () => {
-      if (!video) return;
+      if (!video || destroyed) return;
       video.play().catch(() => {
         // Mobile & desktop browsers block unmuted autoplay without direct tap; start muted cleanly with an unmute overlay
         video.muted = true;
@@ -587,28 +579,45 @@ export default function FootballCenter({
 
     if (isM3u8 && video && currentStreamUrl) {
       const targetUrl = currentStreamUrl.trim();
-      const finalStreamUrl = (useProxy && targetUrl.startsWith("http"))
+      const mustProxyForHttps =
+        typeof window !== "undefined" &&
+        window.location.protocol === "https:" &&
+        targetUrl.startsWith("http://");
+      const finalStreamUrl = ((useProxy || mustProxyForHttps) && targetUrl.startsWith("http"))
         ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(targetUrl)}`
         : targetUrl;
 
       if (Hls.isSupported()) {
         let networkRetries = 0;
+        let mediaRecoveries = 0;
+        let lastTime = -1;
+        let stuckTicks = 0;
         const lowData = isDataSaver || bufferStrategy === "data_saver" || activeServer === "low";
         const hls = new Hls({
-          enableWorker: true,
+          enableWorker: false,
           lowLatencyMode: false,
-          capLevelToPlayerSize: lowData,
+          liveSyncDurationCount: 3,
+          liveMaxLatencyDurationCount: 10,
+          capLevelToPlayerSize: true,
           startLevel: lowData ? 0 : -1,
-          maxBufferLength: lowData ? 10 : 30,
-          maxMaxBufferLength: lowData ? 15 : 45,
-          backBufferLength: lowData ? 10 : 60,
-          maxBufferSize: (lowData ? 8 : 30) * 1000 * 1000,
-          manifestLoadingMaxRetry: 2,
-          manifestLoadingRetryDelay: 700,
-          levelLoadingMaxRetry: 2,
-          levelLoadingRetryDelay: 700,
-          fragLoadingMaxRetry: 3,
-          fragLoadingRetryDelay: 700
+          abrEwmaDefaultEstimate: lowData ? 600_000 : 1_200_000,
+          maxBufferLength: lowData ? 12 : 24,
+          maxMaxBufferLength: lowData ? 22 : 40,
+          backBufferLength: lowData ? 10 : 45,
+          maxBufferSize: (lowData ? 10 : 35) * 1000 * 1000,
+          maxBufferHole: 1.0,
+          nudgeOffset: 0.3,
+          nudgeMaxRetry: 15,
+          manifestLoadingMaxRetry: 6,
+          manifestLoadingTimeOut: 15000,
+          manifestLoadingRetryDelay: 800,
+          levelLoadingMaxRetry: 6,
+          levelLoadingTimeOut: 15000,
+          levelLoadingRetryDelay: 800,
+          fragLoadingMaxRetry: 6,
+          fragLoadingTimeOut: 20000,
+          fragLoadingRetryDelay: 700,
+          appendErrorMaxRetry: 6
         });
         hls.autoLevelCapping = lowData ? 1 : -1;
 
@@ -621,34 +630,109 @@ export default function FootballCenter({
           safeStartPlayback();
         });
 
+        hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          networkRetries = 0;
+          mediaRecoveries = 0;
+          stuckTicks = 0;
+          setIsBuffering(false);
+        });
+
         onWaiting = () => setIsBuffering(true);
-        onPlaying = () => setIsBuffering(false);
+        onPlaying = () => {
+          stuckTicks = 0;
+          setIsBuffering(false);
+        };
         video.addEventListener("waiting", onWaiting);
         video.addEventListener("playing", onPlaying);
 
+        // Playback progress watchdog: nudges past discontinuity buffer holes or restarts live edge load if frozen >5s
+        watchdogTimer = setInterval(() => {
+          if (destroyed || !video || video.paused || video.ended) return;
+          const ct = video.currentTime;
+          if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
+            stuckTicks++;
+            if (stuckTicks >= 2) {
+              const buffered = video.buffered;
+              let nudged = false;
+              for (let i = 0; i < buffered.length; i++) {
+                if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
+                  video.currentTime = buffered.start(i) + 0.15;
+                  safeStartPlayback();
+                  nudged = true;
+                  break;
+                }
+              }
+              if (!nudged) {
+                hls.startLoad(-1);
+                safeStartPlayback();
+              }
+              if (stuckTicks >= 5) {
+                stuckTicks = 0;
+                if (hls.currentLevel > 0) {
+                  hls.currentLevel = 0;
+                } else {
+                  hls.recoverMediaError();
+                }
+              }
+            }
+          } else {
+            stuckTicks = 0;
+            setIsBuffering(false);
+          }
+          lastTime = ct;
+        }, 2500);
+
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) {
-            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
-              networkRetries++;
-              hls.startLoad();
-            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              hls.recoverMediaError();
+          if (destroyed) return;
+
+          if (!data.fatal) {
+            if (
+              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+              data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
+            ) {
+              const buffered = video.buffered;
+              if (buffered.length > 0) {
+                const ct = video.currentTime;
+                for (let i = 0; i < buffered.length; i++) {
+                  if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
+                    video.currentTime = buffered.start(i) + 0.15;
+                    safeStartPlayback();
+                    break;
+                  }
+                }
+              }
+            }
+            return;
+          }
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+            networkRetries++;
+            const delay = Math.min(2400, 600 * networkRetries);
+            if (retryTimer) clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+              if (!destroyed && hlsRef.current === hls) {
+                hls.startLoad(-1);
+              }
+            }, delay);
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+            mediaRecoveries++;
+            hls.recoverMediaError();
+          } else {
+            hls.destroy();
+            hlsRef.current = null;
+            const flipKey = `${activeServer}:${useProxy ? "p" : "d"}`;
+            if (!mustProxyForHttps && !triedProxyFlipRef.current.has(flipKey)) {
+              triedProxyFlipRef.current.add(flipKey);
+              setUseProxy(!useProxy);
+              return;
+            }
+            failedServersRef.current.add(activeServer);
+            const allKeys = SPORTS_SERVER_OPTIONS.map(s => s.key);
+            const nextKey = allKeys.find(k => !failedServersRef.current.has(k));
+            if (nextKey) {
+              setActiveServer(nextKey);
             } else {
-              hls.destroy();
-              const flipKey = `${activeServer}:${useProxy ? "p" : "d"}`;
-              if (!triedProxyFlipRef.current.has(flipKey)) {
-                triedProxyFlipRef.current.add(flipKey);
-                setUseProxy(!useProxy);
-                return;
-              }
-              failedServersRef.current.add(activeServer);
-              const allKeys = SPORTS_SERVER_OPTIONS.map(s => s.key);
-              const nextKey = allKeys.find(k => !failedServersRef.current.has(k));
-              if (nextKey) {
-                setActiveServer(nextKey);
-              } else {
-                setStreamError("Selected relay is currently unreachable. Try another 24/7 broadcaster card or Match Highlights.");
-              }
+              setStreamError("Selected relay is currently unreachable. Try another 24/7 broadcaster card or Match Highlights.");
             }
           }
         });
@@ -664,6 +748,9 @@ export default function FootballCenter({
     }
 
     return () => {
+      destroyed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (watchdogTimer) clearInterval(watchdogTimer);
       if (video && onWaiting) video.removeEventListener("waiting", onWaiting);
       if (video && onPlaying) video.removeEventListener("playing", onPlaying);
       if (hlsRef.current) {
@@ -673,7 +760,7 @@ export default function FootballCenter({
     };
   }, [currentStreamUrl, isM3u8, useProxy, activeServer, isDataSaver, bufferStrategy]);
 
-  // Filter matches based on selectedSport, statusFilter, and searchQuery
+  // Filter matches based on selectedSport, statusFilter, leagueFilter, and searchQuery
   const filteredMatches = useMemo(() => {
     return matches.filter((match) => {
       if (selectedSport !== "all" && selectedSport !== "tv_channels") {
@@ -681,6 +768,13 @@ export default function FootballCenter({
       }
       if (statusFilter === "LIVE" && match.status !== "LIVE") return false;
       if (statusFilter === "UPCOMING" && match.status !== "UPCOMING") return false;
+      if (leagueFilter !== "ALL") {
+        const l = match.league.toLowerCase();
+        if (leagueFilter === "UEFA" && !l.includes("champions") && !l.includes("uefa")) return false;
+        if (leagueFilter === "PREMIER" && !l.includes("premier")) return false;
+        if (leagueFilter === "LALIGA" && !l.includes("la liga")) return false;
+        if (leagueFilter === "EUROPA" && !l.includes("europa")) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesQuery = 
@@ -693,7 +787,7 @@ export default function FootballCenter({
       }
       return true;
     });
-  }, [matches, selectedSport, statusFilter, searchQuery]);
+  }, [matches, selectedSport, statusFilter, leagueFilter, searchQuery]);
 
   // Handle selecting a match to inspect / stream
   const handleWatchMatch = (match: FootballMatch, preferredServer?: string) => {
@@ -1097,7 +1191,7 @@ export default function FootballCenter({
                 </button>
                 <button 
                   onClick={() => handleCheer("🧤", "SUPER SAVE")}
-                  className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-cyan-300 font-bold transition-all cursor-pointer active:scale-95"
+                  className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-amber-300 font-bold transition-all cursor-pointer active:scale-95"
                   title="Big Save!"
                 >
                   🧤 Save!
@@ -1143,7 +1237,7 @@ export default function FootballCenter({
               <div className="bg-black/50 border-t border-white/5 p-3 px-4 flex items-center gap-3 overflow-x-auto text-[11px] font-mono text-zinc-400">
                 <span className="text-emerald-400 font-bold uppercase shrink-0">Timeline:</span>
                 {activeMatch.highlights.map((h, i) => (
-                  <span key={i} className="shrink-0 bg-white/5 px-2.5 py-1 rounded-md text-zinc-300">
+                  <span key={`${activeMatch.id}-hl-${i}-${String(h).slice(0, 16)}`} className="shrink-0 bg-white/5 px-2.5 py-1 rounded-md text-zinc-300">
                     {h}
                   </span>
                 ))}
@@ -1217,6 +1311,42 @@ export default function FootballCenter({
             })}
           </div>
         </div>
+
+        {/* League Quick-Filter Strip: UEFA Champions League, Premier League, La Liga, Europa League */}
+        <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-0.5 scrollbar-thin">
+          <span className="text-[11px] font-mono font-semibold text-zinc-400 uppercase tracking-wider shrink-0">
+            Leagues:
+          </span>
+          {([
+            { id: "ALL", label: "All Leagues" },
+            { id: "UEFA", label: "UEFA Champions League" },
+            { id: "PREMIER", label: "Premier League" },
+            { id: "LALIGA", label: "La Liga" },
+            { id: "EUROPA", label: "Europa League" }
+          ] as const).map((lg) => {
+            const active = leagueFilter === lg.id;
+            return (
+              <button
+                key={lg.id}
+                type="button"
+                onClick={() => {
+                  setLeagueFilter(lg.id);
+                  if (lg.id !== "ALL") {
+                    setSelectedSport("football");
+                    if (statusFilter === "CHANNELS") setStatusFilter("ALL");
+                  }
+                }}
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                  active
+                    ? "bg-amber-500 text-black border-amber-400 shadow-sm font-bold"
+                    : "bg-white/5 hover:bg-white/10 text-zinc-300 border-white/10"
+                }`}
+              >
+                {lg.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 📺 24/7 LIVE SPORTS BROADCASTER CAROUSEL (CRICFY TV MODE) */}
@@ -1258,8 +1388,9 @@ export default function FootballCenter({
                   <img
                     src={ch.logo}
                     alt={ch.name}
-                    className="w-8 h-8 rounded-lg object-cover border border-white/10 shrink-0"
+                    className="w-8 h-8 rounded-lg object-cover border border-white/10 shrink-0 bg-neutral-900"
                     referrerPolicy="no-referrer"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                   />
                   <div className="min-w-0 flex-1">
                     <h5 className="text-xs font-black text-white truncate group-hover:text-emerald-400 transition-colors">
@@ -1355,8 +1486,9 @@ export default function FootballCenter({
                       <img
                         src={match.homeLogo}
                         alt={match.homeTeam}
-                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/10 shadow-md group-hover:scale-105 transition-transform"
+                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/10 shadow-md group-hover:scale-105 transition-transform bg-neutral-900"
                         referrerPolicy="no-referrer"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                       />
                       <span className="text-xs sm:text-sm font-black text-white leading-tight">
                         {match.homeTeam}
@@ -1386,8 +1518,9 @@ export default function FootballCenter({
                       <img
                         src={match.awayLogo}
                         alt={match.awayTeam}
-                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/10 shadow-md group-hover:scale-105 transition-transform"
+                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/10 shadow-md group-hover:scale-105 transition-transform bg-neutral-900"
                         referrerPolicy="no-referrer"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                       />
                       <span className="text-xs sm:text-sm font-black text-white leading-tight">
                         {match.awayTeam}
@@ -1397,7 +1530,7 @@ export default function FootballCenter({
 
                   {/* Match Broadcast Channel & Stadium Venue */}
                   <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 pt-1 border-t border-white/5">
-                    <span className="text-cyan-400 font-bold truncate max-w-[190px]">
+                    <span className="text-amber-400 font-bold truncate max-w-[190px]">
                       {match.tvChannel}
                     </span>
                     <span className="text-zinc-500 text-[10px]">
@@ -1429,7 +1562,7 @@ export default function FootballCenter({
                       className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center space-x-1.5 transition-all cursor-pointer shadow-lg active:scale-95 ${
                         isCurrentlyPlaying
                           ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 ring-2 ring-emerald-400/50"
-                          : "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-900/20"
+                          : "bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white shadow-emerald-900/20"
                       }`}
                     >
                       <Play className="w-3.5 h-3.5 fill-white shrink-0" />
@@ -1527,7 +1660,7 @@ export default function FootballCenter({
       </div>
 
       {/* 🦁 DISCOVER WILDLIFE DOCUMENTARIES (SECTIONS RIGHT BELOW FOOTBALL CENTER) */}
-      <div className="bg-gradient-to-r from-emerald-950/80 via-neutral-950 to-teal-950/60 border border-emerald-500/30 rounded-3xl p-6 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
+      <div className="bg-gradient-to-r from-emerald-950/80 via-neutral-950 to-[#0d1018] border border-emerald-500/30 rounded-3xl p-6 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
         <div className="space-y-1">
           <div className="inline-flex items-center space-x-1.5 px-3 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-mono text-[10px] font-black uppercase">
             <Compass className="w-3.5 h-3.5 text-emerald-400" />
@@ -1549,7 +1682,7 @@ export default function FootballCenter({
               el?.scrollIntoView({ behavior: "smooth" });
             }
           }}
-          className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black font-black text-xs uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-emerald-500/30 shrink-0 active:scale-95 flex items-center space-x-2"
+          className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-amber-500 hover:from-emerald-400 hover:to-amber-500 text-black font-black text-xs uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-emerald-500/30 shrink-0 active:scale-95 flex items-center space-x-2"
         >
           <span>Watch Documentaries 🦁</span>
         </button>

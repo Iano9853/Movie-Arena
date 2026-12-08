@@ -47,11 +47,11 @@ export default function LanguageHeaderToggle({
         type="button"
         id="header-language-toggle-btn"
         onClick={() => setIsOpen(!isOpen)}
-        className="bg-neutral-900/90 hover:bg-neutral-850 border border-white/10 text-gray-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full flex items-center space-x-1.5 cursor-pointer transition-all hover:scale-105 active:scale-95 text-xs font-bold shadow-md shadow-black/20"
+        className="bg-neutral-900/90 hover:bg-neutral-800 border border-white/10 text-gray-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full flex items-center space-x-1.5 cursor-pointer transition-all hover:scale-105 active:scale-95 text-xs font-bold shadow-md shadow-black/20"
         title="Switch UI language (Soma kwa Kiswahili, English, etc.)"
       >
         <span className="text-sm select-none">{activeLang.flag}</span>
-        <span className="font-mono text-[11px] font-black uppercase tracking-wider text-cyan-300">
+        <span className="font-mono text-[11px] font-black uppercase tracking-wider text-amber-300">
           {activeLang.code}
         </span>
         <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
@@ -70,10 +70,10 @@ export default function LanguageHeaderToggle({
             {/* Dropdown Header */}
             <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center space-x-1.5 text-xs font-bold text-white">
-                <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                <Globe className="w-3.5 h-3.5 text-amber-400" />
                 <span>UI Display Language</span>
               </div>
-              <span className="text-[9px] font-mono text-cyan-400 bg-cyan-950/80 px-1.5 py-0.5 rounded border border-cyan-800">
+              <span className="text-[9px] font-mono text-amber-400 bg-neutral-900/80 px-1.5 py-0.5 rounded border border-amber-500/35">
                 10 Languages
               </span>
             </div>
@@ -89,7 +89,7 @@ export default function LanguageHeaderToggle({
                     onClick={() => handleSelect(lang.code)}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
                       isSelected
-                        ? "bg-cyan-500/20 text-white font-extrabold border border-cyan-500/40"
+                        ? "bg-amber-500/20 text-white font-extrabold border border-amber-500/40"
                         : "text-gray-300 hover:text-white hover:bg-white/5 border border-transparent"
                     }`}
                   >
@@ -102,7 +102,7 @@ export default function LanguageHeaderToggle({
                     </div>
 
                     {isSelected && (
-                      <Check className="w-4 h-4 text-cyan-400 shrink-0 stroke-[3]" />
+                      <Check className="w-4 h-4 text-amber-400 shrink-0 stroke-[3]" />
                     )}
                   </button>
                 );

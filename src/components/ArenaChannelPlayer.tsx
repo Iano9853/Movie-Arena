@@ -83,7 +83,10 @@ export default function ArenaChannelPlayer({
   const [autoAdvanceMode, setAutoAdvanceMode] = useState<"next_episode" | "next_show">("next_episode");
 
   // Live HLS feeds state (separate feed lists for Arena TV vs Arena Kids)
-  const activeFeedList = activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS;
+  const activeFeedList = React.useMemo(
+    () => (activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS),
+    [activeChannel]
+  );
   const [selectedLiveFeed, setSelectedLiveFeed] = useState<KidsLiveStreamFeed>(activeFeedList[0]);
   const [hlsError, setHlsError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
@@ -409,6 +412,15 @@ export default function ArenaChannelPlayer({
 
     const video = videoRef.current;
     const proxiedUrl = `/api/proxy-m3u8?url=${encodeURIComponent(selectedLiveFeed.streamUrl)}`;
+    let destroyed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+    let loadedHandler: (() => void) | null = null;
+
+    const safePlay = () => {
+      if (destroyed || !video) return;
+      video.play().catch(() => {});
+    };
 
     const onWaiting = () => setIsBuffering(true);
     const onPlaying = () => setIsBuffering(false);
@@ -417,60 +429,147 @@ export default function ArenaChannelPlayer({
 
     if (Hls.isSupported()) {
       let retries = 0;
+      let mediaRecoveries = 0;
+      let lastTime = -1;
+      let stuckTicks = 0;
+
       const hls = new Hls({
-        enableWorker: true,
+        enableWorker: false,
         lowLatencyMode: false,
-        manifestLoadingMaxRetry: 2,
-        levelLoadingMaxRetry: 2,
-        fragLoadingMaxRetry: 3
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 10,
+        capLevelToPlayerSize: true,
+        abrEwmaDefaultEstimate: 1_200_000,
+        maxBufferLength: 24,
+        maxMaxBufferLength: 40,
+        backBufferLength: 45,
+        maxBufferSize: 35 * 1000 * 1000,
+        maxBufferHole: 1.0,
+        nudgeOffset: 0.3,
+        nudgeMaxRetry: 15,
+        manifestLoadingMaxRetry: 6,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingRetryDelay: 800,
+        levelLoadingMaxRetry: 6,
+        levelLoadingTimeOut: 15000,
+        levelLoadingRetryDelay: 800,
+        fragLoadingMaxRetry: 6,
+        fragLoadingTimeOut: 20000,
+        fragLoadingRetryDelay: 700,
+        appendErrorMaxRetry: 6
       });
       hlsRef.current = hls;
       hls.loadSource(proxiedUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         setIsBuffering(false);
-        video.play().catch(() => {});
+        safePlay();
       });
-      hls.on(Hls.Events.ERROR, (_ev, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 2) {
-            retries++;
-            hls.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            hls.destroy();
-            failedFeedsRef.current.add(selectedLiveFeed.id);
-            const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
-            if (fallbackFeed) {
-              setSelectedLiveFeed(fallbackFeed);
-            } else {
-              setHlsError("Live broadcast stream is temporarily busy. Switch to Full Episode Schedule or tap Reconnect Live.");
+      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        retries = 0;
+        mediaRecoveries = 0;
+        stuckTicks = 0;
+        setIsBuffering(false);
+      });
+
+      // Playback progress watchdog: nudges over buffered holes or restarts live edge load if frozen >5s
+      watchdogTimer = setInterval(() => {
+        if (destroyed || !video || video.paused || video.ended) return;
+        const ct = video.currentTime;
+        if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
+          stuckTicks++;
+          if (stuckTicks >= 2) {
+            const buffered = video.buffered;
+            let nudged = false;
+            for (let i = 0; i < buffered.length; i++) {
+              if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
+                video.currentTime = buffered.start(i) + 0.15;
+                safePlay();
+                nudged = true;
+                break;
+              }
             }
+            if (!nudged) {
+              hls.startLoad(-1);
+              safePlay();
+            }
+            if (stuckTicks >= 5) {
+              stuckTicks = 0;
+              if (hls.currentLevel > 0) {
+                hls.currentLevel = 0;
+              } else {
+                hls.recoverMediaError();
+              }
+            }
+          }
+        } else {
+          stuckTicks = 0;
+          setIsBuffering(false);
+        }
+        lastTime = ct;
+      }, 2500);
+
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (destroyed) return;
+        if (!data.fatal) {
+          if (
+            data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+            data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
+          ) {
+            const buffered = video.buffered;
+            if (buffered.length > 0) {
+              const ct = video.currentTime;
+              for (let i = 0; i < buffered.length; i++) {
+                if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
+                  video.currentTime = buffered.start(i) + 0.15;
+                  safePlay();
+                  break;
+                }
+              }
+            }
+          }
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 4) {
+          retries++;
+          const delay = Math.min(2400, 600 * retries);
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => {
+            if (!destroyed && hlsRef.current === hls) {
+              hls.startLoad(-1);
+            }
+          }, delay);
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+          mediaRecoveries++;
+          hls.recoverMediaError();
+        } else {
+          hls.destroy();
+          hlsRef.current = null;
+          failedFeedsRef.current.add(selectedLiveFeed.id);
+          const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
+          if (fallbackFeed) {
+            setSelectedLiveFeed(fallbackFeed);
+          } else {
+            setHlsError("Live broadcast stream is temporarily busy. Switch to Full Episode Schedule or tap Reconnect Live.");
           }
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      const onLoaded = () => {
+      loadedHandler = () => {
         setIsBuffering(false);
-        video.play().catch(() => {});
+        safePlay();
       };
-      video.addEventListener("loadedmetadata", onLoaded);
+      video.addEventListener("loadedmetadata", loadedHandler);
       video.src = proxiedUrl;
       video.load();
-      video.play().catch(() => {});
-      return () => {
-        video.removeEventListener("loadedmetadata", onLoaded);
-        video.removeEventListener("waiting", onWaiting);
-        video.removeEventListener("playing", onPlaying);
-        if (hlsRef.current) {
-          hlsRef.current.destroy();
-          hlsRef.current = null;
-        }
-      };
+      safePlay();
     }
 
     return () => {
+      destroyed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (watchdogTimer) clearInterval(watchdogTimer);
+      if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
       if (hlsRef.current) {
@@ -541,13 +640,13 @@ export default function ArenaChannelPlayer({
       <div
         className={`bg-gradient-to-r ${
           isKidsChannel
-            ? "from-orange-950/60 via-[#120c08] to-neutral-950 border-orange-500/30 shadow-[0_0_30px_rgba(249,115,22,0.12)]"
-            : "from-purple-950/60 via-[#0d0a1a] to-neutral-950 border-purple-500/30 shadow-[0_0_30px_rgba(168,85,247,0.12)]"
+            ? "from-[#0d1018] via-[#120c08] to-neutral-950 border-amber-500/30 shadow-[0_0_30px_rgba(249,115,22,0.12)]"
+            : "from-[#0d1018] via-[#0d0a1a] to-neutral-950 border-amber-500/30 shadow-[0_0_30px_rgba(168,85,247,0.12)]"
         } border rounded-3xl p-5 md:p-6 relative overflow-hidden`}
       >
         <div
           className={`absolute top-0 right-0 w-48 h-48 ${
-            isKidsChannel ? "bg-orange-500/10" : "bg-purple-600/10"
+            isKidsChannel ? "bg-amber-500/10" : "bg-amber-500/10"
           } rounded-full blur-3xl pointer-events-none`}
         />
 
@@ -557,20 +656,20 @@ export default function ArenaChannelPlayer({
               <span className="flex h-2.5 w-2.5 relative">
                 <span
                   className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
-                    isKidsChannel ? "bg-orange-400" : "bg-purple-400"
+                    isKidsChannel ? "bg-amber-400" : "bg-amber-400"
                   } opacity-75`}
                 />
                 <span
                   className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                    isKidsChannel ? "bg-orange-500" : "bg-purple-500"
+                    isKidsChannel ? "bg-amber-500" : "bg-amber-500"
                   }`}
                 />
               </span>
               <span
                 className={`text-[10px] ${
                   isKidsChannel
-                    ? "bg-orange-950/50 border-orange-500/40 text-orange-300"
-                    : "bg-purple-950/40 border-purple-500/40 text-purple-300"
+                    ? "bg-neutral-900/50 border-amber-500/40 text-amber-300"
+                    : "bg-neutral-900/40 border-amber-500/40 text-amber-300"
                 } border font-extrabold px-2.5 py-0.5 rounded-full font-mono uppercase tracking-wider`}
               >
                 ● 24/7 Live TV & Full-Episode Marathon
@@ -593,8 +692,8 @@ export default function ArenaChannelPlayer({
             onClick={handleSyncWithClock}
             className={`px-4 py-2 ${
               isKidsChannel
-                ? "bg-orange-600/20 hover:bg-orange-600/30 border-orange-500/40 text-orange-300"
-                : "bg-purple-600/20 hover:bg-purple-600/30 border-purple-500/40 text-purple-300"
+                ? "bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/40 text-amber-300"
+                : "bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/40 text-amber-300"
             } border hover:text-white rounded-xl text-xs font-black uppercase tracking-wide transition-all flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 shrink-0`}
             title="Sync with live station broadcast clock"
           >
@@ -611,11 +710,11 @@ export default function ArenaChannelPlayer({
               onClick={() => setActiveChannel("Arena TV")}
               className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none touch-manipulation ${
                 activeChannel === "Arena TV"
-                  ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-500/20 border-b-2 border-purple-400"
+                  ? "bg-gradient-to-r from-amber-500 to-amber-500 text-white shadow-xl shadow-amber-500/20 border-b-2 border-amber-400/40"
                   : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
               }`}
             >
-              <Tv className="w-4 h-4 text-purple-400 shrink-0" />
+              <Tv className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Arena TV 👑</span>
             </button>
 
@@ -624,11 +723,11 @@ export default function ArenaChannelPlayer({
               onClick={() => setActiveChannel("Arena Kids")}
               className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center space-x-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-xs font-black uppercase transition-all duration-300 cursor-pointer select-none touch-manipulation ${
                 activeChannel === "Arena Kids"
-                  ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-xl shadow-orange-500/20 border-b-2 border-orange-400"
+                  ? "bg-gradient-to-r from-amber-500 to-amber-500 text-white shadow-xl shadow-amber-500/20 border-b-2 border-amber-400/40"
                   : "bg-neutral-900/60 text-zinc-400 hover:text-zinc-200 border border-white/5 hover:bg-neutral-900"
               }`}
             >
-              <Smile className="w-4 h-4 text-orange-300 shrink-0" />
+              <Smile className="w-4 h-4 text-amber-300 shrink-0" />
               <span>Arena Kids 🧸</span>
             </button>
           </div>
@@ -643,8 +742,8 @@ export default function ArenaChannelPlayer({
               className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
                 broadcastMode === "live_hls"
                   ? isKidsChannel
-                    ? "bg-orange-500 text-black font-black shadow"
-                    : "bg-purple-500 text-white font-black shadow"
+                    ? "bg-amber-500 text-black font-black shadow"
+                    : "bg-amber-500 text-black font-black shadow"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -656,8 +755,8 @@ export default function ArenaChannelPlayer({
               className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
                 broadcastMode === "schedule"
                   ? isKidsChannel
-                    ? "bg-orange-500 text-black font-black shadow"
-                    : "bg-purple-500 text-white font-black shadow"
+                    ? "bg-amber-500 text-black font-black shadow"
+                    : "bg-amber-500 text-black font-black shadow"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -669,7 +768,7 @@ export default function ArenaChannelPlayer({
         {/* LIVE HLS FEED CHIPS (Available on BOTH Arena TV & Arena Kids!) */}
         {isLiveHlsMode && (
           <div className="mt-3 pt-3 border-t border-white/5 space-y-2">
-            <span className={`block text-[10px] font-mono font-bold uppercase ${isKidsChannel ? "text-orange-300" : "text-purple-300"}`}>
+            <span className={`block text-[10px] font-mono font-bold uppercase ${isKidsChannel ? "text-amber-300" : "text-amber-300"}`}>
               {isKidsChannel ? "Tap to Switch Kids Channel:" : "Tap to Switch Nick & Family Channel:"}
             </span>
             <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap pb-1 scrollbar-thin">
@@ -686,8 +785,8 @@ export default function ArenaChannelPlayer({
                     className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer touch-manipulation shrink-0 flex items-center gap-1.5 ${
                       active
                         ? isKidsChannel
-                          ? "bg-orange-500 text-black shadow"
-                          : "bg-purple-500 text-white shadow"
+                          ? "bg-amber-500 text-black shadow"
+                          : "bg-amber-500 text-black shadow"
                         : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
                     }`}
                   >
@@ -741,7 +840,7 @@ export default function ArenaChannelPlayer({
                       setHlsError(null);
                     }}
                     className={`min-h-[34px] px-2.5 py-1 rounded-lg font-black flex items-center gap-1 cursor-pointer touch-manipulation ${
-                      isKidsChannel ? "bg-orange-500 text-black" : "bg-purple-500 text-white"
+                      isKidsChannel ? "bg-amber-500 text-black" : "bg-amber-500 text-black"
                     }`}
                     aria-label="Next Live Feed"
                   >
@@ -753,8 +852,8 @@ export default function ArenaChannelPlayer({
               <span
                 className={`${
                   isKidsChannel
-                    ? "bg-orange-950/60 border-orange-500/30 text-orange-300"
-                    : "bg-purple-950/60 border-purple-500/30 text-purple-300"
+                    ? "bg-neutral-900/60 border-amber-500/30 text-amber-300"
+                    : "bg-neutral-900/60 border-amber-500/30 text-amber-300"
                 } border px-2 py-0.5 rounded font-bold uppercase hidden sm:inline-block`}
               >
                 {isLiveHlsMode ? selectedLiveFeed.badge : `S${selectedSeason} E${selectedEpisode}`}
@@ -776,13 +875,13 @@ export default function ArenaChannelPlayer({
             {isLiveHlsMode ? (
               hlsError ? (
                 <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
-                  <Tv className="w-10 h-10 text-purple-400" />
+                  <Tv className="w-10 h-10 text-amber-400" />
                   <p className="text-xs text-zinc-300 max-w-md">{hlsError}</p>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setBroadcastMode("schedule")}
-                      className="px-4 py-2 bg-purple-500 hover:bg-purple-400 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
                     >
                       Play Episode Schedule ▶
                     </button>
@@ -812,7 +911,7 @@ export default function ArenaChannelPlayer({
               )
             ) : scheduleSourceMode === "sandbox_free" && resolvedFreeStream.loading ? (
               <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-2">
-                <Loader2 className="w-10 h-10 text-purple-400 animate-spin" />
+                <Loader2 className="w-10 h-10 text-amber-400 animate-spin" />
                 <p className="text-xs text-white font-bold">
                   Loading {activeSlot.showTitle} (S{selectedSeason} Ep{selectedEpisode})...
                 </p>
@@ -859,7 +958,7 @@ export default function ArenaChannelPlayer({
 
             {/* Buffering badge for native HLS */}
             {isBuffering && isLiveHlsMode && !hlsError && (
-              <div className="pointer-events-none absolute bottom-14 left-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-purple-500/30 text-purple-200 text-[11px] font-mono flex items-center gap-2">
+              <div className="pointer-events-none absolute bottom-14 left-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 text-[11px] font-mono flex items-center gap-2">
                 <Activity className="w-3.5 h-3.5 animate-spin" />
                 <span>Buffering 24/7 Live Broadcast...</span>
               </div>
@@ -951,7 +1050,7 @@ export default function ArenaChannelPlayer({
                       href={tmdbIframeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center gap-1"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open S{selectedSeason}E{selectedEpisode} Tab</span>
@@ -964,7 +1063,7 @@ export default function ArenaChannelPlayer({
               <div className="p-3.5 bg-neutral-900/70 border border-white/10 rounded-2xl space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Play className={`w-3.5 h-3.5 shrink-0 ${isKidsChannel ? "text-orange-400" : "text-purple-400"}`} />
+                    <Play className={`w-3.5 h-3.5 shrink-0 ${isKidsChannel ? "text-amber-400" : "text-amber-400"}`} />
                     <span className="font-bold text-white truncate">
                       Now Playing: {activeSlot.showTitle} — S{selectedSeason} Ep{selectedEpisode} ({activeEpisodeTitle})
                     </span>
@@ -1030,7 +1129,7 @@ export default function ArenaChannelPlayer({
                       onClick={() => setAutoAdvanceMode("next_episode")}
                       className={`px-2 py-0.5 rounded cursor-pointer ${
                         autoAdvanceMode === "next_episode"
-                          ? "bg-purple-600 text-white font-bold"
+                          ? "bg-amber-500 text-black font-bold"
                           : "bg-white/5 text-zinc-400 hover:text-white"
                       }`}
                     >
@@ -1041,7 +1140,7 @@ export default function ArenaChannelPlayer({
                       onClick={() => setAutoAdvanceMode("next_show")}
                       className={`px-2 py-0.5 rounded cursor-pointer ${
                         autoAdvanceMode === "next_show"
-                          ? "bg-purple-600 text-white font-bold"
+                          ? "bg-amber-500 text-black font-bold"
                           : "bg-white/5 text-zinc-400 hover:text-white"
                       }`}
                     >
@@ -1069,8 +1168,8 @@ export default function ArenaChannelPlayer({
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 border ${
                           selected
                             ? isKidsChannel
-                              ? "bg-orange-500 text-black border-orange-400 font-extrabold"
-                              : "bg-purple-600 text-white border-purple-400 font-extrabold"
+                              ? "bg-amber-500 text-black border-amber-400/40 font-extrabold"
+                              : "bg-amber-500 text-black border-amber-400/40 font-extrabold"
                             : "bg-black/40 text-zinc-300 border-white/10 hover:bg-white/10"
                         }`}
                       >
@@ -1145,9 +1244,9 @@ export default function ArenaChannelPlayer({
               {scheduleSourceMode === "tmdb_embed" && tmdbId && updateEmbedServer && (
                 <div className="p-3.5 bg-neutral-900/80 border border-white/10 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center space-x-2">
-                    <Radio className={`w-3.5 h-3.5 ${isKidsChannel ? "text-orange-400" : "text-purple-400"} animate-pulse`} />
+                    <Radio className={`w-3.5 h-3.5 ${isKidsChannel ? "text-amber-400" : "text-amber-400"} animate-pulse`} />
                     <span className="text-zinc-300 font-bold uppercase text-[10.5px]">TMDB Server Node:</span>
-                    <span className="text-purple-300 font-mono uppercase font-bold text-[10px] bg-purple-950/50 px-2 py-0.5 rounded border border-purple-500/30">
+                    <span className="text-amber-300 font-mono uppercase font-bold text-[10px] bg-neutral-900/50 px-2 py-0.5 rounded border border-amber-500/30">
                       {getServerMeta(server).label} ({getServerMeta(server).name})
                     </span>
                   </div>
