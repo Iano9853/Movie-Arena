@@ -461,7 +461,7 @@ function SportStreamPlayer({ url, title }: { url: string; title: string }) {
         autoPlay
         playsInline
         className="w-full h-full bg-black object-contain focus:outline-none"
-        poster="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=600"
+        poster="/movie_arena_logo.png"
       />
     </div>
   );
@@ -535,6 +535,76 @@ function MaintenanceView({ title, icon: Icon }: { title: string; icon: any }) {
     </div>
   );
 }
+
+let autoplayRemainingValue = 1380;
+const autoplayListeners = new Set<(val: number) => void>();
+function setAutoplayRemainingShared(next: number | ((prev: number) => number)) {
+  autoplayRemainingValue = Math.max(0, typeof next === "function" ? next(autoplayRemainingValue) : next);
+  autoplayListeners.forEach((fn) => fn(autoplayRemainingValue));
+}
+function useAutoplayRemainingShared() {
+  const [val, setVal] = useState<number>(autoplayRemainingValue);
+  useEffect(() => {
+    setVal(autoplayRemainingValue);
+    autoplayListeners.add(setVal);
+    return () => {
+      autoplayListeners.delete(setVal);
+    };
+  }, []);
+  return val;
+}
+
+const TvUpNextFloatingOverlay = React.memo(function TvUpNextFloatingOverlay({
+  selectedSeason,
+  selectedEpisode,
+  onPlayNextEpisode
+}: {
+  selectedSeason: number;
+  selectedEpisode: number;
+  onPlayNextEpisode: () => void;
+}) {
+  const remaining = useAutoplayRemainingShared();
+  if (remaining > 15) return null;
+  return (
+    <div className="absolute bottom-16 right-6 z-30 max-w-xs bg-black/95 border-2 border-amber-400/40 rounded-2xl p-4 shadow-2xl animate-fadeIn flex flex-col space-y-2.5 text-left">
+      <div className="flex items-center space-x-3">
+        <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center font-mono font-bold text-base text-amber-400 animate-pulse shrink-0">
+          {remaining}s
+        </div>
+        <div className="min-w-0">
+          <p className="text-[9px] text-amber-400 font-extrabold uppercase tracking-widest leading-none mb-1">Up Next (Auto-Play)</p>
+          <h6 className="text-[11px] text-zinc-100 font-black truncate">
+            S{selectedSeason} Ep {selectedEpisode + 1}
+          </h6>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 pt-1">
+        <button
+          onClick={onPlayNextEpisode}
+          className="flex-1 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
+        >
+          Play Now
+        </button>
+        <button
+          onClick={() => setAutoplayRemainingShared((prev) => prev + 300)}
+          className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
+        >
+          Delay 5m
+        </button>
+      </div>
+    </div>
+  );
+});
+
+const TvAutoplayStatusBadge = React.memo(function TvAutoplayStatusBadge() {
+  const remaining = useAutoplayRemainingShared();
+  return (
+    <span className="text-[10px] bg-amber-500/10 border border-amber-500/30 font-mono text-amber-400 font-bold px-2 py-0.5 rounded-md">
+      ⏱️ Autoplay: {Math.floor(remaining / 60)}m {remaining % 60}s
+    </span>
+  );
+});
 
 export default function App() {
   const recognitionRef = useRef<any>(null);
@@ -892,30 +962,30 @@ export default function App() {
     {
       id: "j_sports1",
       number: "004",
-      name: "Sports Live Satellite 1",
-      category: "Live Football / EPL",
-      badge: "LIVE SATELLITE",
+      name: "beIN Sports English 1 (Sports TV)",
+      category: "Football & Sports TV",
+      badge: "24/7 LINEAR TV",
       logo: "⚽",
-      streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-      backupUrl: "https://raycom-accdn-firetv.amagi.tv/playlist.m3u8",
-      nowPlaying: "Premier League & International Matches Live",
-      upNext: "UEFA Champions League Live Desk",
+      streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
+      backupUrl: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
+      nowPlaying: "24/7 Live Linear English Football Broadcast",
+      upNext: "Football & Multi-Sport Schedule",
       viewers: 32100,
-      description: "Live English Premier League football, UEFA Champions League, La Liga, and international sports coverage."
+      description: "24/7 linear English sports television broadcast — match coverage follows the active network schedule."
     },
     {
       id: "j_sports2",
       number: "005",
-      name: "Sports Live Stadium 2",
-      category: "F1 / UFC / NBA",
-      badge: "LIVE 60FPS",
+      name: "beIN Sports English 3 & Studio 2",
+      category: "Football / F1 / Highlights",
+      badge: "LIVE ENGLISH",
       logo: "🏎️",
-      streamUrl: "https://raycom-accdn-firetv.amagi.tv/playlist.m3u8",
+      streamUrl: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
       backupUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-      nowPlaying: "ACC Stadium Championship Live Broadcast",
-      upNext: "World Combat & Motorsports Grand Prix",
+      nowPlaying: "Live English Sports & Championship Network",
+      upNext: "Motorsport & Matchday Studio Highlights",
       viewers: 15420,
-      description: "Live sporting championships, collegiate tournaments, motorsports, and boxing events."
+      description: "Live English sporting championships, football coverage, highlights, and motorsports."
     },
     {
       id: "j_music",
@@ -958,6 +1028,48 @@ export default function App() {
       upNext: "Wild Predators of the Deep",
       viewers: 11200,
       description: "High-octane wildlife encounters, survival expeditions, and extreme nature documentaries."
+    },
+    {
+      id: "j_sport5",
+      number: "009",
+      name: "Sport 5 Live HD (UEFA & Football)",
+      category: "Live UEFA & Football",
+      badge: "UEFA LIVE",
+      logo: "🏆",
+      streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
+      backupUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
+      nowPlaying: "Sport 5 Live HD Broadcast",
+      upNext: "Live UEFA & European Football Coverage",
+      viewers: 28400,
+      description: "Sport 5 Live HD broadcast carrying live UEFA Champions League, European leagues, and multi-sport action."
+    },
+    {
+      id: "j_sport5_plus",
+      number: "010",
+      name: "Sport 5+ Live HD",
+      category: "Live UEFA & Football",
+      badge: "UEFA PLUS",
+      logo: "⚽",
+      streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
+      backupUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
+      nowPlaying: "Sport 5+ Live HD Broadcast",
+      upNext: "Live Football & Cup Coverage",
+      viewers: 21900,
+      description: "Sport 5+ Live HD companion channel featuring live UEFA games, domestic cups, and sports."
+    },
+    {
+      id: "j_setanta",
+      number: "011",
+      name: "Setanta Sports+ HD (EPL / UCL / La Liga)",
+      category: "Live Football TV",
+      badge: "1080P LIVE",
+      logo: "📺",
+      streamUrl: "http://85.117.61.84/setanta2/index.m3u8",
+      backupUrl: "http://85.117.61.84/setanta3/index.m3u8",
+      nowPlaying: "Setanta Sports+ Live Football Schedule",
+      upNext: "Premier League, UEFA, La Liga & Serie A Coverage",
+      viewers: 24750,
+      description: "24/7 HD linear football channel carrying Premier League, UEFA, La Liga, Serie A, and Ligue 1 broadcasts per network schedule."
     }
   ], []);
 
@@ -1021,6 +1133,7 @@ export default function App() {
   const [isResolvingChannel, setIsResolvingChannel] = useState<boolean>(false);
   const resolvedChannelNameRef = useRef<string | null>(null);
   const [channelsSearch, setChannelsSearch] = useState<string>("");
+  const [showCustomChannelForm, setShowCustomChannelForm] = useState<boolean>(false);
   const [selectedChannelCountry, setSelectedChannelCountry] = useState<string>("ALL");
   const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("KE");
   const [selectedIptvCategory, setSelectedIptvCategory] = useState<string>("ALL");
@@ -1274,7 +1387,7 @@ export default function App() {
     return safeGetStorage("arena_data_saver") === "true";
   });
 
-  const tmdbPosterSize = useMemo(() => (isDataSaver ? "w185" : "w342"), [isDataSaver]);
+  const tmdbPosterSize = useMemo(() => (isDataSaver || isMobileDevice() ? "w185" : "w342"), [isDataSaver]);
 
   const setDataSaverState = useCallback((next: boolean) => {
     setIsDataSaver(next);
@@ -1690,14 +1803,18 @@ export default function App() {
 
     const titleSeed = (activePlayerTitle || "Cinema").charCodeAt(0) % palette.length;
     setDynamicAura(palette[titleSeed]);
-    
+    if (isMobileDevice()) {
+      return;
+    }
+
     let currentIndex = titleSeed;
-    
+
     const colorInterval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       currentIndex = (currentIndex + 1) % palette.length;
       setDynamicAura(palette[currentIndex]);
     }, 3200);
-    
+
     return () => {
       clearInterval(colorInterval);
     };
@@ -2010,7 +2127,7 @@ export default function App() {
       name: channelName,
       category: actualCategory,
       streamUrl: actualUrl,
-      logo: "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=200&auto=format&fit=crop&q=80"
+      logo: "/movie_arena_logo.png"
     };
     const saved = safeGetStorageArray<any>("arena_custom_channels", (c) => Boolean(c && typeof c === "object"));
     saved.push(newChan);
@@ -2638,7 +2755,8 @@ export default function App() {
   const [downloadModalEpisode, setDownloadModalEpisode] = useState<number>(1);
   const [downloadActiveTab, setDownloadActiveTab] = useState<"all" | "torrent" | "direct" | "portal">("all");
   const [copiedLinkIndex, setCopiedLinkIndex] = useState<number | null>(null);
-  const [activeWebtorUrl, setActiveWebtorUrl] = useState<string | null>(null);
+  const [copiedInfoHashIndex, setCopiedInfoHashIndex] = useState<number | null>(null);
+  const [downloadsSearchQuery, setDownloadsSearchQuery] = useState<string>("");
   const [showAdvancedDownloadOptions, setShowAdvancedDownloadOptions] = useState<boolean>(false);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [offlineVaultIds, setOfflineVaultIds] = useState<Set<string>>(new Set());
@@ -3305,7 +3423,7 @@ export default function App() {
       // Wait for player to spin up then restore progressive time elapsed
       if (item.progress && item.progress > 0) {
         setTimeout(() => {
-          setLocalElapsedSeconds(item.progress || 0);
+          localElapsedSecondsRef.current = item.progress || 0;
           
           // Toast notifying user that their state has been restored
           setAppNotifications(prevNotifications => [
@@ -3330,7 +3448,7 @@ export default function App() {
       );
       if (item.progress && item.progress > 0) {
         setTimeout(() => {
-          setLocalElapsedSeconds(item.progress || 0);
+          localElapsedSecondsRef.current = item.progress || 0;
           
           setAppNotifications(prevNotifications => [
             {
@@ -3362,7 +3480,6 @@ export default function App() {
   };
   
   const [isPlaying, setIsPlaying] = useState(true);
-  const [timeRemainingForAutoplay, setTimeRemainingForAutoplay] = useState<number>(1380);
 
   // Smart TV pairing states
   const [tvPairCode, setTvPairCode] = useState(() => {
@@ -3386,8 +3503,6 @@ export default function App() {
   const [tvDirectBrowseMode, setTvDirectBrowseMode] = useState(false);
   const [tvSearchQuery, setTvSearchQuery] = useState("");
   const [tvCategoryFilter, setTvCategoryFilter] = useState<"all" | "movies" | "commentary" | "animations" | "songs" | "tv">("all");
-
-  const [localElapsedSeconds, setLocalElapsedSeconds] = useState(0);
 
   // Popcorn AI Real-time Live Subtitle & Audio Translator Sync Engine
   useEffect(() => {
@@ -3435,7 +3550,7 @@ export default function App() {
     };
 
     const interval = setInterval(() => {
-      const currentTime = localElapsedSeconds + popcornSyncOffsetSec;
+      const currentTime = localElapsedSecondsRef.current + popcornSyncOffsetSec;
       const index = Math.floor(currentTime / 4) % 10;
       const set = dialoguesByLang[popcornTargetLang] || dialoguesByLang["en"];
       const line = set[index % set.length];
@@ -3454,39 +3569,42 @@ export default function App() {
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [isPopcornAiTranslatorActive, isPlaying, localElapsedSeconds, popcornSyncOffsetSec, popcornTargetLang, isPopcornAudioDubOn]);
+  }, [isPopcornAiTranslatorActive, isPlaying, popcornSyncOffsetSec, popcornTargetLang, isPopcornAudioDubOn]);
 
-  // Periodically synchronize local elapsed time to watch history to preserve current timestamp
+  // Periodically synchronize elapsed time to watch history (ref-driven so zero 1s App re-renders occur)
   useEffect(() => {
-    if (!playerType || playerType === "local" || !isPlaying || localElapsedSeconds <= 0) return;
-    
-    const interval = setTimeout(() => {
+    if (!playerType || playerType === "local" || !isPlaying) return;
+
+    const interval = setInterval(() => {
+      const elapsed = localElapsedSecondsRef.current;
+      if (elapsed <= 0) return;
+      let currentKey = "";
+      if (playerType === "movie") {
+        const type = activeTab === "animations" ? "animations" : "movie";
+        const mediaId = playingMovie?.id || selectedMovie?.id || "";
+        currentKey = `${type}_${mediaId}`;
+      } else if (playerType === "tv") {
+        const type = activeTab === "animations" ? "animations" : "tv";
+        const mediaId = playingTvShow?.id || selectedTvShow?.id || "";
+        currentKey = `${type}_${mediaId}_s${selectedSeason}_e${selectedEpisode}`;
+      }
+      if (!currentKey) return;
+
       setWatchHistory((prev) => {
-        // Find current matching playing item in history
-        let currentKey = "";
-        if (playerType === "movie") {
-          const type = activeTab === "animations" ? "animations" : "movie";
-          const mediaId = playingMovie?.id || selectedMovie?.id || "";
-          currentKey = `${type}_${mediaId}`;
-        } else if (playerType === "tv") {
-          const type = activeTab === "animations" ? "animations" : "tv";
-          const mediaId = playingTvShow?.id || selectedTvShow?.id || "";
-          currentKey = `${type}_${mediaId}_s${selectedSeason}_e${selectedEpisode}`;
-        }
-        
-        if (!currentKey) return prev;
-        
-        return prev.map((h) => {
+        let changed = false;
+        const next = prev.map((h) => {
           if (h.id === currentKey) {
-            return { ...h, progress: localElapsedSeconds, updatedAt: new Date().toISOString() };
+            changed = true;
+            return { ...h, progress: elapsed, updatedAt: new Date().toISOString() };
           }
           return h;
         });
+        return changed ? next : prev;
       });
-    }, 5000); // sync every 5 seconds nicely
-    
-    return () => clearTimeout(interval);
-  }, [localElapsedSeconds, playerType, isPlaying, playingMovie, selectedMovie, playingTvShow, selectedTvShow, selectedSeason, selectedEpisode, activeTab]);
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [playerType, isPlaying, playingMovie, selectedMovie, playingTvShow, selectedTvShow, selectedSeason, selectedEpisode, activeTab]);
   const [isTvConnected, setIsTvConnected] = useState(() => {
     if (typeof window !== "undefined") {
       return new URLSearchParams(window.location.search).has("room");
@@ -5292,7 +5410,7 @@ export default function App() {
     setDownloadModalEpisode(ep);
     setDownloadActiveTab("all");
     setCopiedLinkIndex(null);
-    setActiveWebtorUrl(null);
+    setCopiedInfoHashIndex(null);
     setShowAdvancedDownloadOptions(false);
     setActiveDownloadMedia(media);
     fetchDownloadOptions(media, s, ep);
@@ -5322,14 +5440,13 @@ export default function App() {
   const localElapsedSecondsRef = useRef<number>(0);
   const activePlayerUrlRef = useRef<string>("");
   const playerTypeRef = useRef<string | null>(null);
+  const didRunFilterEffectRef = useRef<boolean>(false);
+  const moviesRequestSeqRef = useRef<number>(0);
+  const tvRequestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     lastSyncedMediaIdRef.current = lastSyncedMediaId;
   }, [lastSyncedMediaId]);
-
-  useEffect(() => {
-    localElapsedSecondsRef.current = localElapsedSeconds;
-  }, [localElapsedSeconds]);
 
   useEffect(() => {
     activePlayerUrlRef.current = activePlayerUrl;
@@ -5365,7 +5482,7 @@ export default function App() {
             const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}`;
             if (lastSyncedMediaIdRef.current !== mediaKey) {
               setLastSyncedMediaId(mediaKey);
-              setLocalElapsedSeconds(currentTime || 0);
+              localElapsedSecondsRef.current = currentTime || 0;
               
               const startVal = currentTime || 0;
               // Set the player details dynamically on the TV receiver screen
@@ -5414,7 +5531,7 @@ export default function App() {
               const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
               if (iframe && iframe.contentWindow && activeMedia.type !== "movie" && activeMedia.type !== "tv") {
                 if (currentTime !== undefined && currentTime !== null && Math.abs(currentTime - localElapsedSecondsRef.current) > 8) {
-                  setLocalElapsedSeconds(currentTime);
+                  localElapsedSecondsRef.current = currentTime;
                   try {
                     iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [currentTime, true] }), "*");
                   } catch (e) {}
@@ -5503,20 +5620,28 @@ export default function App() {
           .catch(() => {});
       }
     }
-    // Network Bundle Conservation: Only fetch initial movies and upcoming releases on mount.
-    // All other tabs (Cartoons, Anime, Swahili, Music, etc.) lazy-load dynamically when activeTab switches!
+    // Network Bundle Conservation: Fetch primary catalog first on boot, defer secondary background calls on mobile.
     fetchMovies();
-    fetchUpcomingMovies();
-    fetchStreamServerHealth(false);
     if (activeTab === "tv") {
       fetchTvShows();
     } else if (activeTab === "swahili") {
       fetchLocalMovies();
     }
+    const upcomingTimer = setTimeout(() => fetchUpcomingMovies(), 1200);
+    const healthTimer = setTimeout(() => fetchStreamServerHealth(false), 3000);
+    return () => {
+      clearTimeout(upcomingTimer);
+      clearTimeout(healthTimer);
+    };
   }, []);
 
-  // Fetch lists based on searches
+  // Fetch lists based on searches (skip initial mount run handled above to avoid duplicate requests)
   useEffect(() => {
+    if (!didRunFilterEffectRef.current) {
+      didRunFilterEffectRef.current = true;
+      return;
+    }
+
     if (debouncedSearchQuery.trim()) {
       fetchActorSpotlight(debouncedSearchQuery);
     } else {
@@ -5526,8 +5651,8 @@ export default function App() {
 
     if (activeTab === "movies") {
       fetchMovies(debouncedSearchQuery, activeMovieGenre, activeMovieSort);
-      fetchLocalMovies(debouncedSearchQuery);
       if (debouncedSearchQuery.trim()) {
+        fetchLocalMovies(debouncedSearchQuery);
         fetchYoutubeMovies(debouncedSearchQuery);
         fetchTvShows(debouncedSearchQuery, activeTvGenre, activeTvSort);
       } else {
@@ -5648,23 +5773,20 @@ export default function App() {
     }
   }, [isPlayingSong, playerType, musicPlayerServer, directAudioStreamUrl]);
 
-  // Increment local elapsed seconds every second if local player is active and playing
+  // Increment local elapsed ref & shared autoplay countdown without forcing full-App re-renders every second
   useEffect(() => {
     let timerId: any = null;
     if (playerType && playerType !== "music" && isPlaying) {
       timerId = setInterval(() => {
-        setLocalElapsedSeconds((prev) => prev + 1);
-        
-        // Decrement continuous autoplay for lazy streaming if player is tv and autoplay is enabled
+        localElapsedSecondsRef.current += 1;
+
         if (playerType === "tv" && autoPlayNext) {
-          setTimeRemainingForAutoplay((prev) => {
-            if (prev === null || prev === undefined) return 1380;
+          setAutoplayRemainingShared((prev) => {
             if (prev <= 1) {
-              // Trigger play next in next tick to avoid rendering update loop conflicts
               setTimeout(() => {
                 handlePlayNextEpisode();
               }, 50);
-              return 1380; // Reset to default
+              return 1380;
             }
             return prev - 1;
           });
@@ -5683,16 +5805,14 @@ export default function App() {
     const isKidsOrShortSeries = ["animations", "cartoons", "arena_tv", "j_kids"].includes(activeTab);
     let runtimeMinutes = isKidsOrShortSeries ? 24 : 50;
 
-    // Check if the show's TMDB details contain a run time
     if (playingTvDetails && !playingTvDetails.error) {
       if (playingTvDetails.episode_run_time && playingTvDetails.episode_run_time.length > 0) {
         runtimeMinutes = Number(playingTvDetails.episode_run_time[0]) || runtimeMinutes;
       }
     }
 
-    // Convert to seconds and add a 3-minute (180s) safety buffer so it finishes naturally before advancing
     const secureDuration = (runtimeMinutes * 60) + 180;
-    setTimeRemainingForAutoplay(secureDuration);
+    setAutoplayRemainingShared(secureDuration);
   }, [playingTvDetails, selectedSeason, selectedEpisode, playerType, activeTab, activePlayerTitle]);
 
   // Handle cross-origin postMessage events from embedded streams for AutoPlay Next integrations
@@ -5708,12 +5828,10 @@ export default function App() {
           }
         }
 
-        // YouTube Player onStateChange = 0 (ended) or playState = 0
         const isYouTubeEnded =
           (data && data.event === "onStateChange" && data.info === 0) ||
           (data && data.info && data.info.playerState === 0);
 
-        // General embedded players triggering complete/ended events
         const isPlayerEnded =
           (data && (
             data.event === "video_ended" ||
@@ -5730,11 +5848,11 @@ export default function App() {
           if (playerType === "tv" && autoPlayNext) {
             const isKidsOrShortSeries = ["animations", "cartoons", "arena_tv", "j_kids"].includes(activeTab);
             const minTimeThreshold = isKidsOrShortSeries ? 180 : 360;
-            if (localElapsedSeconds >= minTimeThreshold) {
+            if (localElapsedSecondsRef.current >= minTimeThreshold) {
               handlePlayNextEpisode();
             }
           } else if (playerType === "music" && autoPlayNext && songs.length > 0 && currentSong) {
-            if (localElapsedSeconds >= 30) {
+            if (localElapsedSecondsRef.current >= 30) {
               const currentIndex = songs.findIndex(s => s.id === currentSong.id);
               const nextIndex = (currentIndex + 1) % songs.length;
               const nextSong = songs[nextIndex];
@@ -5747,7 +5865,7 @@ export default function App() {
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [playerType, selectedEpisode, selectedSeason, playingTvShow, playingTvDetails, autoPlayNext, currentSong, songs, localElapsedSeconds, activeTab]);
+  }, [playerType, selectedEpisode, selectedSeason, playingTvShow, playingTvDetails, autoPlayNext, currentSong, songs, activeTab]);
 
   // Real-time live sports score & time simulation ticker
   useEffect(() => {
@@ -5949,6 +6067,7 @@ export default function App() {
   };
 
   const fetchMovies = async (query = "", genreFilter = activeMovieGenre, sortFilter = activeMovieSort) => {
+    const reqSeq = ++moviesRequestSeqRef.current;
     setIsMoviesLoading(true);
     setMoviesPage(1);
     try {
@@ -5957,12 +6076,15 @@ export default function App() {
         : `/api/movies/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
       const data = await safeReadJson(res, {});
+      if (reqSeq !== moviesRequestSeqRef.current) return;
       setMovies(data.results || []);
       setIsTMDBConfigured(data.configured !== false);
     } catch (e) {
       console.error(e);
     } finally {
-      setIsMoviesLoading(false);
+      if (reqSeq === moviesRequestSeqRef.current) {
+        setIsMoviesLoading(false);
+      }
     }
   };
 
@@ -6354,11 +6476,13 @@ export default function App() {
       setParsedSearchSeason(null);
       setParsedSearchEpisode(null);
 
+      const reqSeq = ++tvRequestSeqRef.current;
       const endpoint = cleanQuery
         ? `/api/tv/search?query=${encodeURIComponent(cleanQuery)}&page=1`
         : `/api/tv/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
       const data = await safeReadJson(res, {});
+      if (reqSeq !== tvRequestSeqRef.current) return;
       setTvShows(data.results || []);
     } catch (e) {
       console.error(e);
@@ -6858,7 +6982,7 @@ export default function App() {
     setActivePlayerUrl(embedUrl);
     setSelectedMovie(null);
     setPlayingMovie(movie);
-    setLocalElapsedSeconds(0);
+    localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     setPlayingMovieImdbId(resolvedImdbId);
 
@@ -6928,7 +7052,7 @@ export default function App() {
     setActivePlayerTitle(`${cleanTitle} (S${safeSeason} Ep${safeEpisode})`);
     setSelectedEpisode(safeEpisode);
     setSelectedSeason(safeSeason);
-    setLocalElapsedSeconds(0);
+    localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
       setShowArenaIntro(true);
@@ -6986,7 +7110,7 @@ export default function App() {
     });
     
     // Set appropriate continuous playback timer (24 minutes for Arena TV/Kids/animations, 45 minutes for drama/others)
-    setTimeRemainingForAutoplay(["animations", "cartoons", "arena_tv", "j_kids"].includes(activeTab) ? 1440 : 2700);
+    setAutoplayRemainingShared(["animations", "cartoons", "arena_tv", "j_kids"].includes(activeTab) ? 1440 : 2700);
 
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
       sendRemoteAction({
@@ -7126,7 +7250,7 @@ export default function App() {
             server
           },
           playbackState: "playing",
-          currentTime: localElapsedSeconds || 0
+          currentTime: localElapsedSecondsRef.current || 0
         });
         setCastActiveNotification(`Switching remote TV Server to ${server.toUpperCase()}...`);
         setTimeout(() => setCastActiveNotification(""), 3000);
@@ -7285,7 +7409,7 @@ export default function App() {
     if (!activeId) return;
 
     let embedUrl = "";
-    const startVal = localElapsedSeconds || 0;
+    const startVal = localElapsedSecondsRef.current || 0;
 
     if (!isTvShow) {
       embedUrl = getEmbedIframeUrl(server, "movie", activeId);
@@ -7364,7 +7488,7 @@ export default function App() {
     setSelectedLocalMovie(localMovie);
     setPlayerType("local");
     setActivePlayerTitle(localMovie.title);
-    setLocalElapsedSeconds(0);
+    localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
       setShowArenaIntro(true);
@@ -7434,7 +7558,7 @@ export default function App() {
     setIsPlayingSong(true);
     setPlayerType("music");
     setActivePlayerTitle(song.title);
-    setLocalElapsedSeconds(0);
+    localElapsedSecondsRef.current = 0;
 
     addToWatchHistory({
       mediaId: song.id,
@@ -7615,8 +7739,8 @@ export default function App() {
 
   const handleSkipIntro = () => {
     const defaultIntroLength = 85; // Skip 85 seconds forward
-    const targetTime = localElapsedSeconds > 10 ? localElapsedSeconds + defaultIntroLength : defaultIntroLength;
-    setLocalElapsedSeconds(targetTime);
+    const targetTime = localElapsedSecondsRef.current > 10 ? localElapsedSecondsRef.current + defaultIntroLength : defaultIntroLength;
+    localElapsedSecondsRef.current = targetTime;
     
     // Apply to URL ONLY if it is a Youtube stream which supports starting at a timestamp
     if (activePlayerUrl) {
@@ -7763,15 +7887,15 @@ export default function App() {
 
   const handleSeekForward = () => {
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
-      const nextTime = localElapsedSeconds + 10;
-      setLocalElapsedSeconds(nextTime);
+      const nextTime = localElapsedSecondsRef.current + 10;
+      localElapsedSecondsRef.current = nextTime;
       sendRemoteAction({ currentTime: nextTime });
       setCastActiveNotification("Moved TV Forward (+10s) ⏩");
       setTimeout(() => setCastActiveNotification(""), 3000);
       return;
     }
-    const nextTime = localElapsedSeconds + 10;
-    setLocalElapsedSeconds(nextTime);
+    const nextTime = localElapsedSecondsRef.current + 10;
+    localElapsedSecondsRef.current = nextTime;
     
     // 1. Try postMessage commands for interactive players (like YouTube API embeds)
     const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
@@ -7792,15 +7916,15 @@ export default function App() {
 
   const handleSeekBackward = () => {
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
-      const nextTime = Math.max(0, localElapsedSeconds - 10);
-      setLocalElapsedSeconds(nextTime);
+      const nextTime = Math.max(0, localElapsedSecondsRef.current - 10);
+      localElapsedSecondsRef.current = nextTime;
       sendRemoteAction({ currentTime: nextTime });
       setCastActiveNotification("Moved TV Backward (-10s) ⏪");
       setTimeout(() => setCastActiveNotification(""), 3000);
       return;
     }
-    const nextTime = Math.max(0, localElapsedSeconds - 10);
-    setLocalElapsedSeconds(nextTime);
+    const nextTime = Math.max(0, localElapsedSecondsRef.current - 10);
+    localElapsedSecondsRef.current = nextTime;
     
     // 1. Try postMessage commands
     const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
@@ -9911,36 +10035,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
 
 
-              {/* 🤖 floating "Up Next" continuous Autoplay panel */}
-              {playerType === "tv" && autoPlayNext && timeRemainingForAutoplay <= 15 && (
-                <div className="absolute bottom-16 right-6 z-30 max-w-xs bg-black/95 border-2 border-amber-400/40 rounded-2xl p-4 shadow-2xl animate-fadeIn flex flex-col space-y-2.5 text-left">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center font-mono font-bold text-base text-amber-400 animate-pulse shrink-0">
-                      {timeRemainingForAutoplay}s
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[9px] text-amber-400 font-extrabold uppercase tracking-widest leading-none mb-1">Up Next (Auto-Play)</p>
-                      <h6 className="text-[11px] text-zinc-100 font-black truncate">
-                        S{selectedSeason} Ep {selectedEpisode + 1}
-                      </h6>
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 pt-1">
-                    <button 
-                      onClick={handlePlayNextEpisode} 
-                      className="flex-1 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
-                    >
-                      Play Now
-                    </button>
-                    <button 
-                      onClick={() => setTimeRemainingForAutoplay(prev => prev + 300)} 
-                      className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold text-[10px] uppercase rounded-lg transition-all cursor-pointer text-center"
-                    >
-                      Delay 5m
-                    </button>
-                  </div>
-                </div>
+              {/* 🤖 floating "Up Next" continuous Autoplay panel (isolated from main App re-renders) */}
+              {playerType === "tv" && autoPlayNext && (
+                <TvUpNextFloatingOverlay
+                  selectedSeason={selectedSeason}
+                  selectedEpisode={selectedEpisode}
+                  onPlayNextEpisode={handlePlayNextEpisode}
+                />
               )}
                     </div>
                   </>
@@ -10246,9 +10347,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <h5 className="text-xs font-bold text-white uppercase tracking-wider leading-none">
                         Continuous Play Active
                       </h5>
-                      <span className="text-[10px] bg-amber-500/10 border border-amber-500/30 font-mono text-amber-400 font-bold px-2 py-0.5 rounded-md">
-                        ⏱️ Autoplay: {Math.floor(timeRemainingForAutoplay / 60)}m {timeRemainingForAutoplay % 60}s
-                      </span>
+                      <TvAutoplayStatusBadge />
                     </div>
                     <p className="text-[10px] text-gray-400 font-sans">
                       Watching <span className="text-amber-400 font-semibold">S{selectedSeason} E{selectedEpisode}</span>. Next event triggers automatically! Use buttons below to adjust runtime or simulate quick autoplay.
@@ -10257,14 +10356,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     {/* Tiny inline controller for timer */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <button 
-                        onClick={() => setTimeRemainingForAutoplay(prev => Math.max(60, prev - 300))}
+                        onClick={() => setAutoplayRemainingShared(prev => Math.max(60, prev - 300))}
                         className="px-2 py-1 bg-white/5 hover:bg-white/10 text-zinc-300 font-semibold text-[9px] uppercase rounded-md border border-white/5 transition-all cursor-pointer"
                         title="Subtract 5 minutes"
                       >
                         - 5 Min
                       </button>
                       <button 
-                        onClick={() => setTimeRemainingForAutoplay(prev => prev + 300)}
+                        onClick={() => setAutoplayRemainingShared(prev => prev + 300)}
                         className="px-2 py-1 bg-white/5 hover:bg-white/10 text-zinc-300 font-semibold text-[9px] uppercase rounded-md border border-white/5 transition-all cursor-pointer"
                         title="Add 5 minutes"
                       >
@@ -10272,7 +10371,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </button>
                       <button 
                         onClick={() => {
-                          setTimeRemainingForAutoplay(10);
+                          setAutoplayRemainingShared(10);
                           setAppNotifications(prev => [
                             {
                               id: `test-autoplay-${Date.now()}`,
@@ -10905,7 +11004,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               className="px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Layers className="w-3.5 h-3.5 text-amber-400" />
-              <span>All Channels</span>
+              <span>Browse All</span>
             </button>
           </nav>
 
@@ -12812,615 +12911,389 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
 
-        {/* 📺 DEDICATED LIVE TV CHANNELS TAB */}
-        {activeTab === "channels" && (
-          <div className="space-y-6 animate-fadeIn text-left text-zinc-100">
-            {/* IPTV channels Header with neon indicator */}
-            <div className="bg-gradient-to-r from-[#0d1018] via-neutral-900 to-black/60 border-2 border-amber-500/35 rounded-3xl p-6 shadow-[0_0_30px_rgba(6,182,212,0.15)] relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
-              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center space-x-2">
-                    <span className="flex h-2.5 w-2.5 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
-                    </span>
-                    <span className="text-[10px] bg-neutral-900/25 border border-amber-500/30 text-amber-400 font-extrabold px-2.5 py-0.5 rounded-full font-mono uppercase tracking-wider">
-                      ● 24/7 GLOBAL CRAWLER ENGINE
-                    </span>
-                  </div>
-                  <h3 className="text-2xl font-black font-display tracking-tight text-white uppercase pt-1">
-                    Global Live TV Suite
+        {/* DEDICATED LIVE TV CHANNELS TAB */}
+        {activeTab === "channels" && (() => {
+          const fallbackChannels = [
+            { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "ppp_tv_kenya", name: "PPP TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "Entertainment", logo: "/movie_arena_logo.png", streamUrl: "https://video.pppfan.com/hls/master.m3u8" },
+            { id: "morning_cloud_ke", name: "Morning Cloud TV Kenya", group: "Kenyan Live TV", category: "Entertainment", logo: "/movie_arena_logo.png", streamUrl: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8" },
+            { id: "akili_kids_ke", name: "Akili Kids! TV Kenya", group: "Kids & Family", category: "Kids", logo: "/movie_arena_logo.png", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
+            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
+            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
+            { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
+            { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7 (1080p)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_logo.png", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8" },
+            { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_logo.png", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
+          ];
+          const sourceList = iptvChannels.length > 0 ? iptvChannels : (premiumVipChannels.length > 0 ? premiumVipChannels : fallbackChannels);
+          const filteredChannels = sourceList.filter((c: any) => {
+            const q = channelsSearch.trim().toLowerCase();
+            if (!q) return true;
+            return String(c.name || "").toLowerCase().includes(q) || String(c.group || "").toLowerCase().includes(q) || String(c.category || "").toLowerCase().includes(q);
+          });
+          const currentIdx = sourceList.findIndex((c: any) => c.id === activeChannel?.id);
+          const prevChan = sourceList.length > 0 ? sourceList[(currentIdx <= 0 ? sourceList.length : currentIdx) - 1] : null;
+          const nextChan = sourceList.length > 0 ? sourceList[(currentIdx + 1) % sourceList.length] : null;
+          const activeStreamUrl = activeChannel
+            ? String(activeChannel.servers?.[activeChannelServer] || (activeChannelServer === "server1" ? activeChannel.streamUrl : "") || activeChannel.streamUrl || "")
+            : "";
+          const standaloneAppUrl = activeStreamUrl && activeStreamUrl.includes("http")
+            ? getSharedOrigin() + (typeof window !== "undefined" ? window.location.pathname : "/") + `?play_m3u8=${encodeURIComponent(activeStreamUrl)}&title=${encodeURIComponent(activeChannel?.name || "Live TV")}`
+            : "";
+
+          return (
+            <div className="space-y-5 animate-fadeIn text-left text-zinc-100">
+              {/* Clean Header */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-white/10 pb-4">
+                <div>
+                  <h3 className="text-xl sm:text-2xl font-black font-display tracking-tight text-white">
+                    Live TV
                   </h3>
-                  <p className="text-xs text-zinc-400 max-w-xl font-sans">
-                    Streaming live premium channels directly from international satellite grids. Discover entertainment, nature, news, and kids packages across Kenya, US, UK, and world markets.
+                  <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+                    Kenyan broadcasts and verified international channels across News, Kids, Movies, Documentaries, Music, and Sports.
                   </p>
                 </div>
-                
-                {/* Visual sport statistic badges */}
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Channels Pool</p>
-                    <p className="text-xs font-black text-amber-400 font-mono">100+ AVAILABLE</p>
-                  </div>
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Bypass Status</p>
-                    <p className="text-xs font-black text-emerald-400 font-mono font-sans font-bold">AD-SHIELD ACTIVE</p>
-                  </div>
-                </div>
+                <span className="text-xs font-mono text-zinc-400 shrink-0">
+                  {filteredChannels.length} {filteredChannels.length === 1 ? "channel" : "channels"} available
+                </span>
               </div>
-            </div>
 
-            {/* Main Interactive IPTV Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              
-              {/* Left 2 Columns: Video Player & Controls */}
-              <div ref={liveTvPlayerRef} className="lg:col-span-2 space-y-4 scroll-mt-20">
-                
-                {/* Stream Player Viewport */}
-                {activeChannel ? (
-                  <div className="bg-black border border-white/10 rounded-3xl overflow-hidden shadow-2xl space-y-4">
-                    
-                    {/* Embed / HLS Video player */}
-                    <div className="relative aspect-video w-full bg-zinc-950 border-b border-white/5">
-                      {isResolvingChannel && (
-                        <div className="absolute inset-0 z-30 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center space-y-4">
-                          <div className="relative w-16 h-16 flex items-center justify-center">
-                            <div className="absolute inset-0 rounded-full border-2 border-amber-500/15 animate-ping"></div>
-                            <div className="absolute inset-2 rounded-full border border-amber-500/30 animate-pulse"></div>
-                            <Tv className="w-8 h-8 text-amber-400 animate-pulse" />
+              {/* Clean 2-Column Workspace */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column (7 Cols): Video Screen & Simple Controls */}
+                <div ref={liveTvPlayerRef} className="lg:col-span-7 space-y-3 scroll-mt-20">
+                  {activeChannel ? (
+                    <div className="bg-[#0b0d16] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
+                      <div className="relative aspect-video w-full bg-black border-b border-white/10">
+                        {isResolvingChannel && (
+                          <div className="absolute inset-0 z-30 bg-black/85 flex flex-col items-center justify-center gap-2">
+                            <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
+                            <p className="text-xs font-semibold text-zinc-200">Loading channel stream...</p>
                           </div>
-                          <div className="text-center space-y-1">
-                            <p className="text-xs font-black text-white uppercase tracking-widest font-mono flex items-center gap-1.5 justify-center">
-                              <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-ping"></span>
-                              ⚡ IPTV AGGREGATOR TUNING IN...
-                            </p>
-                            <p className="text-[10.5px] text-zinc-400 max-w-xs leading-normal">
-                              Scraping 15,000+ public satellite transponders & active YouTube live feeds
-                            </p>
-                          </div>
+                        )}
+                        <div key={`${activeChannel.id || "chan"}-${activeStreamUrl}`} className="w-full h-full">
+                          <SportStreamPlayer
+                            url={activeStreamUrl || "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"}
+                            title={String(activeChannel.name || "Live TV Channel")}
+                          />
                         </div>
-                      )}
+                      </div>
 
-                      {(() => {
-                        const srvUrl = activeChannel.servers?.[activeChannelServer] || 
-                          (activeChannelServer === "server1" ? activeChannel.streamUrl : "") || 
-                          "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8";
-                        return (
-                          <div key={`${activeChannel.id || "chan"}-${String(srvUrl)}`} className="w-full h-full">
-                            <SportStreamPlayer 
-                              url={String(srvUrl)} 
-                              title={String(activeChannel.name || "Live TV Channel")} 
+                      {/* Channel Info + Prev/Next Bar */}
+                      <div className="p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={activeChannel.logo || "/movie_arena_logo.png"}
+                              alt=""
+                              className="w-10 h-10 rounded-xl border border-white/10 bg-zinc-900 object-cover shrink-0"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }}
                             />
+                            <div className="min-w-0">
+                              <h4 className="text-sm sm:text-base font-black text-white truncate">{activeChannel.name}</h4>
+                              <p className="text-xs text-zinc-400 truncate">
+                                {[activeChannel.category, activeChannel.group].filter(Boolean).join(" • ")}
+                              </p>
+                            </div>
                           </div>
-                        );
-                      })()}
-                      
-                      {/* Floating Custom HUD bar (non-blocking for mobile video taps) */}
-                      <div className="pointer-events-none absolute top-2.5 left-2.5 max-w-[58%] sm:max-w-[70%] bg-black/85 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[11px] sm:text-xs flex items-center space-x-1.5 font-bold font-mono text-white opacity-90 shadow-xl">
-                         <span className="w-2 h-2 bg-amber-400 rounded-full animate-ping shrink-0"></span>
-                         <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                         <span className="truncate">{activeChannel.name}</span>
-                         <span className="hidden sm:inline text-zinc-400">•</span>
-                         <span className="hidden sm:inline text-amber-400 text-[10px] bg-neutral-900/40 px-1.5 py-0.5 rounded uppercase font-bold shrink-0">{activeChannel.group}</span>
-                      </div>
 
-                      {/* Playback status HUD info */}
-                      <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-amber-400 items-center space-x-1 shadow">
-                        <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></span>
-                        <span>Demuxed IPTV Feed ({activeChannelServer.toUpperCase()})</span>
-                      </div>
-                    </div>
-
-                    {/* ⚡ QUICK MOBILE & TV CHANNEL SWITCHER BAR (Always right below the video screen!) */}
-                    {(() => {
-                      const fallbackVip = [
-                        { id: "k24_tv_kenya", name: "K24 TV Kenya 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-                        { id: "inooro_tv_ke", name: "Inooro TV 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
-                        { id: "citizen_tv_ke", name: "Citizen TV KE 🇰🇪", group: "Kenyan LIVE TV", logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
-                        { id: "akili_kids_ke", name: "Akili Kids! 🧸", group: "Kids & Entertainment", logo: "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&q=80&w=150", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
-                        { id: "fifa_plus_live", name: "FIFA+ HD ⚽", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" },
-                        { id: "redbull_tv_extreme", name: "Red Bull TV", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8" }
-                      ];
-                      const poolMap = new Map<string, any>();
-                      [...iptvChannels, ...(premiumVipChannels.length > 0 ? premiumVipChannels : fallbackVip)].forEach((c: any) => {
-                        if (c?.id && !poolMap.has(String(c.id))) poolMap.set(String(c.id), c);
-                      });
-                      const quickList = Array.from(poolMap.values());
-                      const currentIdx = quickList.findIndex((c: any) => c.id === activeChannel?.id);
-                      const prevChan = quickList.length > 0 ? quickList[(currentIdx <= 0 ? quickList.length : currentIdx) - 1] : null;
-                      const nextChan = quickList.length > 0 ? quickList[(currentIdx + 1) % quickList.length] : null;
-
-                      return (
-                        <div className="px-3 sm:px-5 pt-1 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 bg-[#101422] border border-amber-500/25 rounded-2xl p-2">
+                          <div className="flex items-center gap-2 shrink-0">
                             <button
                               type="button"
                               onClick={() => prevChan && handleSelectLiveChannel(prevChan, false)}
                               disabled={!prevChan}
-                              className="min-h-[42px] px-3 rounded-xl bg-white/5 hover:bg-amber-500/25 border border-white/10 text-xs font-bold text-zinc-200 hover:text-white flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 disabled:opacity-40"
-                              aria-label="Previous TV Channel"
+                              className="min-h-[38px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 flex items-center gap-1 cursor-pointer disabled:opacity-40"
                             >
                               <ChevronLeft className="w-4 h-4" />
                               <span>Prev</span>
                             </button>
-
-                            <div className="min-w-0 flex-1 text-center px-1">
-                              <p className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
-                                Channel {currentIdx >= 0 ? currentIdx + 1 : 1} of {Math.max(1, quickList.length)}
-                              </p>
-                              <p className="text-xs font-black text-white truncate">{activeChannel.name}</p>
-                            </div>
-
                             <button
                               type="button"
                               onClick={() => nextChan && handleSelectLiveChannel(nextChan, false)}
                               disabled={!nextChan}
-                              className="min-h-[42px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1 cursor-pointer touch-manipulation shrink-0 shadow-md disabled:opacity-40"
-                              aria-label="Next TV Channel"
+                              className="min-h-[38px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-40"
                             >
                               <span>Next</span>
                               <ChevronRight className="w-4 h-4" />
                             </button>
                           </div>
-
-                          {quickList.length > 1 && (
-                            <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-thin">
-                              {quickList.map((chan: any) => {
-                                const isSel = activeChannel?.id === chan.id;
-                                return (
-                                  <button
-                                    key={`quick-${chan.id}`}
-                                    type="button"
-                                    onClick={() => handleSelectLiveChannel(chan, false)}
-                                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer touch-manipulation transition-all ${
-                                      isSel
-                                        ? "bg-amber-500 text-black border-amber-400/40 font-black shadow-md"
-                                        : "bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 border-white/10"
-                                    }`}
-                                  >
-                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSel ? "bg-black animate-pulse" : "bg-emerald-400"}`} />
-                                    <span>{chan.name}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
                         </div>
-                      );
-                    })()}
 
-                    {/* Channel Details & Server Switches */}
-                    <div className="p-5 text-left space-y-4 font-sans">
-                      <div className="bg-[#12131a] p-3 rounded-2xl border border-white/5 space-y-3">
-                        <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                          <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest font-mono flex items-center gap-1">
-                            <span>🛰️ Active Stream Servers</span>
-                          </p>
-                          <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/30 px-2 py-0.5 rounded-full">Primary Satellite Link</span>
-                        </div>
-                        
-                        <div className="flex flex-wrap gap-2">
-                          {(() => {
-                            const configuredKeys = activeChannel.servers && Object.keys(activeChannel.servers).length > 0
+                        {/* Server Switcher & Standalone Tab Link */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(activeChannel.servers && Object.keys(activeChannel.servers).length > 0
                               ? Object.keys(activeChannel.servers)
-                              : ["server1"];
-                            return configuredKeys.map((srv, idx) => {
-                              const active = activeChannelServer === srv;
+                              : ["server1"]
+                            ).map((srv, idx) => {
+                              const isSrvActive = activeChannelServer === srv;
                               return (
                                 <button
                                   key={srv}
+                                  type="button"
                                   onClick={() => setActiveChannelServer(srv)}
-                                  className={`px-3.5 py-2 rounded-xl text-xs font-mono font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-                                    active 
-                                      ? "bg-amber-500 text-black border border-amber-500/50 shadow" 
-                                      : "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/5"
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                                    isSrvActive
+                                      ? "bg-amber-500 text-black"
+                                      : "bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10"
                                   }`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white animate-pulse" : "bg-amber-500"}`}></span>
-                                  <span>Server {idx + 1} ({srv === "server1" ? "IPTV Stream Link" : "Backup Link"})</span>
+                                  Server {idx + 1}
                                 </button>
                               );
-                            });
-                          })()}
-                        </div>
-                      </div>
+                            })}
+                          </div>
 
-                      {/* 🚀 Standalone Theater External Launcher helper */}
-                      {(() => {
-                        const targetStream = activeChannelServer === "server1" ? activeChannel.streamUrl : (activeChannel.servers?.server2 || activeChannel.streamUrl);
-                        if (targetStream && targetStream.includes("http")) {
-                          // Compile standalone app page link
-                          const standaloneAppUrl = getSharedOrigin() + (typeof window !== "undefined" ? window.location.pathname : "/") + `?play_m3u8=${encodeURIComponent(targetStream)}&title=${encodeURIComponent(activeChannel.name)}`;
-                          return (
-                            <div className="bg-gradient-to-r from-amber-950/20 to-yellow-950/20 border border-amber-500/25 p-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
-                              <div className="space-y-0.5">
-                                <p className="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-1.5 font-sans">
-                                  <span>🚀 Stream buffering or Iframe blocked?</span>
-                                </p>
-                                <p className="text-[10px] text-zinc-400">
-                                  Some channels block in-app sandbox previews. Open our standalone web theatre to play un-sandboxed with maximum transponder speed.
-                                </p>
-                              </div>
-                              <a 
+                          <div className="flex items-center gap-2">
+                            {standaloneAppUrl && (
+                              <a
                                 href={standaloneAppUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="px-4 py-2 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-black font-extrabold text-[10.5px] uppercase rounded-xl transition-all shadow-md flex items-center gap-1 shrink-0 cursor-pointer"
+                                className="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-xs font-semibold rounded-lg flex items-center gap-1.5"
                               >
-                                Launch Standalone Theatre 🔗
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Open Full Tab</span>
                               </a>
-                            </div>
-                          );
-                        }
-                        return null;
-                      })()}
-
-                      {/* Header Details with Close stream */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
-                        <div className="flex items-start space-x-3">
-                          <img src={activeChannel.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-12 h-12 rounded-xl border border-white/10 bg-zinc-900 object-cover p-1 shrink-0" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                          <div>
-                            <p className="text-[10px] text-zinc-400 font-mono uppercase tracking-widest">{activeChannel.group}</p>
-                            <h4 className="text-xl font-black font-display text-white uppercase leading-tight">
-                              {activeChannel.name}
-                            </h4>
-                            <p className="text-[10.5px] text-gray-400 mt-1">Satellite Transponder stream online. No advertisements or lag.</p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setActiveChannel(null)}
+                              className="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white text-xs font-semibold rounded-lg cursor-pointer"
+                            >
+                              Close
+                            </button>
                           </div>
                         </div>
-                        <button 
-                          onClick={() => setActiveChannel(null)}
-                          className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-all text-zinc-300 hover:text-white shrink-0 active:scale-95 cursor-pointer shadow"
-                        >
-                          ✕ Hide Channel Screen
-                        </button>
                       </div>
-
                     </div>
-                  </div>
-                ) : (
-                  <div className="bg-[#0b0c10] border border-white/5 rounded-3xl p-8 py-16 text-center space-y-5 shadow-inner">
-                    <Tv className="w-16 h-16 text-amber-400 mx-auto animate-pulse" />
-                    <h4 className="text-xl font-black font-display text-white uppercase tracking-tight">Channel Standby Mode</h4>
-                    <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-                      Select any satellite station from the browser panel on the right (Kenyan TV, Disney Kids, Nickelodeon, or NatGeo) to tune in!
-                    </p>
-                  </div>
-                )}
-
-              </div>
-
-              {/* Right Column: Search + Channel Selector Panel */}
-              <div className="space-y-6">
-                <div className="bg-[#0b0c11] border border-white/5 rounded-3xl p-5 text-left space-y-4 shadow-xl">
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                      <h4 className="text-xs font-black font-display text-white uppercase tracking-wider font-bold">
-                        📺 Live IPTV Broadcast Panel
-                      </h4>
-                      <span className="text-[9px] bg-amber-500/10 text-amber-400 border border-amber-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse">
-                        {iptvChannels.length} SATELLITES
-                      </span>
+                  ) : (
+                    <div className="bg-[#0b0d16] border border-white/10 rounded-2xl p-8 py-16 text-center space-y-3">
+                      <Tv className="w-12 h-12 text-amber-400 mx-auto" />
+                      <h4 className="text-lg font-black text-white">Select a Channel to Watch</h4>
+                      <p className="text-xs text-zinc-400 max-w-sm mx-auto">
+                        Pick any Kenyan or international TV channel from the guide to start watching live.
+                      </p>
                     </div>
+                  )}
+                </div>
 
-                    {/* 🌟 Enhanced Premium Gold IPTV Broadcast Search Console */}
-                    <div className="w-full bg-neutral-950 border border-amber-500/50 rounded-2xl p-4 space-y-3.5 relative z-20 shadow-[0_0_20px_rgba(242,158,11,0.15)] ring-1 ring-amber-500/20">
-                      <div className="text-left space-y-0.5">
-                        <h4 className="text-[10px] font-black uppercase tracking-widest text-amber-400 font-display flex items-center space-x-1.5">
-                          <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-ping"></span>
-                          <span>IPTV BROADCAST LOCATOR</span>
-                        </h4>
-                        <p className="text-[9px] text-amber-100 font-medium font-sans">
-                          Filter active world channels, sports streams and entertainment broadcasts.
-                        </p>
-                      </div>
+                {/* Right Column (5 Cols): Unified Channel Guide */}
+                <div className="lg:col-span-5 bg-[#0b0d16] border border-white/10 rounded-2xl p-4 space-y-3.5">
+                  {/* Search Input */}
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="Search channels (e.g. K24, NTV, Cartoon, BBC)..."
+                      value={channelsSearch}
+                      onChange={(e) => setChannelsSearch(e.target.value)}
+                      className="w-full bg-black border border-white/15 focus:border-amber-500 rounded-xl pl-9 pr-14 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    />
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-[11px] pointer-events-none" />
+                    <button
+                      type="button"
+                      onClick={() => startVoiceSearch("channels")}
+                      className={`absolute right-2 top-[6px] p-1.5 rounded-lg cursor-pointer ${
+                        isVoiceListening && voiceTarget === "channels"
+                          ? "bg-amber-500 text-black"
+                          : "text-zinc-400 hover:text-white hover:bg-white/10"
+                      }`}
+                      title="Voice search channels"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                    </button>
+                    {channelsSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setChannelsSearch("")}
+                        className="absolute right-9 top-[9px] text-zinc-400 hover:text-white cursor-pointer text-xs font-bold px-1"
+                        aria-label="Clear channel search"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
 
-                      <div className="relative">
-                        <input
-                          type="text"
-                          placeholder="Search Citizen, NTV, Disney, Nick..."
-                          value={channelsSearch}
-                          onChange={(e) => setChannelsSearch(e.target.value)}
-                          className="w-full bg-black border border-amber-500 hover:border-amber-400 focus:border-amber-300 rounded-xl pl-9 pr-16 py-2.5 text-xs text-white placeholder-amber-500/50 focus:outline-none focus:ring-4 focus:ring-amber-500/10 transition-all font-sans font-bold shadow-inner"
-                        />
-                        <Search className="w-3.5 h-3.5 text-amber-500 absolute left-3 top-[11px] pointer-events-none" />
-
-                        {/* Voice support */}
+                  {/* Country Filter */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs whitespace-nowrap">
+                    {[
+                      { id: "ALL", label: "All Regions" },
+                      { id: "KE", label: "Kenya" },
+                      { id: "US", label: "USA" },
+                      { id: "UK", label: "UK" },
+                      { id: "NG", label: "Nigeria" },
+                      { id: "ZA", label: "South Africa" },
+                      { id: "IN", label: "India" },
+                      { id: "FR", label: "France" }
+                    ].map((item) => {
+                      const active = selectedIptvCountry === item.id;
+                      return (
                         <button
+                          key={item.id}
                           type="button"
-                          onClick={() => startVoiceSearch("channels")}
-                          className={`absolute right-9 top-[6px] p-1.5 rounded-lg cursor-pointer transition-all duration-300 flex items-center justify-center border ${
-                            isVoiceListening && voiceTarget === "channels"
-                              ? "bg-amber-600 border-amber-500 text-black animate-pulse shadow-[0_0_10px_#f59e0b]" 
-                              : "bg-[#2a2d35]/80 hover:bg-zinc-700/80 border-white/10 text-amber-500"
+                          onClick={() => setSelectedIptvCountry(item.id)}
+                          className={`min-h-[34px] px-3 py-1 rounded-lg border transition-colors cursor-pointer font-semibold shrink-0 ${
+                            active
+                              ? "bg-amber-500 border-amber-500 text-black font-bold"
+                              : "bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10"
                           }`}
-                          title="Search channels with voice"
                         >
-                          <Mic className="w-3 h-3 animate-pulse" />
+                          {item.label}
                         </button>
-
-                        {channelsSearch && (
-                          <button
-                            onClick={() => setChannelsSearch("")}
-                            className="absolute right-3 top-[10px] text-amber-500 hover:text-white cursor-pointer hover:scale-110 transition-all font-bold text-xs"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-
-                      {isVoiceListening && voiceTarget === "channels" && (
-                        <div className="p-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center justify-between animate-fadeIn z-10 relative">
-                          <div className="flex items-center space-x-2 text-left">
-                            <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-ping"></span>
-                            <div>
-                              <p className="text-[10px] text-amber-400 font-extrabold uppercase tracking-wider leading-none">🎙️ Voice search active on IPTV Search</p>
-                              <p className="text-[9px] text-zinc-300 mt-1 leading-none">Speak channel name (e.g. Disney)...</p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 🏆 PREMIUM VIP CENTRAL SEED - ALWAYS VISIBLE */}
-                    <div className="bg-[#181a24] border border-amber-500/25 rounded-2xl p-3 space-y-2 mt-1 shadow-md">
-                      <div className="flex items-center justify-between border-b border-white/5 pb-1.5">
-                        <span className="text-[10px] text-amber-400 font-extrabold tracking-wider flex items-center gap-1 font-sans">
-                          <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></span>
-                          ⭐ PREMIUM VIP CHANNELS (24/7 ACTIVE)
-                        </span>
-                        <span className="text-[8px] bg-amber-950 px-1.5 py-0.5 rounded font-mono font-bold text-amber-500 border border-amber-500/20">PRE-UNLOCKED</span>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-2 lg:max-h-[190px] lg:overflow-y-auto scrollbar-none">
-                        {(premiumVipChannels.length > 0 ? premiumVipChannels : [
-                          { id: "k24_tv_kenya", name: "K24 TV Kenya (Direct HD) 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8", category: "News" },
-                          { id: "inooro_tv_ke", name: "Inooro TV Royal Media 🇰🇪", group: "Kenyan LIVE TV", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8", category: "News" },
-                          { id: "citizen_tv_ke", name: "Citizen TV KE 🇰🇪", group: "Kenyan LIVE TV", logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g", category: "News" },
-                          { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8", category: "Sports" },
-                          { id: "bein_sports_usa", name: "beIN SPORTS XTRA HD", group: "Sports Network", logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150", streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8", category: "Sports" },
-                          { id: "redbull_tv_extreme", name: "Red Bull Action Sports TV", group: "Sports Network", logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150", streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", category: "Sports" },
-                          { id: "30a_movies_hd", name: "30A Movies HD", group: "Premium Movies", logo: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&q=80&w=150", streamUrl: "https://30a-tv.com/feeds/pzaz/30atvmovies.m3u8", category: "Movies" },
-                          { id: "wildearth_live", name: "WildEarth African Safari 24/7", group: "Nature & Documentary", logo: "https://images.unsplash.com/photo-1516426122078-c23e76319801?auto=format&fit=crop&q=80&w=150", streamUrl: "https://dqga3jatxofgx.cloudfront.net/WildEarth.m3u8", category: "Documentary" },
-                          { id: "akili_kids_ke", name: "Akili Kids! Kenya Live", group: "Kids & Entertainment", logo: "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&q=80&w=150", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8", category: "Kids" },
-                          { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7", group: "Kids & Entertainment", logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8", category: "Kids" },
-                          { id: "30a_music_hd", name: "30A Music Live HD", group: "Global Music Network", logo: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&q=80&w=150", streamUrl: "https://30a-tv.com/music.m3u8", category: "Music" }
-                        ]).map((chan) => {
-                          const isActive = activeChannel?.id === chan.id;
-                          return (
-                            <button
-                              key={chan.id}
-                              type="button"
-                              onClick={() => handleSelectLiveChannel(chan, true)}
-                              className={`min-h-[46px] p-2 rounded-xl text-left border flex items-center space-x-2 transition-all cursor-pointer touch-manipulation ${
-                                isActive 
-                                  ? "bg-amber-500/15 border-amber-500/60 text-amber-300 font-bold" 
-                                  : "bg-zinc-900 border-white/5 text-zinc-300 hover:bg-neutral-800"
-                              }`}
-                            >
-                              <img src={chan.logo} alt="" className="w-5 h-5 rounded object-cover border border-white/10 shrink-0 pointer-events-none" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                              <div className="truncate min-w-0">
-                                <p className="text-[10px] font-extrabold truncate uppercase font-sans">{chan.name}</p>
-                                <p className="text-[8px] text-zinc-500 truncate uppercase mt-0.5 font-mono">{chan.category}</p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Country Selector */}
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wide">Broadcasting Country:</span>
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none text-[10px] whitespace-nowrap">
-                        {[
-                          { id: "ALL", label: "Worldwide 🌍" },
-                          { id: "KE", label: "Kenya 🇰🇪" },
-                          { id: "US", label: "USA 🇺🇸" },
-                          { id: "UK", label: "UK 🇬🇧" },
-                          { id: "NG", label: "Nigeria 🇳🇬" },
-                          { id: "ZA", label: "S. Africa 🇿🇦" },
-                          { id: "IN", label: "India 🇮🇳" },
-                          { id: "FR", label: "France 🇫🇷" }
-                        ].map((item) => {
-                          const active = selectedIptvCountry === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setSelectedIptvCountry(item.id)}
-                              className={`min-h-[36px] px-3 py-1 rounded-full border transition-all cursor-pointer touch-manipulation font-extrabold uppercase shrink-0 ${
-                                active 
-                                  ? "bg-amber-500 border-amber-500/50 text-black shadow-sm font-black" 
-                                  : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
-                              }`}
-                            >
-                              {item.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Programming Category Selector */}
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wide">Programming Category:</span>
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none text-[10px] whitespace-nowrap">
-                        {[
-                          { id: "ALL", label: "All Genres" },
-                          { id: "NEWS", label: "News 📰" },
-                          { id: "KIDS", label: "Kids 🧸" },
-                          { id: "SPORTS", label: "Sports ⚽" },
-                          { id: "DOCUMENTARY", label: "Documentaries 🦉" },
-                          { id: "MOVIES", label: "Movies 🎬" },
-                          { id: "MUSIC", label: "Music 🎵" }
-                        ].map((item) => {
-                          const active = selectedIptvCategory === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setSelectedIptvCategory(item.id)}
-                              className={`min-h-[36px] px-3 py-1 rounded-full border transition-all cursor-pointer touch-manipulation font-extrabold uppercase shrink-0 ${
-                                active 
-                                  ? "bg-emerald-600 border-emerald-500/50 text-white shadow-sm font-black" 
-                                  : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
-                              }`}
-                            >
-                              {item.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                      );
+                    })}
                   </div>
 
-                  {/* Channel list */}
-                  <div className="space-y-2 lg:max-h-[380px] lg:overflow-y-auto pr-1 font-sans">
-                    {(() => {
-                      const filtered = iptvChannels.filter((c: any) => {
-                        const matchesQ = c.name.toLowerCase().includes(channelsSearch.toLowerCase()) || 
-                                         c.group.toLowerCase().includes(channelsSearch.toLowerCase());
-                        return matchesQ;
-                      });
+                  {/* Genre Filter */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs whitespace-nowrap border-b border-white/10 pb-2.5">
+                    {[
+                      { id: "ALL", label: "All" },
+                      { id: "NEWS", label: "News" },
+                      { id: "KIDS", label: "Kids" },
+                      { id: "MOVIES", label: "Movies" },
+                      { id: "ENTERTAINMENT", label: "Entertainment" },
+                      { id: "DOCUMENTARY", label: "Documentary" },
+                      { id: "MUSIC", label: "Music" },
+                      { id: "SPORTS", label: "Sports" }
+                    ].map((item) => {
+                      const active = selectedIptvCategory === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSelectedIptvCategory(item.id)}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-semibold shrink-0 ${
+                            active
+                              ? "bg-white/15 text-amber-400 font-bold"
+                              : "text-zinc-400 hover:text-white hover:bg-white/5"
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                      if (filtered.length === 0) {
-                        return (
-                          <div className="p-8 text-center bg-zinc-900/40 rounded-2xl border border-white/5 text-zinc-500">
-                            <Tv className="w-8 h-8 text-zinc-600 mx-auto animate-pulse" />
-                            <p className="text-xs font-bold uppercase tracking-wide mt-2">No IPTV Channels found</p>
-                          </div>
-                        );
-                      }
-
-                      return filtered.map((chan: any, idx: number) => {
+                  {/* Clean Channel List */}
+                  <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+                    {isScrapingChannels && filteredChannels.length === 0 ? (
+                      <div className="py-10 text-center text-zinc-400 space-y-2">
+                        <Loader2 className="w-6 h-6 animate-spin text-amber-400 mx-auto" />
+                        <p className="text-xs">Loading channels...</p>
+                      </div>
+                    ) : filteredChannels.length === 0 ? (
+                      <div className="p-8 text-center bg-black/40 rounded-xl border border-white/5 text-zinc-400">
+                        <Tv className="w-7 h-7 text-zinc-500 mx-auto" />
+                        <p className="text-xs font-semibold mt-2">No channels matched that filter</p>
+                      </div>
+                    ) : (
+                      filteredChannels.map((chan: any, idx: number) => {
                         const isActive = activeChannel?.id === chan.id;
                         return (
                           <button
                             key={`${chan.id}-${idx}`}
                             type="button"
                             onClick={() => handleSelectLiveChannel(chan, true)}
-                            className={`min-h-[52px] w-full p-2.5 rounded-2xl text-left border transition-all flex items-center space-x-3 cursor-pointer touch-manipulation ${
-                              isActive 
-                                ? "bg-amber-500/15 border-amber-500/50 shadow-inner" 
-                                : "bg-neutral-900/60 hover:bg-neutral-800 border-white/5 hover:border-white/10"
+                            className={`w-full min-h-[50px] px-3 py-2 rounded-xl text-left border transition-colors flex items-center gap-3 cursor-pointer ${
+                              isActive
+                                ? "bg-amber-500/15 border-amber-500/50 text-white"
+                                : "bg-black/40 hover:bg-white/5 border-white/5 hover:border-white/15 text-zinc-200"
                             }`}
                           >
-                            <img src={chan.logo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150"} alt="" className="w-9 h-9 rounded-lg object-cover bg-black p-0.5 border border-white/10 shrink-0 select-none pointer-events-none" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                            <div className="min-w-0 flex-grow">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[9px] text-amber-400 font-mono font-bold uppercase shrink-0">{chan.group}</span>
-                                <span className="font-mono text-[8px] bg-emerald-500/10 text-emerald-400 px-1 rounded font-bold">{isActive ? "PLAYING" : "24/7 LIVE"}</span>
-                              </div>
-                              <h5 className="text-xs font-bold text-white truncate uppercase tracking-tight mt-0.5 animate-fadeIn">
-                                {chan.name}
-                              </h5>
+                            <img
+                              src={chan.logo || "/movie_arena_logo.png"}
+                              alt=""
+                              className="w-8 h-8 rounded-lg object-cover bg-zinc-900 border border-white/10 shrink-0 pointer-events-none"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold truncate">{chan.name}</p>
+                              <p className="text-[11px] text-zinc-400 truncate">
+                                {[chan.category || "Live", chan.country].filter(Boolean).join(" • ")}
+                              </p>
                             </div>
+                            {isActive && (
+                              <span className="text-[10px] font-bold text-amber-400 shrink-0">Playing</span>
+                            )}
                           </button>
                         );
-                      });
-                    })()}
+                      })
+                    )}
                   </div>
 
-                  {/* Ad blocker instructions */}
-                  <div className="bg-neutral-950 p-3.5 rounded-2xl border border-white/5 space-y-2">
-                    <p className="text-[10px] text-zinc-400 leading-normal font-sans">
-                      <strong>💡 STREAMS PAUSED OR BLACK?</strong>
-                      <br />
-                      Some browsers require user guest interaction before streaming can initiate. Please tap <strong>"Play"</strong> directly on the video screen and make sure you <strong>allow audio playback permission</strong> if prompted! Our servers automatic filter blocks 99% of popups.
-                    </p>
-                  </div>
-                </div>
-
-                {/* 📺 Raw Channel Injector Console (supports .m3u8 parsing) */}
-                <div className="bg-[#0b0c12] border-2 border-amber-500/20 rounded-3xl p-5 text-left space-y-4 relative overflow-hidden shadow-xl font-sans">
-                  <div className="flex items-center space-x-2.5">
-                    <div className="p-2 bg-amber-500/10 rounded-xl border border-amber-500/20">
-                      <Tv className="w-5 h-5 text-amber-400 animate-pulse" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-sm text-white uppercase tracking-wider font-display">
-                        🛰️ Raw IPTV Live URL Receiver
-                      </h4>
-                      <p className="text-[10px] text-zinc-400 font-mono">Stream any raw stream address or custom international playlist (.m3u8 or iframe)</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3.5 text-xs">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">Channel Name Title</label>
-                      <input 
-                        type="text" 
-                        id="custom-chan-name"
-                        placeholder="e.g. Al Jazeera English Live" 
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500/35"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">Category Group</label>
-                      <input 
-                        type="text" 
-                        id="custom-chan-group"
-                        placeholder="e.g. International News, Premium Kids, Sports TV" 
-                        defaultValue="Custom IPTV Network"
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500/35"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">M3U8 / Live URL Address</label>
-                      <input 
-                        type="text" 
-                        id="custom-chan-url"
-                        placeholder="e.g. https://example.com/playlist.m3u8" 
-                        className="w-full bg-black border border-[#06b6d4]/40 font-mono placeholder-zinc-550 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-400/40"
-                      />
-                    </div>
-
-                    <button 
-                      onClick={() => {
-                        const nameInp = document.getElementById("custom-chan-name") as HTMLInputElement;
-                        const groupInp = document.getElementById("custom-chan-group") as HTMLInputElement;
-                        const urlInp = document.getElementById("custom-chan-url") as HTMLInputElement;
-                        
-                        if (!nameInp?.value || !urlInp?.value) {
-                          showToast("Please provide a Channel Name and M3U8/Live URL Address.", "warning");
-                          return;
-                        }
-
-                        const newChan = {
-                          id: `custom_chan_${Date.now()}`,
-                          name: nameInp.value,
-                          group: groupInp.value || "Custom IPTV Network",
-                          logo: "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150",
-                          streamUrl: urlInp.value,
-                          servers: {
-                            server1: urlInp.value,
-                            server2: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"
-                          }
-                        };
-
-                        setIptvChannels([newChan, ...iptvChannels]);
-                        setActiveChannel(newChan);
-                        setActiveChannelServer("server1");
-                        
-                        nameInp.value = "";
-                        urlInp.value = "";
-                        showToast(`Stream link registered! Tuning into "${newChan.name}" on Server 1.`, "success");
-                      }}
-                      className="w-full py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-white font-extrabold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer animate-fadeIn"
+                  {/* Collapsible Custom Stream URL Adder */}
+                  <div className="pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomChannelForm((prev) => !prev)}
+                      className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-between cursor-pointer"
                     >
-                      <Tv className="w-3.5 h-3.5" />
-                      <span>Lock & Play Custom Stream 🛰️</span>
+                      <span>Add Custom Stream URL (.m3u8)</span>
+                      <ChevronDown className={`w-4 h-4 transition-transform ${showCustomChannelForm ? "rotate-180" : ""}`} />
                     </button>
+
+                    {showCustomChannelForm && (
+                      <div className="mt-2.5 p-3 bg-black/50 border border-white/10 rounded-xl space-y-2.5 text-xs">
+                        <input
+                          type="text"
+                          id="custom-chan-name"
+                          placeholder="Channel name (e.g. My News Live)"
+                          className="w-full bg-black border border-white/15 rounded-lg px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="text"
+                          id="custom-chan-group"
+                          placeholder="Category (e.g. News, Sports)"
+                          defaultValue="Custom"
+                          className="w-full bg-black border border-white/15 rounded-lg px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="url"
+                          id="custom-chan-url"
+                          placeholder="https://example.com/playlist.m3u8"
+                          className="w-full bg-black border border-white/15 rounded-lg px-3 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nameInp = document.getElementById("custom-chan-name") as HTMLInputElement;
+                            const groupInp = document.getElementById("custom-chan-group") as HTMLInputElement;
+                            const urlInp = document.getElementById("custom-chan-url") as HTMLInputElement;
+                            const validatedUrl = sanitizeExternalUrl(urlInp?.value || "", { allowRelative: false });
+                            if (!nameInp?.value.trim() || !validatedUrl) {
+                              showToast("Enter a valid channel name and https:// stream URL.", "warning");
+                              return;
+                            }
+                            const newChan = {
+                              id: `custom_chan_${Date.now()}`,
+                              name: nameInp.value.trim(),
+                              group: groupInp?.value.trim() || "Custom",
+                              category: groupInp?.value.trim() || "Entertainment",
+                              logo: "/movie_arena_logo.png",
+                              streamUrl: validatedUrl,
+                              servers: { server1: validatedUrl }
+                            };
+                            setIptvChannels([newChan, ...iptvChannels]);
+                            setActiveChannel(newChan);
+                            setActiveChannelServer("server1");
+                            setShowCustomChannelForm(false);
+                            nameInp.value = "";
+                            urlInp.value = "";
+                            showToast(`Playing "${newChan.name}"`, "success");
+                          }}
+                          className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-lg text-xs cursor-pointer"
+                        >
+                          Add &amp; Watch Channel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
-
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* SOCIAL WATCHING & SMART TV REMOTING TAB */}
         {activeTab === "sync" && (
@@ -14250,20 +14123,23 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {movies.map((movie) => {
+                    const isTvItem = isLikelyTvShow(movie);
+                    const displayTitle = movie.title || (movie as any).name || "Untitled";
+                    const displayDate = movie.release_date || (movie as any).first_air_date || "";
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(movie.id));
                     const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
 
                     return (
                       <div 
-                        key={movie.id} 
+                        key={`${isTvItem ? "tv" : "mv"}-${movie.id}`} 
                         onClick={() => handleSelectMovie(movie)}
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(displayTitle)}>
                           {posterUrl ? (
                             <img 
                               src={posterUrl} 
-                              alt={movie.title}
+                              alt={displayTitle}
                               loading="lazy"
                               decoding="async"
                               referrerPolicy="no-referrer"
@@ -14272,7 +14148,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                              {movie.title}
+                              {displayTitle}
                             </div>
                           )}
                           
@@ -14283,9 +14159,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: movie.id,
-                                title: movie.title,
+                                title: displayTitle,
                                 poster_path: movie.poster_path,
-                                media_type: "movie",
+                                media_type: isTvItem ? "tv" : "movie",
                                 rating: movie.vote_average
                               });
                             }}
@@ -14306,28 +14182,30 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handleOpenMediaDownload({
                                 id: String(movie.id),
                                 tmdb_id: movie.id,
-                                title: movie.title,
+                                title: displayTitle,
                                 poster_path: movie.poster_path,
-                                media_type: "movie"
+                                media_type: isTvItem ? "tv" : "movie"
                               });
                             }}
                             className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
-                            title="Download Movie"
+                            title={isTvItem ? "Download TV Series" : "Download Movie"}
                           >
                             <Download className="w-3.5 h-3.5" />
                           </button>
 
                           <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
-                            <span>★</span>
+                            <span>{isTvItem ? "TV ★" : "★"}</span>
                             <span>{movie.vote_average ? movie.vote_average.toFixed(1) : "8.1"}</span>
                           </div>
                         </div>
                         
                         <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-red-500 transition-colors">{movie.title}</h4>
+                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-red-500 transition-colors">{displayTitle}</h4>
                           <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
-                            <span>{movie.release_date ? movie.release_date.split("-")[0] : "2024"}</span>
-                            <span className="text-[9px] uppercase tracking-widest text-[#ef4444] font-bold">VIP Hub</span>
+                            <span>{displayDate ? displayDate.split("-")[0] : "2024"}</span>
+                            <span className={`text-[9px] uppercase tracking-widest font-bold ${isTvItem ? "text-amber-400" : "text-[#ef4444]"}`}>
+                              {isTvItem ? "TV Series" : "VIP Hub"}
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -16804,29 +16682,33 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </h4>
                   <p className="text-xs text-gray-400">Type any title to generate instant 1080p English download links & magnets</p>
                 </div>
-                <div className="flex items-center gap-2 w-full md:w-auto">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (downloadsSearchQuery.trim()) {
+                      handleOpenMediaDownload({
+                        title: downloadsSearchQuery.trim(),
+                        media_type: "movie",
+                        poster_path: ""
+                      });
+                    }
+                  }}
+                  className="flex items-center gap-2 w-full md:w-auto"
+                >
                   <input
                     type="text"
-                    placeholder="e.g. Avatar, Inception, Dark Knight..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="e.g. Avatar, Inception, Oppenheimer..."
+                    value={downloadsSearchQuery}
+                    onChange={(e) => setDownloadsSearchQuery(e.target.value)}
                     className="w-full md:w-80 px-4 py-2.5 bg-black/60 border border-white/10 rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500"
                   />
                   <button
-                    onClick={() => {
-                      if (searchQuery.trim()) {
-                        handleOpenMediaDownload({
-                          title: searchQuery.trim(),
-                          media_type: "movie",
-                          poster_path: ""
-                        });
-                      }
-                    }}
+                    type="submit"
                     className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer shrink-0"
                   >
-                    Fetch Mirrors 🚀
+                    Find Downloads
                   </button>
-                </div>
+                </form>
               </div>
 
               {/* Verified English Full Movie Download Badges */}
@@ -16912,29 +16794,26 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             </div>
 
-            {/* Downloader Guide & Instructions */}
+            {/* Downloader Guide & How Direct vs Torrent Downloads Work */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 bg-neutral-950 border border-white/5 rounded-2xl space-y-2">
-                <span className="text-lg">🧲</span>
-                <h5 className="text-xs font-bold text-white uppercase font-mono">1DM / ADM / MovieBox App</h5>
-                <p className="text-[11px] text-gray-400 leading-relaxed">
-                  Click <strong className="text-emerald-400">"OPEN MAGNET"</strong> to open 1DM, ADM, or uTorrent on Android/iOS/PC. This downloads the 100% complete feature film directly to your storage.
+              <div className="p-4 bg-neutral-950 border border-white/10 rounded-2xl space-y-2">
+                <h5 className="text-xs font-bold text-emerald-400 uppercase font-mono">Direct MP4 (In-App Vault)</h5>
+                <p className="text-[11px] text-gray-300 leading-relaxed">
+                  Swahili DJ commentary films, Archive.org classics, cartoons, and public streams save straight as <strong className="text-white">MP4 files</strong> inside Offline Vault or to your device.
                 </p>
               </div>
 
-              <div className="p-4 bg-neutral-950 border border-white/5 rounded-2xl space-y-2">
-                <span className="text-lg">📥</span>
-                <h5 className="text-xs font-bold text-white uppercase font-mono">Download .Torrent File</h5>
-                <p className="text-[11px] text-gray-400 leading-relaxed">
-                  Click <strong className="text-emerald-400">"Download .torrent"</strong> and open the saved file with 1DM, ADM, qBittorrent, or uTorrent to download the full movie or episode.
+              <div className="p-4 bg-neutral-950 border border-white/10 rounded-2xl space-y-2">
+                <h5 className="text-xs font-bold text-amber-400 uppercase font-mono">.Torrent &amp; 1DM / Webtor.io</h5>
+                <p className="text-[11px] text-gray-300 leading-relaxed">
+                  For studio films and series, click <strong className="text-white">Download .Torrent</strong> and upload it to <strong className="text-amber-300">Webtor.io</strong> (or open with 1DM/ADM/qBittorrent) so you always get the exact film you picked.
                 </p>
               </div>
 
-              <div className="p-4 bg-neutral-950 border border-white/5 rounded-2xl space-y-2">
-                <span className="text-lg">⚡</span>
-                <h5 className="text-xs font-bold text-white uppercase font-mono">Direct MP4 &amp; Stream Capture</h5>
-                <p className="text-[11px] text-gray-400 leading-relaxed">
-                  YouTube/DJ Swahili &amp; Archive.org titles save directly as MP4. Other titles also include a <strong className="text-emerald-400">Stream Capture</strong> link for 1DM Browser or ADM.
+              <div className="p-4 bg-neutral-950 border border-white/10 rounded-2xl space-y-2">
+                <h5 className="text-xs font-bold text-white uppercase font-mono">Why Not Like Netflix / MovieBox?</h5>
+                <p className="text-[11px] text-gray-300 leading-relaxed">
+                  Netflix hosts its own licensed catalog directly, and MovieBox is a native APK bundling an offline P2P engine inside the app. Web browsers cannot host copyrighted studio MP4s on central servers, so we connect Direct MP4s + verified .Torrent &amp; Magnet files.
                 </p>
               </div>
             </div>
@@ -21236,7 +21115,6 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
               <button
                 onClick={() => {
-                  setActiveWebtorUrl(null);
                   setActiveDownloadMedia(null);
                 }}
                 className="p-1.5 hover:bg-white/10 rounded-full transition-all text-gray-400 hover:text-white cursor-pointer"
@@ -21306,8 +21184,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 {[
                   { id: "all" as const, label: `All (${mediaDownloadOptions.length})` },
                   { id: "direct" as const, label: `Direct MP4 (${mediaDownloadOptions.filter((o) => o.type === "direct_mp4").length})` },
-                  { id: "torrent" as const, label: `In-Browser / P2P (${mediaDownloadOptions.filter((o) => o.type === "torrent_file").length})` },
-                  { id: "portal" as const, label: `Stream Nodes (${mediaDownloadOptions.filter((o) => o.type === "external_link").length})` },
+                  { id: "torrent" as const, label: `.Torrent & Magnet (${mediaDownloadOptions.filter((o) => o.type === "torrent_file").length})` },
+                  { id: "portal" as const, label: `Stream Capture (${mediaDownloadOptions.filter((o) => o.type === "external_link").length})` },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -21408,33 +21286,32 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     )}
 
                     {opt.type === "torrent_file" && (
-                      <div className="space-y-1.5">
-                        {opt.webPlayerUrl && sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false }) && (() => {
-                          const safeWebtor = sanitizeExternalUrl(opt.webPlayerUrl, { allowRelative: false });
-                          const isExpanded = activeWebtorUrl === safeWebtor;
-                          return (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setActiveWebtorUrl(isExpanded ? null : safeWebtor)}
-                                className="flex-1 py-2 px-3 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
-                              >
-                                <Globe className="w-3.5 h-3.5" />
-                                <span>{isExpanded ? "Hide In-App Webtor Player" : "Stream / Save MP4 In-App"}</span>
-                              </button>
-                              <a
-                                href={safeWebtor}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="py-2 px-2.5 bg-white/10 hover:bg-white/20 text-gray-200 rounded-xl text-[11px] font-bold flex items-center justify-center transition-all"
-                                title="Open in full browser tab"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            </div>
-                          );
-                        })()}
-                        <div className="grid grid-cols-3 gap-1.5">
+                      <div className="space-y-2">
+                        {opt.infoHash && (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10">
+                            <span className="text-[10px] font-mono text-zinc-400 truncate select-all">
+                              Hash: <span className="text-amber-300">{opt.infoHash}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const ok = await safeCopyText(opt.infoHash);
+                                if (ok) {
+                                  setCopiedInfoHashIndex(idx);
+                                  showToast("InfoHash copied — paste directly into Webtor.io!", "success");
+                                  setTimeout(() => setCopiedInfoHashIndex(null), 1800);
+                                } else {
+                                  showToast("Select and copy the InfoHash shown above.", "info");
+                                }
+                              }}
+                              className="text-[10px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer shrink-0"
+                            >
+                              {copiedInfoHashIndex === idx ? "✓ Copied Hash" : "Copy Hash"}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                           <button
                             type="button"
                             onClick={async () => {
@@ -21448,48 +21325,68 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                   const blob = await res.blob();
                                   const cleanTorrentName = (activeDownloadMedia?.title || "movie_arena_video").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "movie_download";
                                   triggerInAppBlobDownload(blob, cleanTorrentName, "torrent");
-                                  showToast(`Downloaded .torrent file for ${cleanTorrentName}`, "success");
+                                  showToast(`Saved ${cleanTorrentName}.torrent — upload to Webtor.io or open in 1DM/ADM!`, "success");
                                   return;
                                 }
                                 const fallbackData = ct.includes("application/json") ? await res.json().catch(() => null) : null;
                                 const magnetTarget = fallbackData?.magnet || opt.magnet;
                                 if (magnetTarget) {
                                   await safeCopyText(magnetTarget);
-                                  showToast("Mirror .torrent cache unavailable — Magnet link copied for 1DM, ADM, or uTorrent!", "info");
-                                  window.location.assign(magnetTarget);
+                                  showToast("Mirror .torrent unavailable — Magnet copied for 1DM/Webtor!", "info");
                                   return;
                                 }
                               } catch {}
                               if (opt.magnet) {
                                 await safeCopyText(opt.magnet);
-                                showToast("Magnet link copied for 1DM, ADM, or uTorrent!", "info");
+                                showToast("Magnet copied for 1DM, ADM, or Webtor.io!", "info");
                               }
                             }}
-                            className="py-2 px-2 bg-white/10 hover:bg-emerald-600/80 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer transition-all"
+                            className="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-black text-center cursor-pointer transition-colors"
                           >
-                            .Torrent
+                            Download .Torrent
                           </button>
+
                           <a
                             href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
-                            className="py-2 px-2 bg-amber-500/80 hover:bg-amber-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                            className="py-2 px-2.5 bg-amber-500 hover:bg-amber-400 text-black rounded-xl text-[11px] font-black text-center transition-colors"
                           >
-                            1DM / Magnet
+                            Open in 1DM / App
                           </a>
+
                           <button
+                            type="button"
                             onClick={async () => {
-                              if (opt.magnet) {
-                                const ok = await safeCopyText(opt.magnet);
-                                if (ok) {
-                                  setCopiedLinkIndex(idx);
-                                  setTimeout(() => setCopiedLinkIndex(null), 1500);
-                                }
+                              const linkVal = opt.magnet || opt.infoHash;
+                              if (!linkVal) return;
+                              const ok = await safeCopyText(linkVal);
+                              if (ok) {
+                                setCopiedLinkIndex(idx);
+                                showToast(`Copied ${activeDownloadMedia?.title || "movie"} magnet link — paste in Webtor.io or 1DM!`, "success");
+                                setTimeout(() => setCopiedLinkIndex(null), 1800);
+                              } else {
+                                showToast("Clipboard blocked — download the .Torrent file or copy the InfoHash above.", "warning");
                               }
                             }}
-                            className="py-2 px-2 bg-white/10 hover:bg-white/20 text-gray-200 rounded-xl text-[11px] font-bold text-center cursor-pointer transition-all"
+                            className="py-2 px-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer transition-colors"
                           >
-                            {copiedLinkIndex === idx ? "✓ Copied" : "Copy Link"}
+                            {copiedLinkIndex === idx ? "✓ Copied Magnet" : "Copy Magnet"}
                           </button>
+
+                          <a
+                            href={sanitizeExternalUrl(opt.webtorUploadUrl || "https://webtor.io/", { allowRelative: false }) || "https://webtor.io/"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="py-2 px-2.5 bg-white/5 hover:bg-white/15 border border-white/15 text-amber-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                            title="Upload .torrent file or paste InfoHash/Magnet in Webtor"
+                          >
+                            <span>Webtor.io</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         </div>
+
+                        <p className="text-[10px] text-zinc-400">
+                          Tip: Upload the saved <strong className="text-zinc-200">.torrent</strong> file or paste the copied <strong className="text-amber-300">Magnet / InfoHash</strong> into Webtor (skip Webtor&apos;s demo button).
+                        </p>
                       </div>
                     )}
 
@@ -21508,38 +21405,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               })()}
             </div>
 
-            {activeWebtorUrl && sanitizeExternalUrl(activeWebtorUrl, { allowRelative: false }) && (
-              <div className="space-y-2 pt-2 border-t border-emerald-500/20">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold text-emerald-400">
-                    In-App P2P Stream &amp; MP4 Save
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveWebtorUrl(null)}
-                    className="text-[11px] font-bold text-gray-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer"
-                  >
-                    Close Player
-                  </button>
-                </div>
-                <div className="w-full h-[240px] sm:h-[280px] rounded-2xl overflow-hidden border border-emerald-500/40 bg-black">
-                  <iframe
-                    src={sanitizeExternalUrl(activeWebtorUrl, { allowRelative: false })}
-                    title={`${activeDownloadMedia.title} In-App Stream`}
-                    className="w-full h-full border-0"
-                    allow="autoplay; fullscreen; encrypted-media"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
-                </div>
-              </div>
-            )}
-
             {/* Watch Online Action */}
             <div className="pt-2 border-t border-white/10">
               <button
                 onClick={() => {
                   const media = activeDownloadMedia;
-                  setActiveWebtorUrl(null);
                   setActiveDownloadMedia(null);
                   if (media.media_type === 'tv') {
                     const showId = media.tmdb_id || media.id || media.imdb_id;

@@ -20,7 +20,8 @@
     <!-- Non-blocking Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" /></noscript>
 
     <!-- OpenGraph & Social Cards -->
     <meta property="og:type" content="website" />
@@ -31,26 +32,17 @@
     <meta name="twitter:title" content="Movie Arena" />
     <meta name="twitter:image" content="/movie_arena_512.png?v=5" />
     
-    <!-- High-Speed Video Stream CDN Preconnect & DNS Warmup Hints -->
-    <link rel="preconnect" href="https://vidlink.pro" crossorigin />
-    <link rel="dns-prefetch" href="https://vidlink.pro" />
-    <link rel="preconnect" href="https://vidsrc.sh" crossorigin />
-    <link rel="dns-prefetch" href="https://vidsrc.sh" />
-    <link rel="preconnect" href="https://player.autoembed.me" crossorigin />
-    <link rel="dns-prefetch" href="https://player.autoembed.me" />
-    <link rel="preconnect" href="https://vidfast.vc" crossorigin />
-    <link rel="dns-prefetch" href="https://vidfast.vc" />
-    <link rel="preconnect" href="https://www.2embed.skin" crossorigin />
-    <link rel="dns-prefetch" href="https://www.2embed.skin" />
-    <link rel="preconnect" href="https://www.nontongo.win" crossorigin />
-    <link rel="dns-prefetch" href="https://www.nontongo.win" />
-    <link rel="preconnect" href="https://vidrock.net" crossorigin />
-    <link rel="dns-prefetch" href="https://vidrock.net" />
-    <link rel="preconnect" href="https://vidsrc.to" crossorigin />
-    <link rel="dns-prefetch" href="https://vidsrc.to" />
-    <link rel="preconnect" href="https://moviesapi.to" crossorigin />
-    <link rel="dns-prefetch" href="https://moviesapi.to" />
+    <!-- Poster CDN Preconnect & DNS-Prefetch Hints (Deferred sockets on mobile) -->
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link rel="dns-prefetch" href="https://vidlink.pro" />
+    <link rel="dns-prefetch" href="https://vidsrc.sh" />
+    <link rel="dns-prefetch" href="https://player.autoembed.me" />
+    <link rel="dns-prefetch" href="https://vidfast.vc" />
+    <link rel="dns-prefetch" href="https://www.2embed.skin" />
+    <link rel="dns-prefetch" href="https://www.nontongo.win" />
+    <link rel="dns-prefetch" href="https://vidrock.net" />
+    <link rel="dns-prefetch" href="https://vidsrc.to" />
+    <link rel="dns-prefetch" href="https://moviesapi.to" />
     <script>
       window.deferredPWAInstallPrompt = null;
       window.addEventListener('beforeinstallprompt', function(e) {

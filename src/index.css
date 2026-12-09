@@ -156,6 +156,7 @@ html.light-theme .border-white\/20 {
 .poster-card-opt {
   content-visibility: auto;
   contain-intrinsic-size: 175px 290px;
+  contain: layout style;
 }
 
 @media (max-width: 767px) {
@@ -171,14 +172,16 @@ button, a, [role="button"] {
 
 @media (max-width: 768px), (pointer: coarse) {
   .poster-card-opt {
-    content-visibility: visible;
-    contain-intrinsic-size: auto;
+    content-visibility: auto;
+    contain-intrinsic-size: 150px 250px;
   }
   [class*="backdrop-blur"] {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
   .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
   .animate-ambient-glow {
     animation: none !important;
   }

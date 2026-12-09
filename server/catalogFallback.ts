@@ -205,6 +205,12 @@ export const CURATED_TV_VAULT: any[] = [
   makeCurated(101591, "tt12154998", "BMF (Black Mafia Family)", "tv", "2021-09-26", "The story of two brothers who rose from the decaying streets of southwest Detroit in the late 1980s.", 8.0, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 3 }),
   makeCurated(71694, "tt6439752", "Snowfall", "tv", "2017-07-05", "In 1983 Los Angeles, ambitious young entrepreneur Franklin Saint rises through the early days of the crack cocaine epidemic.", 8.3, ["crime", "drama", "black_shows", "black_movies"], { seasons_count: 6 }),
   makeCurated(94686, "tt10620050", "Tyler Perry's Sistas", "tv", "2019-10-23", "A group of single Black women navigate complicated careers, friendships, and modern romance in Atlanta.", 8.4, ["comedy", "drama", "black_shows", "black_movies"], { seasons_count: 8 }),
+  makeCurated(117581, "tt10813940", "Ginny & Georgia", "tv", "2021-02-24", "Angsty and awkward fifteen year old Ginny Miller often feels more mature than her thirty year old mother, the irresistible and dynamic Georgia Miller.", 8.1, ["drama", "comedy", "highschool"], { seasons_count: 3 }),
+  makeCurated(1405, "tt0773262", "Dexter", "tv", "2006-10-01", "Dexter Morgan, a man with homicidal tendencies, lives a double life. He works as a forensic technician for the police department during the day and kills heinous perpetrators in his free time.", 8.2, ["crime", "drama", "mystery"], { seasons_count: 8 }),
+  makeCurated(96677, "tt2531336", "Lupin", "tv", "2021-01-08", "Inspired by the adventures of Arsène Lupin, gentleman thief Assane Diop sets out to avenge his father for an injustice inflicted by a wealthy family.", 7.8, ["crime", "mystery", "action"], { seasons_count: 3 }),
+  makeCurated(2288, "tt0455275", "Prison Break", "tv", "2005-08-29", "Due to a political conspiracy, an innocent man is sent to death row and his only hope is his brother, who makes it his mission to deliberately get himself sent to the same prison.", 8.1, ["action", "crime", "drama"], { seasons_count: 5 }),
+  makeCurated(78191, "tt7335184", "You", "tv", "2018-09-09", "A dangerously charming, intensely obsessive young man goes to extreme measures to insert himself into the lives of those he is transfixed by.", 8.0, ["crime", "drama", "mystery"], { seasons_count: 5 }),
+  makeCurated(71446, "tt6468322", "Money Heist", "tv", "2017-05-02", "To carry out the biggest heist in history, a mysterious man called The Professor recruits a band of eight robbers who have a single characteristic: none of them has anything to lose.", 8.3, ["crime", "action", "drama"], { seasons_count: 5 }),
 ];
 
 export const CURATED_CARTOONS_VAULT: any[] = [
@@ -884,12 +890,20 @@ export async function getFallbackSearch(query: string, type: "movie" | "tv" | "m
   ]);
 
   const combined = mergeUniqueResults(curatedHits, cmMovies, cmSeries, tvMaze);
+  const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   const qLower = q.toLowerCase();
+  const qNorm = norm(q);
   return combined.sort((a, b) => {
-    const aT = (a.title || a.name || "").toLowerCase();
-    const bT = (b.title || b.name || "").toLowerCase();
-    const score = (t: string) => (t === qLower ? 3 : t.startsWith(qLower) ? 2 : t.includes(qLower) ? 1 : 0);
-    return score(bT) - score(aT);
+    const score = (item: any) => {
+      const t = (item.title || item.name || "").toLowerCase();
+      const tN = norm(t);
+      const pop = Number(item.popularity || 0) * 2 + Math.min(Number(item.vote_count || 0), 5000) * 0.2;
+      if (t === qLower || (qNorm && tN === qNorm)) return 100000 + pop;
+      if (t.startsWith(qLower) || (qNorm && tN.startsWith(qNorm))) return 40000 + pop;
+      if (t.includes(qLower) || (qNorm && tN.includes(qNorm))) return 12000 + pop;
+      return pop;
+    };
+    return score(b) - score(a);
   });
 }
 

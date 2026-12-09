@@ -459,73 +459,85 @@ export interface KidsLiveStreamFeed {
 // Verified 24/7 Live Nickelodeon & Teen Broadcast HLS Feeds for Arena TV
 export const ARENA_TV_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
   {
-    id: "nickelodeon_usa_1",
-    name: "Nickelodeon USA 24/7",
+    id: "nickelodeon_live_hd",
+    name: "Nickelodeon Live HD",
     badge: "NICK LIVE HLS",
-    streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8"
-  },
-  {
-    id: "nickelodeon_uk",
-    name: "Nickelodeon UK 24/7",
-    badge: "NICK UK HLS",
-    streamUrl: "https://jmp2.uk/plu-67f3eb800a1beb98767ca748.m3u8"
-  },
-  {
-    id: "nick_classics_90s",
-    name: "90s Kids & Nick Classics",
-    badge: "90s NICK 24/7",
-    streamUrl: "https://jmp2.uk/plu-6452c814939a590008567a3b.m3u8"
+    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/nickelodeon/live.livx/playlist.m3u8"
   },
   {
     id: "nick_jr_live",
-    name: "Nick Jr. USA 24/7",
+    name: "Nick Jr. Live HD",
     badge: "NICK JR HLS",
-    streamUrl: "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8"
+    streamUrl: "https://streaming.onnethn.com/NICK_JR/playlist.m3u8"
   },
   {
-    id: "kids_movie_club",
-    name: "Family & Teen Movie Club",
-    badge: "24/7 MOVIES",
-    streamUrl: "https://jmp2.uk/plu-5db0ad56edc89300090d2ebb.m3u8"
+    id: "nicktoons_1080p",
+    name: "Nicktoons Live 1080p",
+    badge: "NICKTOONS HD",
+    streamUrl: "http://41.205.93.154/NICKTOONS/index.m3u8"
   },
   {
-    id: "nickelodeon_es",
-    name: "Nickelodeon en Español",
-    badge: "NICK ES HLS",
-    streamUrl: "https://jmp2.uk/plu-5d8d08395f39465da6fb3ec4.m3u8"
+    id: "disney_channel_hd",
+    name: "Disney Channel Live HD",
+    badge: "DISNEY HD",
+    streamUrl: "http://4.30.180.36:8420/disneychannel/index.m3u8?token=test"
+  },
+  {
+    id: "disney_junior_hd",
+    name: "Disney Junior Live HD",
+    badge: "DISNEY JR HD",
+    streamUrl: "http://88.212.15.50/live/test_disney_junior/playlist.m3u8"
+  },
+  {
+    id: "pbs_kids_live",
+    name: "PBS Kids Live 720p",
+    badge: "PBS KIDS HD",
+    streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8"
   }
 ];
 
 export const ARENA_KIDS_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
   {
-    id: "akili_kids_ke",
-    name: "Akili Kids! 24/7 Live TV",
-    badge: "KIDS LIVE HLS",
-    streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8"
+    id: "disney_junior_kids",
+    name: "Disney Junior Live HD",
+    badge: "DISNEY JR HD",
+    streamUrl: "http://88.212.15.50/live/test_disney_junior/playlist.m3u8"
   },
   {
-    id: "kids_pluto_brick",
-    name: "LEGO & Adventure Kids TV",
-    badge: "24/7 CARTOONS",
-    streamUrl: "https://jmp2.uk/plu-60fb01a24795a6000762fe83.m3u8"
+    id: "nick_jr_kids",
+    name: "Nick Jr. 24/7 Live HD",
+    badge: "NICK JR HLS",
+    streamUrl: "https://streaming.onnethn.com/NICK_JR/playlist.m3u8"
   },
   {
-    id: "kids_baby_shark",
-    name: "Preschool Music & Cartoons",
-    badge: "JUNIOR TV",
-    streamUrl: "https://jmp2.uk/plu-60faffc3fbbc120007fc4376.m3u8"
+    id: "nickelodeon_kids",
+    name: "Nickelodeon Live HD",
+    badge: "NICK LIVE HLS",
+    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/nickelodeon/live.livx/playlist.m3u8"
+  },
+  {
+    id: "disney_channel_kids",
+    name: "Disney Channel Live HD",
+    badge: "DISNEY HD",
+    streamUrl: "https://wer.hopslan.com/disneyX/index.m3u8"
+  },
+  {
+    id: "nicktoons_kids",
+    name: "Nicktoons Live 1080p",
+    badge: "NICKTOONS HD",
+    streamUrl: "http://41.205.93.154/NICKTOONS/index.m3u8"
+  },
+  {
+    id: "kids_pbs_live",
+    name: "PBS Kids Live 720p",
+    badge: "FAMILY KIDS HD",
+    streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8"
   },
   {
     id: "kids_cartoon_cartoons",
     name: "Cartoon Cartoons 24/7",
     badge: "RETRO TOONS",
     streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
-  },
-  {
-    id: "kids_pbs_live",
-    name: "PBS Kids Live 24/7",
-    badge: "FAMILY KIDS HD",
-    streamUrl: "https://livestream.pbskids.org/out/v1/aa31792fee094b24b09045483f04d150/hast.m3u8"
   }
 ];
 
