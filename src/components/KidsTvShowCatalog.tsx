@@ -516,7 +516,7 @@ export default function KidsTvShowCatalog({
                       loading="lazy"
                       referrerPolicy="no-referrer"
                       onError={(e) => {
-                        e.currentTarget.src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?w=800&auto=format&fit=crop&q=80";
+                        e.currentTarget.src = "/movie_arena_icon.webp";
                       }}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
@@ -596,7 +596,7 @@ export default function KidsTvShowCatalog({
                 src={activeShow.backdrop || activeShow.poster}
                 alt={activeShow.title}
                 onError={(e) => {
-                  e.currentTarget.src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?w=1600&auto=format&fit=crop&q=80";
+                  e.currentTarget.src = "/movie_arena_icon.webp";
                 }}
                 className="w-full h-full object-cover opacity-60"
               />
@@ -616,7 +616,7 @@ export default function KidsTvShowCatalog({
                   src={activeShow.poster}
                   alt={activeShow.title}
                   onError={(e) => {
-                    e.currentTarget.src = "https://images.unsplash.com/photo-1578632767115-351597cf2477?w=800&auto=format&fit=crop&q=80";
+                    e.currentTarget.src = "/movie_arena_icon.webp";
                   }}
                   className="w-24 h-36 sm:w-28 sm:h-40 rounded-xl border-2 border-amber-500 shadow-2xl object-cover shrink-0 hidden sm:block"
                 />

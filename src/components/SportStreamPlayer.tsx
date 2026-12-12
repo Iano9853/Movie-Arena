@@ -1,0 +1,412 @@
+import React, { useState, useEffect, useRef } from "react";
+import { Loader2 } from "lucide-react";
+import { sanitizeExternalUrl } from "../lib/safeWeb";
+
+export interface SportStreamPlayerProps {
+  url: string;
+  title: string;
+}
+
+export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const isMobileTouch =
+    typeof window !== "undefined" &&
+    (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
+  const needsProxyByHost = (u: string) => /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u);
+  const [useProxy, setUseProxy] = useState<boolean>(
+    () => url.trim().startsWith("http://") || needsProxyByHost(url)
+  );
+  const autoFallbackTriedRef = useRef<boolean>(false);
+
+  // Define known video iframe embeds & official web live portals
+  const isEmbed =
+    url.includes("youtube.com") ||
+    url.includes("youtu.be") ||
+    url.includes("dailymotion.com") ||
+    url.includes("vimeo.com") ||
+    url.includes("twitch.tv") ||
+    url.includes("/embed/") ||
+    url.includes("scoreaxis.com") ||
+    url.includes("citizen.digital/") ||
+    url.includes("ntvkenya.co.ke/");
+
+  const isM3u8 = !isEmbed;
+
+  // Connect direct HTTPS first for CORS-open streams; auto-proxy HTTP and CORS-locked CDN feeds (Pluto, RoyalMedia)
+  useEffect(() => {
+    autoFallbackTriedRef.current = false;
+    setUseProxy(url.trim().startsWith("http://") || needsProxyByHost(url));
+  }, [url]);
+
+  useEffect(() => {
+    setLoadError(null);
+    setIsBuffering(false);
+    let hls: any = null;
+    let cleanupHandlers: (() => void) | undefined;
+    let effectCancelled = false;
+
+    if (isM3u8 && videoRef.current) {
+      const video = videoRef.current;
+      const trimmedUrl = url.trim();
+      const mustProxyHttp =
+        (typeof window !== "undefined" &&
+          window.location.protocol === "https:" &&
+          trimmedUrl.startsWith("http://")) ||
+        needsProxyByHost(trimmedUrl);
+      const finalUrl =
+        (useProxy || mustProxyHttp) && trimmedUrl.startsWith("http")
+          ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(trimmedUrl)}`
+          : trimmedUrl;
+
+      let retryTimer: ReturnType<typeof setTimeout> | null = null;
+      let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+      let destroyed = false;
+
+      const onWaiting = () => setIsBuffering(true);
+      const onPlaying = () => setIsBuffering(false);
+      video.addEventListener("waiting", onWaiting);
+      video.addEventListener("playing", onPlaying);
+
+      const startStream = async () => {
+        setIsBuffering(true);
+        let HlsModule: any = null;
+        try {
+          const mod = await import("hls.js");
+          HlsModule = mod.default || mod;
+        } catch {
+          HlsModule = null;
+        }
+
+        if (effectCancelled || destroyed) return;
+
+        if (HlsModule && HlsModule.isSupported()) {
+          hls = new HlsModule({
+            enableWorker: false,
+            lowLatencyMode: false,
+            liveSyncDurationCount: isMobileTouch ? 2 : 3,
+            liveMaxLatencyDurationCount: isMobileTouch ? 6 : 10,
+            capLevelToPlayerSize: true,
+            startLevel: isMobileTouch ? 0 : -1,
+            abrEwmaDefaultEstimate: isMobileTouch ? 450_000 : 1_100_000,
+            maxBufferLength: isMobileTouch ? 8 : 20,
+            maxMaxBufferLength: isMobileTouch ? 16 : 32,
+            backBufferLength: isMobileTouch ? 8 : 30,
+            maxBufferSize: (isMobileTouch ? 10 : 28) * 1000 * 1000,
+            maxBufferHole: 0.8,
+            nudgeOffset: 0.3,
+            nudgeMaxRetry: 8,
+            manifestLoadingMaxRetry: 2,
+            manifestLoadingTimeOut: 9000,
+            manifestLoadingRetryDelay: 700,
+            levelLoadingMaxRetry: 2,
+            levelLoadingTimeOut: 9000,
+            levelLoadingRetryDelay: 700,
+            fragLoadingMaxRetry: 2,
+            fragLoadingTimeOut: 10000,
+            fragLoadingRetryDelay: 600,
+            appendErrorMaxRetry: 3
+          });
+          if (isMobileTouch) hls.autoLevelCapping = 1;
+          hls.loadSource(finalUrl);
+          hls.attachMedia(video);
+
+          hls.on(HlsModule.Events.MANIFEST_PARSED, () => {
+            setIsBuffering(false);
+            video.play().catch((e) => {
+              console.log("Hls playback auto-play request deferred", e);
+            });
+          });
+
+          let networkRetries = 0;
+          let mediaRecoveries = 0;
+          let lastTime = -1;
+          let stuckTicks = 0;
+
+          hls.on(HlsModule.Events.FRAG_BUFFERED, () => {
+            networkRetries = 0;
+            mediaRecoveries = 0;
+            stuckTicks = 0;
+            setIsBuffering(false);
+          });
+
+          watchdogTimer = setInterval(() => {
+            if (
+              destroyed ||
+              !hls ||
+              video.paused ||
+              video.ended ||
+              (typeof document !== "undefined" && document.visibilityState === "hidden")
+            )
+              return;
+            const ct = video.currentTime;
+            if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
+              stuckTicks++;
+              if (stuckTicks >= 2) {
+                const buffered = video.buffered;
+                let nudged = false;
+                for (let i = 0; i < buffered.length; i++) {
+                  if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
+                    video.currentTime = buffered.start(i) + 0.15;
+                    video.play().catch(() => {});
+                    nudged = true;
+                    break;
+                  }
+                }
+                if (!nudged) {
+                  hls.startLoad(-1);
+                  video.play().catch(() => {});
+                }
+                if (stuckTicks >= 5) {
+                  stuckTicks = 0;
+                  if (hls.currentLevel > 0) {
+                    hls.currentLevel = 0;
+                  } else {
+                    hls.recoverMediaError();
+                  }
+                }
+              }
+            } else {
+              stuckTicks = 0;
+              setIsBuffering(false);
+            }
+            lastTime = ct;
+          }, 3000);
+
+          hls.on(HlsModule.Events.ERROR, (_event: any, data: any) => {
+            if (destroyed) return;
+            if (!data.fatal) {
+              if (
+                data.details === HlsModule.ErrorDetails.BUFFER_STALLED_ERROR ||
+                data.details === HlsModule.ErrorDetails.BUFFER_NUDGE_ON_STALL
+              ) {
+                const buffered = video.buffered;
+                if (buffered.length > 0) {
+                  const ct = video.currentTime;
+                  for (let i = 0; i < buffered.length; i++) {
+                    if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
+                      video.currentTime = buffered.start(i) + 0.15;
+                      video.play().catch(() => {});
+                      break;
+                    }
+                  }
+                }
+              }
+              return;
+            }
+            switch (data.type) {
+              case HlsModule.ErrorTypes.NETWORK_ERROR:
+                if (networkRetries < 2) {
+                  networkRetries++;
+                  const delay = Math.min(1800, 600 * networkRetries);
+                  if (retryTimer) clearTimeout(retryTimer);
+                  retryTimer = setTimeout(() => {
+                    if (!destroyed) hls?.startLoad(-1);
+                  }, delay);
+                } else if (
+                  !mustProxyHttp &&
+                  trimmedUrl.startsWith("https://") &&
+                  !autoFallbackTriedRef.current
+                ) {
+                  autoFallbackTriedRef.current = true;
+                  setUseProxy((prev) => !prev);
+                  hls?.destroy();
+                } else {
+                  setIsBuffering(false);
+                  setLoadError(
+                    "Stream connection timed out or is temporarily offline. Try switching mode or choosing another channel."
+                  );
+                  hls?.destroy();
+                }
+                break;
+              case HlsModule.ErrorTypes.MEDIA_ERROR:
+                if (mediaRecoveries < 2) {
+                  mediaRecoveries++;
+                  hls?.recoverMediaError();
+                } else {
+                  setIsBuffering(false);
+                  setLoadError(
+                    "Stream media decoder hit an interruption. Please try another channel or backup server."
+                  );
+                  hls?.destroy();
+                }
+                break;
+              default:
+                if (
+                  !mustProxyHttp &&
+                  trimmedUrl.startsWith("https://") &&
+                  !autoFallbackTriedRef.current
+                ) {
+                  autoFallbackTriedRef.current = true;
+                  setUseProxy((prev) => !prev);
+                  hls?.destroy();
+                } else {
+                  setIsBuffering(false);
+                  setLoadError(
+                    "Stream connection timed out or is temporarily offline. Try switching mode or choosing another channel."
+                  );
+                  hls?.destroy();
+                }
+                break;
+            }
+          });
+
+          cleanupHandlers = () => {
+            destroyed = true;
+            if (retryTimer) clearTimeout(retryTimer);
+            if (watchdogTimer) clearInterval(watchdogTimer);
+            video.removeEventListener("waiting", onWaiting);
+            video.removeEventListener("playing", onPlaying);
+            hls?.destroy();
+          };
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          const onLoadedMetadata = () => {
+            setIsBuffering(false);
+            video.play().catch((e) => console.log("HTML5 native video autoplay trace:", e));
+          };
+          const onNativeError = () => {
+            setIsBuffering(false);
+            if (!mustProxyHttp && trimmedUrl.startsWith("https://") && !autoFallbackTriedRef.current) {
+              autoFallbackTriedRef.current = true;
+              setUseProxy((prev) => !prev);
+              return;
+            }
+            setLoadError(
+              "Native stream player failed to decode this link. Please try switching mode or another channel."
+            );
+          };
+          video.addEventListener("loadedmetadata", onLoadedMetadata);
+          video.addEventListener("error", onNativeError);
+          video.src = finalUrl;
+          video.load();
+          cleanupHandlers = () => {
+            destroyed = true;
+            video.removeEventListener("waiting", onWaiting);
+            video.removeEventListener("playing", onPlaying);
+            video.removeEventListener("loadedmetadata", onLoadedMetadata);
+            video.removeEventListener("error", onNativeError);
+            hls?.destroy();
+          };
+        } else {
+          setIsBuffering(false);
+          setLoadError("Unable to initialize stream decoder on this browser.");
+          cleanupHandlers = () => {
+            destroyed = true;
+            video.removeEventListener("waiting", onWaiting);
+            video.removeEventListener("playing", onPlaying);
+          };
+        }
+      };
+
+      startStream();
+
+      return () => {
+        effectCancelled = true;
+        destroyed = true;
+        if (retryTimer) clearTimeout(retryTimer);
+        if (watchdogTimer) clearInterval(watchdogTimer);
+        video.removeEventListener("waiting", onWaiting);
+        video.removeEventListener("playing", onPlaying);
+        if (cleanupHandlers) cleanupHandlers();
+        else hls?.destroy();
+      };
+    }
+
+    return () => {
+      effectCancelled = true;
+      if (hls) hls.destroy();
+    };
+  }, [url, isM3u8, useProxy, isMobileTouch]);
+
+  if (isEmbed) {
+    const safeEmbedUrl = sanitizeExternalUrl(url) || "";
+    const watchHref = safeEmbedUrl.includes("youtube-nocookie.com/embed/")
+      ? safeEmbedUrl
+          .replace("https://www.youtube-nocookie.com/embed/", "https://www.youtube.com/watch?v=")
+          .replace("live_stream?channel=", "")
+          .split("?")[0]
+      : safeEmbedUrl;
+    const directWatchHref = safeEmbedUrl.includes("live_stream?channel=")
+      ? `https://www.youtube.com/channel/${safeEmbedUrl.split("live_stream?channel=")[1].split("&")[0]}/live`
+      : watchHref;
+    return (
+      <div className="relative w-full h-full bg-black">
+        <iframe
+          src={safeEmbedUrl}
+          title={title}
+          className="w-full h-full bg-black border-0"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+        ></iframe>
+        {directWatchHref && (
+          <a
+            href={directWatchHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute top-3 right-3 z-20 bg-black/80 hover:bg-black text-zinc-200 hover:text-white px-2.5 py-1 rounded-lg border border-white/15 text-[10px] font-bold transition-colors"
+          >
+            Open Live ↗
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full bg-black flex items-center justify-center">
+      {isM3u8 && (
+        <button
+          onClick={() => setUseProxy(!useProxy)}
+          className="absolute top-3 right-3 z-20 bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
+          title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? "bg-emerald-500" : "bg-amber-500"}`}></span>
+          <span>MODE: {useProxy ? "CLOUD RELAY" : "DIRECT FAST"}</span>
+        </button>
+      )}
+
+      {isBuffering && !loadError && (
+        <div className="pointer-events-none absolute top-3 left-3 z-20 bg-black/85 px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 text-[11px] font-mono flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+          <span>Connecting stream...</span>
+        </div>
+      )}
+
+      {loadError ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950 p-6 text-center space-y-4">
+          <div className="w-12 h-12 bg-red-500/10 border border-red-500/20 text-red-500 rounded-full flex items-center justify-center text-xl font-bold">
+            !
+          </div>
+          <div className="max-w-md space-y-2">
+            <h5 className="font-bold text-sm text-white uppercase tracking-wider">Stream Connection Failed</h5>
+            <p className="text-xs text-zinc-400 leading-relaxed">{loadError}</p>
+            {isM3u8 && (
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoadError(null);
+                    setUseProxy((prev) => !prev);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer transition-colors"
+                >
+                  {useProxy ? "Try Direct Fast Mode" : "Retry via Cloud Relay"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+      <video
+        ref={videoRef}
+        controls
+        autoPlay
+        playsInline
+        className="w-full h-full bg-black object-contain focus:outline-none"
+        poster="/movie_arena_icon.webp"
+      />
+    </div>
+  );
+}

@@ -22,7 +22,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     });
 
     navigator.serviceWorker
-      .register('/sw.js?v=5', { scope: '/', updateViaCache: 'none' })
+      .register('/sw.js?v=7', { scope: '/', updateViaCache: 'none' })
       .then((reg) => {
         reg.addEventListener('updatefound', () => {
           const installing = reg.installing;

@@ -55,27 +55,36 @@ export default function WildlifeDocumentariesHub({
   isDataSaver = false,
   bufferStrategy = "balanced"
 }: WildlifeDocumentariesHubProps) {
+  const isMobileTouch = typeof window !== "undefined" && (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
   const [documentaries, setDocumentaries] = useState<WildlifeDoc[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeDoc, setActiveDoc] = useState<WildlifeDoc | null>(null);
-  const [shouldAutoPlay, setShouldAutoPlay] = useState<boolean>(standalone);
+  const [shouldAutoPlay, setShouldAutoPlay] = useState<boolean>(() => standalone && !isMobileTouch);
   const [selectedStudio, setSelectedStudio] = useState<string>("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeServer, setActiveServer] = useState<"server1" | "server2" | "server3">("server1");
-  const [audioGain, setAudioGain] = useState<number>(300); // Default 300% boost for rich nature audio & whispered voiceovers
+  const [audioGain, setAudioGain] = useState<number>(100);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [volumeFeedback, setVolumeFeedback] = useState<string | null>(null);
+  const [useProxyFallback, setUseProxyFallback] = useState<boolean>(false);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [visibleDocsLimit, setVisibleDocsLimit] = useState<number>(() => (isMobileTouch ? 12 : 32));
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const playerStageRef = useRef<HTMLDivElement | null>(null);
+  const docsAbortRef = useRef<AbortController | null>(null);
 
   const [streamError, setStreamError] = useState<string | null>(null);
   const failedServersRef = useRef<Set<string>>(new Set());
+  const triedProxyFlipRef = useRef<boolean>(false);
 
   // Fetch documentaries from API
   const fetchDocumentaries = async () => {
+    if (docsAbortRef.current) docsAbortRef.current.abort();
+    const controller = new AbortController();
+    docsAbortRef.current = controller;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -83,7 +92,7 @@ export default function WildlifeDocumentariesHub({
       if (selectedStudio !== "all") params.append("studio", selectedStudio);
       if (selectedCategory !== "all") params.append("category", selectedCategory);
 
-      const res = await fetch(`/api/wildlife/documentaries?${params.toString()}`);
+      const res = await fetch(`/api/wildlife/documentaries?${params.toString()}`, { signal: controller.signal });
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.documentaries)) {
@@ -94,8 +103,10 @@ export default function WildlifeDocumentariesHub({
           }
         }
       }
-    } catch (err) {
-      console.warn("Wildlife docs fetch blip:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.warn("Wildlife docs fetch blip:", err);
+      }
     } finally {
       setLoading(false);
     }
@@ -103,13 +114,10 @@ export default function WildlifeDocumentariesHub({
 
   useEffect(() => {
     fetchDocumentaries();
+    return () => {
+      docsAbortRef.current?.abort();
+    };
   }, [selectedStudio, selectedCategory]);
-
-  // Audio gain enhancement on mount
-  useEffect(() => {
-    setMasterAudioGain(3.0);
-    setDialogueClarifier(true);
-  }, []);
 
   // Compute active stream URL & ensure YouTube embeds always loop continuously
   const activeStreamUrl = React.useMemo(() => {
@@ -136,9 +144,10 @@ export default function WildlifeDocumentariesHub({
            activeStreamUrl.includes("/embed/");
   }, [activeStreamUrl]);
 
-  // Attach video stream using Hls.js for HLS streams (with Data Saver & auto-play guard)
+  // Attach video stream using Hls.js for HLS streams (with direct HTTPS first, proxy fallback & mobile light buffers)
   useEffect(() => {
     setStreamError(null);
+    setIsBuffering(false);
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
@@ -155,14 +164,24 @@ export default function WildlifeDocumentariesHub({
     let destroyed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+    let loadedHandler: (() => void) | null = null;
 
     const safePlay = () => {
       if (destroyed || !video) return;
       video.play().catch(() => {});
     };
 
-    const lowData = isDataSaver || bufferStrategy === "data_saver";
-    const proxyStreamUrl = activeStreamUrl.startsWith("http")
+    const onWaiting = () => setIsBuffering(true);
+    const onPlaying = () => setIsBuffering(false);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("playing", onPlaying);
+
+    const lowData = isDataSaver || bufferStrategy === "data_saver" || isMobileTouch;
+    const mustProxy =
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      activeStreamUrl.startsWith("http://");
+    const effectiveStreamUrl = ((useProxyFallback || mustProxy) && activeStreamUrl.startsWith("http"))
       ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}`
       : activeStreamUrl;
 
@@ -175,44 +194,47 @@ export default function WildlifeDocumentariesHub({
       const hls = new Hls({
         enableWorker: false,
         lowLatencyMode: false,
-        liveSyncDurationCount: 3,
-        liveMaxLatencyDurationCount: 10,
+        liveSyncDurationCount: lowData ? 2 : 3,
+        liveMaxLatencyDurationCount: lowData ? 6 : 10,
         capLevelToPlayerSize: true,
         startLevel: lowData ? 0 : -1,
-        abrEwmaDefaultEstimate: lowData ? 600_000 : 1_200_000,
-        maxBufferLength: lowData ? 12 : 24,
-        maxMaxBufferLength: lowData ? 22 : 40,
-        backBufferLength: lowData ? 10 : 45,
-        maxBufferSize: (lowData ? 10 : 35) * 1000 * 1000,
-        maxBufferHole: 1.0,
+        abrEwmaDefaultEstimate: lowData ? 450_000 : 1_100_000,
+        maxBufferLength: lowData ? 8 : 20,
+        maxMaxBufferLength: lowData ? 16 : 32,
+        backBufferLength: lowData ? 8 : 30,
+        maxBufferSize: (lowData ? 10 : 28) * 1000 * 1000,
+        maxBufferHole: 0.8,
         nudgeOffset: 0.3,
-        nudgeMaxRetry: 15,
-        manifestLoadingMaxRetry: 6,
-        manifestLoadingTimeOut: 15000,
-        manifestLoadingRetryDelay: 800,
-        levelLoadingMaxRetry: 6,
-        levelLoadingTimeOut: 15000,
-        levelLoadingRetryDelay: 800,
-        fragLoadingMaxRetry: 6,
-        fragLoadingTimeOut: 20000,
-        fragLoadingRetryDelay: 700,
-        appendErrorMaxRetry: 6
+        nudgeMaxRetry: 8,
+        manifestLoadingMaxRetry: 2,
+        manifestLoadingTimeOut: 9000,
+        manifestLoadingRetryDelay: 700,
+        levelLoadingMaxRetry: 2,
+        levelLoadingTimeOut: 9000,
+        levelLoadingRetryDelay: 700,
+        fragLoadingMaxRetry: 2,
+        fragLoadingTimeOut: 10000,
+        fragLoadingRetryDelay: 600,
+        appendErrorMaxRetry: 3
       });
       hls.autoLevelCapping = lowData ? 1 : -1;
       hlsRef.current = hls;
-      hls.loadSource(proxyStreamUrl);
+      setIsBuffering(true);
+      hls.loadSource(effectiveStreamUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setIsBuffering(false);
         safePlay();
       });
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         networkRetries = 0;
         mediaRecoveries = 0;
         stuckTicks = 0;
+        setIsBuffering(false);
       });
 
       watchdogTimer = setInterval(() => {
-        if (destroyed || !video || video.paused || video.ended) return;
+        if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
         const ct = video.currentTime;
         if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
           stuckTicks++;
@@ -242,9 +264,10 @@ export default function WildlifeDocumentariesHub({
           }
         } else {
           stuckTicks = 0;
+          setIsBuffering(false);
         }
         lastTime = ct;
-      }, 2500);
+      }, 3000);
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (destroyed) return;
@@ -267,25 +290,33 @@ export default function WildlifeDocumentariesHub({
           }
           return;
         }
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries++;
-          const delay = Math.min(2400, 600 * networkRetries);
+          const delay = Math.min(1800, 600 * networkRetries);
           if (retryTimer) clearTimeout(retryTimer);
           retryTimer = setTimeout(() => {
             if (!destroyed && hlsRef.current === hls) {
               hls.startLoad(-1);
             }
           }, delay);
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
           mediaRecoveries++;
           hls.recoverMediaError();
         } else {
           hls.destroy();
           hlsRef.current = null;
+          setIsBuffering(false);
+          if (!useProxyFallback && !mustProxy && !triedProxyFlipRef.current) {
+            triedProxyFlipRef.current = true;
+            setUseProxyFallback(true);
+            return;
+          }
           failedServersRef.current.add(activeServer);
           const candidates: ("server1" | "server2" | "server3")[] = ["server1", "server2", "server3"];
           const next = candidates.find(c => c !== activeServer && !failedServersRef.current.has(c) && activeDoc?.servers?.[c]);
           if (next) {
+            triedProxyFlipRef.current = false;
+            setUseProxyFallback(false);
             setActiveServer(next);
           } else {
             setStreamError("Stream temporarily unreachable. Try another documentary or server mirror above.");
@@ -293,7 +324,12 @@ export default function WildlifeDocumentariesHub({
         }
       });
     } else {
-      video.src = proxyStreamUrl;
+      loadedHandler = () => {
+        setIsBuffering(false);
+        safePlay();
+      };
+      video.addEventListener("loadedmetadata", loadedHandler);
+      video.src = effectiveStreamUrl;
       video.load();
       safePlay();
     }
@@ -302,12 +338,15 @@ export default function WildlifeDocumentariesHub({
       destroyed = true;
       if (retryTimer) clearTimeout(retryTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
+      if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("playing", onPlaying);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
     };
-  }, [activeStreamUrl, isEmbed, activeServer, shouldAutoPlay, isDataSaver, bufferStrategy]);
+  }, [activeStreamUrl, isEmbed, activeServer, shouldAutoPlay, useProxyFallback, isDataSaver, bufferStrategy, isMobileTouch]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -317,6 +356,8 @@ export default function WildlifeDocumentariesHub({
 
   const handleSelectDoc = (doc: WildlifeDoc) => {
     failedServersRef.current.clear();
+    triedProxyFlipRef.current = false;
+    setUseProxyFallback(false);
     setStreamError(null);
     setShouldAutoPlay(true);
     setActiveDoc(doc);
@@ -515,12 +556,20 @@ export default function WildlifeDocumentariesHub({
                 className="w-full h-full object-contain bg-black focus:outline-none"
               />
             )}
+            {isBuffering && shouldAutoPlay && !isEmbed && !streamError && (
+              <div className="pointer-events-none absolute top-4 right-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 text-[11px] font-mono flex items-center gap-2">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                <span>Connecting wildlife stream...</span>
+              </div>
+            )}
             {streamError && !isEmbed && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center space-y-3">
                 <p className="text-xs text-zinc-300 max-w-md">{streamError}</p>
                 <button
                   onClick={() => {
                     failedServersRef.current.clear();
+                    triedProxyFlipRef.current = false;
+                    setUseProxyFallback(false);
                     setStreamError(null);
                     setActiveServer((prev) => prev === "server1" ? "server2" : (prev === "server2" ? "server3" : "server1"));
                   }}
@@ -683,14 +732,15 @@ export default function WildlifeDocumentariesHub({
           </button>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
-          {documentaries.map((doc) => {
+          {documentaries.slice(0, visibleDocsLimit).map((doc) => {
             const isCurrentActive = activeDoc?.id === doc.id;
             return (
               <div
                 key={doc.id}
                 onClick={() => handleSelectDoc(doc)}
-                className={`group relative rounded-2xl overflow-hidden bg-[#0e111a] border transition-all cursor-pointer flex flex-col justify-between hover:-translate-y-1 hover:shadow-2xl ${
+                className={`poster-card-opt group relative rounded-2xl overflow-hidden bg-[#0e111a] border transition-colors cursor-pointer flex flex-col justify-between hover:shadow-2xl ${
                   isCurrentActive
                     ? "border-amber-500 shadow-xl shadow-amber-500/10 ring-1 ring-amber-500/40"
                     : "border-white/10 hover:border-amber-500/40"
@@ -702,6 +752,7 @@ export default function WildlifeDocumentariesHub({
                     src={doc.thumbnail}
                     alt={doc.title}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -710,14 +761,14 @@ export default function WildlifeDocumentariesHub({
 
                   {/* Studio Badge */}
                   <div className="absolute top-2.5 left-2.5">
-                    <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-amber-400 border border-amber-400/30 text-[9px] font-mono font-bold uppercase tracking-wider">
+                    <span className="px-2 py-0.5 rounded-md bg-black/80 text-amber-400 border border-amber-400/30 text-[9px] font-mono font-bold uppercase tracking-wider">
                       {doc.studio}
                     </span>
                   </div>
 
                   {/* Duration Badge */}
                   <div className="absolute top-2.5 right-2.5">
-                    <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-zinc-300 font-mono text-[9px] font-bold">
+                    <span className="px-2 py-0.5 rounded-md bg-black/80 text-zinc-300 font-mono text-[9px] font-bold">
                       {doc.duration}
                     </span>
                   </div>
@@ -763,6 +814,18 @@ export default function WildlifeDocumentariesHub({
             );
           })}
         </div>
+        {documentaries.length > visibleDocsLimit && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setVisibleDocsLimit((prev) => prev + (isMobileTouch ? 12 : 24))}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-amber-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
+            >
+              Show More Documentaries ({documentaries.length - visibleDocsLimit} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

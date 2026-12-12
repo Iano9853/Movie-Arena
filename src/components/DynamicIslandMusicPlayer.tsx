@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "motion/react";
 import { 
   Play, 
   Pause, 
@@ -364,7 +363,7 @@ export default function DynamicIslandMusicPlayer({
     e.preventDefault();
     const safeUrl = sanitizeExternalUrl(newUrl);
     if (!newTitle.trim() || !safeUrl) return;
-    const safeCover = sanitizeExternalUrl(newCover) || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80";
+    const safeCover = sanitizeExternalUrl(newCover) || "/movie_arena_icon.webp";
 
     const newSong: CinemaTrack = {
       id: `custom-track-${Date.now()}`,
@@ -409,19 +408,15 @@ export default function DynamicIslandMusicPlayer({
           id="arena-dynamic-island"
           className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-[9999] pointer-events-auto select-none"
         >
-          <motion.div
-            layout
-            initial={{ y: -30, opacity: 0, scale: 0.95 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 380, damping: 28 }}
+          <div
             onClick={() => {
               if (!isExpanded) setIsExpanded(true);
             }}
-            className="relative overflow-hidden cursor-pointer transition-all duration-300 rounded-[28px] sm:rounded-[32px] bg-[#07090e]/95 border border-amber-500/35 ring-1 ring-white/10 shadow-[0_12px_45px_rgba(0,0,0,0.85)] w-[90vw] sm:w-[380px] md:w-[420px] py-2 px-3 sm:px-3.5"
+            className="relative overflow-hidden cursor-pointer transition-colors duration-200 rounded-[28px] sm:rounded-[32px] bg-[#101826]/98 border border-cyan-400/35 ring-1 ring-white/10 shadow-[0_12px_45px_rgba(0,0,0,0.85)] w-[90vw] sm:w-[380px] md:w-[420px] py-2 px-3 sm:px-3.5"
           >
             {/* Subtle Ambient Radial Glow */}
-            <div className="absolute -top-10 -right-10 w-36 h-36 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
-            <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
+            <div className="absolute -top-10 -right-10 w-36 h-36 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
+            <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
 
             {/* Compact Island Pill View */}
             <div className="flex items-center justify-between gap-2 sm:gap-3">
@@ -432,7 +427,7 @@ export default function DynamicIslandMusicPlayer({
                     src={currentTrack.coverArt}
                     alt={currentTrack.title}
                     referrerPolicy="no-referrer"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                     className={`w-full h-full object-cover rounded-full ${
                       isPlaying ? "animate-spin" : ""
                     }`}
@@ -463,14 +458,12 @@ export default function DynamicIslandMusicPlayer({
                   
                   {/* Title or Active Lyric Ticker */}
                   {activeLyricLine && isPlaying ? (
-                    <motion.p 
+                    <p
                       key={activeLyricLine.text}
-                      initial={{ opacity: 0, y: 3 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-xs font-bold text-amber-300 truncate leading-tight mt-0.5 drop-shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+                      className="text-xs font-bold text-amber-300 truncate leading-tight mt-0.5"
                     >
                       ♫ {activeLyricLine.text}
-                    </motion.p>
+                    </p>
                   ) : (
                     <p className="text-xs font-bold text-white truncate leading-tight mt-0.5">
                       {currentTrack.title}
@@ -506,13 +499,13 @@ export default function DynamicIslandMusicPlayer({
                   id="island-play-pause-btn"
                   type="button"
                   onClick={togglePlay}
-                  className="w-8 h-8 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_12px_rgba(245,158,11,0.4)] cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_12px_rgba(6,182,212,0.4)] cursor-pointer"
                   title={isPlaying ? "Pause Music" : "Play Music"}
                 >
                   {isPlaying ? (
-                    <Pause className="w-3.5 h-3.5 fill-black" />
+                    <Pause className="w-3.5 h-3.5 fill-slate-950" />
                   ) : (
-                    <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
+                    <Play className="w-3.5 h-3.5 fill-slate-950 ml-0.5" />
                   )}
                 </button>
 
@@ -548,7 +541,7 @@ export default function DynamicIslandMusicPlayer({
                 </button>
               </div>
             </div>
-          </motion.div>
+          </div >
         </div>
       )}
 
@@ -558,13 +551,8 @@ export default function DynamicIslandMusicPlayer({
           id="arena-rotating-track-disc"
           className="fixed bottom-20 md:bottom-5 right-3 sm:right-5 z-[60] pointer-events-auto select-none font-sans"
         >
-          <motion.div
-            layout
-            initial={{ opacity: 0, y: 12, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.92 }}
-            transition={{ type: "spring", stiffness: 400, damping: 30 }}
-            className="flex items-center gap-2 bg-[#0b0e16]/95 hover:bg-[#101421] border border-amber-500/35 hover:border-amber-400/60 p-1.5 pr-2.5 rounded-full shadow-[0_8px_28px_rgba(0,0,0,0.8)] ring-1 ring-white/10 transition-colors group"
+          <div
+            className="flex items-center gap-2 bg-[#101826]/98 hover:bg-[#152033] border border-cyan-400/35 hover:border-cyan-400/60 p-1.5 pr-2.5 rounded-full shadow-[0_8px_28px_rgba(0,0,0,0.8)] ring-1 ring-white/10 transition-colors group"
           >
             {/* 3D Rotating Vinyl Record Disc */}
             <div 
@@ -589,7 +577,7 @@ export default function DynamicIslandMusicPlayer({
                   src={currentTrack.coverArt}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
-                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                   className="w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full object-cover border border-amber-400/80 shadow"
                 />
 
@@ -666,13 +654,13 @@ export default function DynamicIslandMusicPlayer({
                   id="track-disc-play-pause-btn"
                   type="button"
                   onClick={togglePlay}
-                  className="w-6 h-6 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-black flex items-center justify-center hover:scale-110 active:scale-90 transition-all shadow-md shadow-amber-500/30 cursor-pointer"
+                  className="w-6 h-6 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 flex items-center justify-center hover:scale-110 active:scale-90 transition-all shadow-md shadow-cyan-500/25 cursor-pointer"
                   title={isPlaying ? "Pause Track" : "Play Track"}
                 >
                   {isPlaying ? (
-                    <Pause className="w-2.5 h-2.5 fill-black" />
+                    <Pause className="w-2.5 h-2.5 fill-slate-950" />
                   ) : (
-                    <Play className="w-2.5 h-2.5 fill-black ml-0.5" />
+                    <Play className="w-2.5 h-2.5 fill-slate-950 ml-0.5" />
                   )}
                 </button>
 
@@ -715,29 +703,23 @@ export default function DynamicIslandMusicPlayer({
                 </button>
               </div>
             </div>
-          </motion.div>
+          </div>
         </div>
       )}
 
       {/* 🎭 HIGH-FIDELITY SOUNDSTAGE CINEMA AUDIO MODAL (Opens on click in both modes) */}
-      <AnimatePresence>
-        {isExpanded && (
-          <div 
-            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain"
-            onClick={() => setIsExpanded(false)}
+      {isExpanded && (
+        <div 
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/85 overflow-y-auto overscroll-contain"
+          onClick={() => setIsExpanded(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto my-auto bg-[#101826] border border-white/15 rounded-3xl p-4 sm:p-6 shadow-[0_25px_70px_rgba(0,0,0,0.95)] ring-1 ring-white/10 space-y-3.5 relative animate-fadeIn"
           >
-            <motion.div
-              layout
-              initial={{ opacity: 0, scale: 0.92, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 20 }}
-              transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[500px] max-h-[90dvh] overflow-y-auto my-auto bg-[#07090e]/98 backdrop-blur-2xl border border-amber-500/40 rounded-3xl p-4 sm:p-6 shadow-[0_25px_70px_rgba(0,0,0,0.95),0_0_35px_rgba(245,158,11,0.2)] ring-1 ring-white/15 space-y-3.5 relative"
-            >
               {/* Subtle Ambient Radial Glow */}
-              <div className="absolute -top-12 -right-12 w-44 h-44 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute -top-12 -right-12 w-44 h-44 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
               {/* Modal Header Bar */}
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -949,7 +931,7 @@ export default function DynamicIslandMusicPlayer({
                               src={track.coverArt}
                               alt=""
                               referrerPolicy="no-referrer"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                               className="w-7 h-7 rounded-lg object-cover flex-shrink-0 border border-white/10"
                             />
                             <div className="min-w-0">
@@ -984,7 +966,7 @@ export default function DynamicIslandMusicPlayer({
                         src={currentTrack.coverArt}
                         alt={currentTrack.title}
                         referrerPolicy="no-referrer"
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                         className={`w-full h-full object-cover ${
                           isPlaying ? "scale-105" : "scale-100"
                         } transition-all duration-700`}
@@ -1093,13 +1075,13 @@ export default function DynamicIslandMusicPlayer({
                   id="expanded-play-btn"
                   type="button"
                   onClick={togglePlay}
-                  className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 text-black flex items-center justify-center shadow-[0_0_25px_rgba(245,158,11,0.55)] hover:scale-105 active:scale-95 transition-all cursor-pointer font-bold"
+                  className="w-12 h-12 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 flex items-center justify-center shadow-[0_0_25px_rgba(6,182,212,0.45)] hover:scale-105 active:scale-95 transition-all cursor-pointer font-bold"
                   title={isPlaying ? "Pause Music" : "Play Music"}
                 >
                   {isPlaying ? (
-                    <Pause className="w-5 h-5 fill-black" />
+                    <Pause className="w-5 h-5 fill-slate-950" />
                   ) : (
-                    <Play className="w-5 h-5 fill-black ml-0.5" />
+                    <Play className="w-5 h-5 fill-slate-950 ml-0.5" />
                   )}
                 </button>
 
@@ -1175,83 +1157,78 @@ export default function DynamicIslandMusicPlayer({
                   <span>Pause on Movie Play</span>
                 </label>
               </div>
-            </motion.div>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* 🎵 ADD CUSTOM SONG MODAL */}
-      <AnimatePresence>
-        {showAddModal && (
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain">
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-zinc-950 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 relative"
-            >
+      {showAddModal && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/85 overflow-y-auto overscroll-contain">
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto bg-[#101826] border border-white/15 rounded-3xl p-6 shadow-2xl space-y-4 relative animate-fadeIn"
+          >
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="absolute top-4 right-4 p-2 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                className="absolute top-4 right-4 p-2 rounded-full bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
 
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-400">
                   <Music className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-white">Add Custom Cinema Track</h3>
-                  <p className="text-xs text-zinc-400">Paste your audio stream / mp3 URL directly</p>
+                  <p className="text-xs text-slate-400">Paste your audio stream / mp3 URL directly</p>
                 </div>
               </div>
 
               <form onSubmit={handleAddNewSong} className="space-y-3 text-xs">
                 <div>
-                  <label className="block text-zinc-300 font-bold mb-1">Song Title *</label>
+                  <label className="block text-slate-300 font-bold mb-1">Song Title *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. My Favorite Movie Theme"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-amber-400 placeholder:text-zinc-600"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0a0f18] border border-white/10 text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-zinc-300 font-bold mb-1">Artist / DJ Name</label>
+                  <label className="block text-slate-300 font-bold mb-1">Artist / DJ Name</label>
                   <input
                     type="text"
                     placeholder="e.g. Hans Zimmer / DJ Afro"
                     value={newArtist}
                     onChange={(e) => setNewArtist(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-amber-400 placeholder:text-zinc-600"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0a0f18] border border-white/10 text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-zinc-300 font-bold mb-1">Audio URL (.mp3, .aac, stream link) *</label>
+                  <label className="block text-slate-300 font-bold mb-1">Audio URL (.mp3, .aac, stream link) *</label>
                   <input
                     type="url"
                     required
                     placeholder="https://example.com/song.mp3"
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-amber-400/40 placeholder:text-zinc-600 font-mono text-[11px]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0a0f18] border border-white/10 text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600 font-mono text-[11px]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-zinc-300 font-bold mb-1">Album Art / Thumbnail URL (Optional)</label>
+                  <label className="block text-slate-300 font-bold mb-1">Album Art / Thumbnail URL (Optional)</label>
                   <input
                     type="url"
-                    placeholder="https://images.unsplash.com/..."
+                    placeholder="/movie_arena_icon.webp"
                     value={newCover}
                     onChange={(e) => setNewCover(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/10 text-white focus:outline-none focus:border-amber-400 placeholder:text-zinc-600 font-mono text-[11px]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0a0f18] border border-white/10 text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600 font-mono text-[11px]"
                   />
                 </div>
 
@@ -1259,22 +1236,21 @@ export default function DynamicIslandMusicPlayer({
                   <button
                     type="button"
                     onClick={() => setShowAddModal(false)}
-                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-black font-black hover:brightness-110 active:scale-95 transition-all shadow-lg cursor-pointer"
+                    className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black transition-colors shadow-lg cursor-pointer"
                   >
                     Add to Soundstage
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* 🔊 Native HTML5 Audio Node for Dynamic Island Playback */}
       <audio

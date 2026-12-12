@@ -96,13 +96,19 @@ export const OFFICIAL_ANTHEM_LYRICS: LyricLine[] = [
   { time: 214.5, text: "Press play. 🎬", section: "Outro" }
 ];
 
+function makeTrackCover(badge: string, accent: string, bg: string = "#101826"): string {
+  const safeBadge = badge.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0a0f18"/><stop offset="100%" stop-color="${bg}"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/><circle cx="200" cy="185" r="96" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/><circle cx="200" cy="185" r="56" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-width="2"/><polygon points="188,162 226,185 188,208" fill="${accent}"/><text x="200" y="330" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-weight="800" font-size="20" letter-spacing="2">${safeBadge}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
   {
     id: "track-official-anthem",
     title: "Stay For The Movie (Official Anthem)",
     artist: "Movie Arena Soundstage",
     url: "https://www.image2url.com/r2/default/audio/1787730730814-b84476ca-e087-44c1-b805-7140b4913c71.mp3",
-    coverArt: "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=600&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("ANTHEM", "#f59e0b", "#172033"),
     duration: "3:37",
     genre: "Cinema Pop / Anthem",
     tag: "👑 OFFICIAL ANTHEM",
@@ -113,7 +119,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "Cinema Euphoria (VIP Theme)",
     artist: "Movie Arena Soundstage",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
-    coverArt: "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("VIP AUDIO", "#06b6d4", "#122136"),
     duration: "6:12",
     genre: "Cinematic Ambient",
     tag: "Signature Intro"
@@ -123,7 +129,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "Midnight Dolby Blockbuster",
     artist: "Hollywood Orchestral Ensemble",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
-    coverArt: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("DOLBY", "#22d3ee", "#152033"),
     duration: "7:05",
     genre: "Epic Orchestral",
     tag: "Action & Drama"
@@ -133,7 +139,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "African Horizon & Swahili Beats",
     artist: "Nairobi Cine-Beats",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
-    coverArt: "https://images.unsplash.com/photo-1533174072545-7a4b6ad7a6c3?w=400&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("AFRO STAGE", "#fbbf24", "#1b2434"),
     duration: "5:44",
     genre: "Afro Ambient",
     tag: "Swahili Lounge"
@@ -143,7 +149,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "Cyberpunk Neon Cinema 3D",
     artist: "Synthwave Pulse",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
-    coverArt: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=400&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("SYNTH 3D", "#06b6d4", "#0f1e36"),
     duration: "5:02",
     genre: "Synthwave / Sci-Fi",
     tag: "Dolby 4K Pulse"
@@ -153,7 +159,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "Lofi Cinema Chill & Popcorn",
     artist: "Late Night Theater",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3",
-    coverArt: "https://images.unsplash.com/photo-1478720568477-152d9b164e26?w=400&auto=format&fit=crop&q=80",
+    coverArt: makeTrackCover("LOFI CHILL", "#38bdf8", "#101826"),
     duration: "6:24",
     genre: "Lofi Beats",
     tag: "Late Night Chill"

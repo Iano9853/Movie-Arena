@@ -143,7 +143,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_sport5_hd",
     name: "Sport 5 Live HD",
     badge: "UEFA LIVE TV",
-    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live UEFA Champions League & European Football",
     language: "Hebrew / Live UEFA",
     serverKey: "golazo_aq",
@@ -157,7 +157,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_sport5_plus",
     name: "Sport 5+ Live HD",
     badge: "UEFA PLUS",
-    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live UEFA Games & Cups",
     language: "Hebrew / Live UEFA",
     serverKey: "dazn_aq",
@@ -171,7 +171,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_setanta_plus",
     name: "Setanta Sports+ HD",
     badge: "EXTRA • FOOTBALL TV",
-    logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "EPL / UEFA / La Liga / Serie A / Ligue 1",
     language: "Live Football TV",
     serverKey: "setanta_plus",
@@ -185,7 +185,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_setanta_3",
     name: "Setanta Sports 3 HD",
     badge: "EXTRA • FOOTBALL TV",
-    logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live European Leagues & Cups",
     language: "Live Football TV",
     serverKey: "setanta_3",
@@ -199,7 +199,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_bein_en_1",
     name: "beIN Sports English 1",
     badge: "ENGLISH LIVE TV",
-    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live Football & World Sports",
     language: "English",
     serverKey: "paramount_aq",
@@ -213,7 +213,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_bein_en_2",
     name: "beIN Sports English 2",
     badge: "EXTRA • ENGLISH",
-    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live Football & Cups (English)",
     language: "English",
     serverKey: "bein_en_2",
@@ -227,7 +227,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_bein_en_3",
     name: "beIN Sports English 3",
     badge: "ENGLISH LIVE TV",
-    logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live Football & Championship Network",
     language: "English",
     serverKey: "bellator_aq",
@@ -241,7 +241,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_tnt_sports",
     name: "TNT Sports Live",
     badge: "FOOTBALL TV",
-    logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "UEFA, European & Domestic Cups",
     language: "Live Football TV",
     serverKey: "sonyliv_eng",
@@ -255,7 +255,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_tyc_sports",
     name: "TyC Sports HD",
     badge: "ESPAÑOL",
-    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Argentina & Global Football",
     language: "Español",
     serverKey: "sonyliv_tel",
@@ -269,7 +269,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_sportsgrid",
     name: "SportsGrid HD",
     badge: "EXTRA • ENGLISH",
-    logo: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "24/7 English Live Match Analysis & Odds",
     language: "English",
     serverKey: "sportsgrid_en",
@@ -283,7 +283,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_tsn_en",
     name: "TSN Sports English",
     badge: "EXTRA • ENGLISH",
-    logo: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Live English Championship Network",
     language: "English",
     serverKey: "tsn_en",
@@ -297,7 +297,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_talksport_uk",
     name: "talkSPORT UK",
     badge: "ENGLISH STUDIO",
-    logo: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "UK Football Studio & Debate",
     language: "English",
     serverKey: "eurosport1_aq",
@@ -311,7 +311,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_bein_sports_xtra",
     name: "beIN SPORTS XTRA",
     badge: "ENGLISH HIGHLIGHTS",
-    logo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "24/7 Replays & Match Clips",
     language: "English",
     serverKey: "eurosport2_aq",
@@ -325,7 +325,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_bein_xtra_es",
     name: "beIN XTRA en Español",
     badge: "ESPAÑOL",
-    logo: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Spanish Football & La Liga Clips",
     language: "Español",
     serverKey: "vix_espaniol_aq",
@@ -339,7 +339,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_nbc_sports",
     name: "NBC Sports NOW",
     badge: "ENGLISH STUDIO",
-    logo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Premier League & News Desk",
     language: "English",
     serverKey: "foxsports_aq",
@@ -353,7 +353,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_fifa_plus",
     name: "FIFA+ Live",
     badge: "ENGLISH ARCHIVE",
-    logo: "https://images.unsplash.com/photo-1579952562854-3a21029f502f?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "World Football Classics & Docs",
     language: "English",
     serverKey: "sonyliv_tam",
@@ -367,7 +367,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_dd_sports",
     name: "DD Sports HD",
     badge: "CRICKET & SPORTS",
-    logo: "https://images.unsplash.com/photo-1531415074968-036ba1b575da?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "Cricket, Athletics & Multi-Sport",
     language: "Hindi / English",
     serverKey: "sonyliv_hin",
@@ -381,7 +381,7 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     id: "broadcaster_fox_sports",
     name: "Fox Sports Desk",
     badge: "ENGLISH SCORES",
-    logo: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&q=80&w=150",
+    logo: "/movie_arena_icon.webp",
     group: "24/7 Live Scores & Analysis",
     language: "English",
     serverKey: "sonyliv_kan",
@@ -435,12 +435,16 @@ export default function FootballCenter({
   const [isLoadingMatchStreams, setIsLoadingMatchStreams] = useState<boolean>(false);
   const [customEmbedOverride, setCustomEmbedOverride] = useState<{ title: string; url: string } | null>(null);
 
+  const isMobileTouch = typeof window !== "undefined" && (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
+
   // Active Stream Server mirror + quick feed filter (no server ever hidden permanently)
   const [activeServer, setActiveServer] = useState<string>("paramount_aq");
   const [channelScopeFilter, setChannelScopeFilter] = useState<"ALL" | "ENGLISH" | "FOOTBALL_TV">("ALL");
-  const [useProxy, setUseProxy] = useState<boolean>(true);
+  const [useProxy, setUseProxy] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [isPlayerArmed, setIsPlayerArmed] = useState<boolean>(() => !isMobileTouch || Boolean(initialMatchId));
+  const [visibleMatchesLimit, setVisibleMatchesLimit] = useState<number>(() => (isMobileTouch ? 18 : 48));
 
   // Fixture schedule horizon, month filter & league filter (never shows expired/finished matches)
   const [horizonFilter, setHorizonFilter] = useState<"ALL" | "LIVE" | "WEEK" | "MONTH" | "NEXT_YEAR">("ALL");
@@ -457,13 +461,20 @@ export default function FootballCenter({
   const hlsRef = useRef<Hls | null>(null);
   const failedServersRef = useRef<Set<string>>(new Set());
   const triedProxyFlipRef = useRef<Set<string>>(new Set());
+  const autoFailoverHopsRef = useRef<number>(0);
+  const matchesAbortRef = useRef<AbortController | null>(null);
 
   // Fetch dynamic real upcoming/live fixtures from /api/sports/scrape-live
   const fetchScrapedLiveMatches = async (sportCategory = "all", query = "") => {
+    if (matchesAbortRef.current) {
+      matchesAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    matchesAbortRef.current = controller;
     setIsRefreshing(true);
     try {
       const catParam = sportCategory === "tv_channels" ? "all" : sportCategory;
-      const res = await fetch(`/api/sports/scrape-live?category=${encodeURIComponent(catParam)}&search=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/sports/scrape-live?category=${encodeURIComponent(catParam)}&search=${encodeURIComponent(query)}`, { signal: controller.signal });
       if (res.ok) {
         const data = await res.json();
         const incomingMatches = Array.isArray(data.matches) && data.matches.length > 0
@@ -488,8 +499,8 @@ export default function FootballCenter({
               league: r.league || "Live Sports Championship 🏆",
               homeTeam: r.homeTeam || "Team A",
               awayTeam: r.awayTeam || "Team B",
-              homeLogo: r.homeLogo || "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
-              awayLogo: r.awayLogo || "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150",
+              homeLogo: r.homeLogo || "/movie_arena_icon.webp",
+              awayLogo: r.awayLogo || "/movie_arena_icon.webp",
               homeScore: typeof r.homeScore === "number" ? r.homeScore : 0,
               awayScore: typeof r.awayScore === "number" ? r.awayScore : 0,
               minute: typeof r.minute === "number" ? r.minute : 0,
@@ -526,8 +537,10 @@ export default function FootballCenter({
           setMatches([]);
         }
       }
-    } catch (err) {
-      console.warn("Live sports feed fetch failed:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.warn("Live sports feed fetch failed:", err);
+      }
     } finally {
       setIsRefreshing(false);
     }
@@ -535,6 +548,9 @@ export default function FootballCenter({
 
   useEffect(() => {
     fetchScrapedLiveMatches(selectedSport, searchQuery);
+    return () => {
+      matchesAbortRef.current?.abort();
+    };
   }, [selectedSport]);
 
   // Fetch match-specific servers & YouTube commentary/watchalongs when activeMatch changes
@@ -673,7 +689,7 @@ export default function FootballCenter({
       });
     };
 
-    if (isM3u8 && video && currentStreamUrl) {
+    if (isPlayerArmed && isM3u8 && video && currentStreamUrl) {
       const targetUrl = currentStreamUrl.trim();
       const mustProxyForHttps =
         typeof window !== "undefined" &&
@@ -688,32 +704,32 @@ export default function FootballCenter({
         let mediaRecoveries = 0;
         let lastTime = -1;
         let stuckTicks = 0;
-        const lowData = isDataSaver || bufferStrategy === "data_saver" || activeServer === "low";
+        const lowData = isDataSaver || bufferStrategy === "data_saver" || activeServer === "low" || isMobileTouch;
         const hls = new Hls({
           enableWorker: false,
           lowLatencyMode: false,
-          liveSyncDurationCount: 3,
-          liveMaxLatencyDurationCount: 10,
+          liveSyncDurationCount: lowData ? 2 : 3,
+          liveMaxLatencyDurationCount: lowData ? 6 : 10,
           capLevelToPlayerSize: true,
           startLevel: lowData ? 0 : -1,
-          abrEwmaDefaultEstimate: lowData ? 600_000 : 1_200_000,
-          maxBufferLength: lowData ? 12 : 24,
-          maxMaxBufferLength: lowData ? 22 : 40,
-          backBufferLength: lowData ? 10 : 45,
-          maxBufferSize: (lowData ? 10 : 35) * 1000 * 1000,
-          maxBufferHole: 1.0,
+          abrEwmaDefaultEstimate: lowData ? 450_000 : 1_100_000,
+          maxBufferLength: lowData ? 8 : 20,
+          maxMaxBufferLength: lowData ? 16 : 32,
+          backBufferLength: lowData ? 8 : 30,
+          maxBufferSize: (lowData ? 10 : 28) * 1000 * 1000,
+          maxBufferHole: 0.8,
           nudgeOffset: 0.3,
-          nudgeMaxRetry: 15,
-          manifestLoadingMaxRetry: 6,
-          manifestLoadingTimeOut: 15000,
-          manifestLoadingRetryDelay: 800,
-          levelLoadingMaxRetry: 6,
-          levelLoadingTimeOut: 15000,
-          levelLoadingRetryDelay: 800,
-          fragLoadingMaxRetry: 6,
-          fragLoadingTimeOut: 20000,
-          fragLoadingRetryDelay: 700,
-          appendErrorMaxRetry: 6
+          nudgeMaxRetry: 8,
+          manifestLoadingMaxRetry: 2,
+          manifestLoadingTimeOut: 9000,
+          manifestLoadingRetryDelay: 700,
+          levelLoadingMaxRetry: 2,
+          levelLoadingTimeOut: 9000,
+          levelLoadingRetryDelay: 700,
+          fragLoadingMaxRetry: 2,
+          fragLoadingTimeOut: 10000,
+          fragLoadingRetryDelay: 600,
+          appendErrorMaxRetry: 3
         });
         hls.autoLevelCapping = lowData ? 1 : -1;
 
@@ -742,7 +758,7 @@ export default function FootballCenter({
         video.addEventListener("playing", onPlaying);
 
         watchdogTimer = setInterval(() => {
-          if (destroyed || !video || video.paused || video.ended) return;
+          if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
           const ct = video.currentTime;
           if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
             stuckTicks++;
@@ -775,7 +791,7 @@ export default function FootballCenter({
             setIsBuffering(false);
           }
           lastTime = ct;
-        }, 2500);
+        }, 3000);
 
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (destroyed) return;
@@ -800,16 +816,16 @@ export default function FootballCenter({
             return;
           }
 
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 4) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
             networkRetries++;
-            const delay = Math.min(2400, 600 * networkRetries);
+            const delay = Math.min(1800, 600 * networkRetries);
             if (retryTimer) clearTimeout(retryTimer);
             retryTimer = setTimeout(() => {
               if (!destroyed && hlsRef.current === hls) {
                 hls.startLoad(-1);
               }
             }, delay);
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
             mediaRecoveries++;
             hls.recoverMediaError();
           } else {
@@ -822,13 +838,16 @@ export default function FootballCenter({
               return;
             }
             failedServersRef.current.add(activeServer);
-            const allKeys = SPORTS_SERVER_OPTIONS.map(s => s.key);
-            const nextKey = allKeys.find(k => !failedServersRef.current.has(k));
-            if (nextKey) {
-              setActiveServer(nextKey);
-            } else {
-              setStreamError("Selected relay is currently unreachable. Try another 24/7 broadcaster card or Match Highlights.");
+            if (autoFailoverHopsRef.current < 2) {
+              autoFailoverHopsRef.current += 1;
+              const allKeys = SPORTS_SERVER_OPTIONS.map(s => s.key);
+              const nextKey = allKeys.find(k => !failedServersRef.current.has(k));
+              if (nextKey) {
+                setActiveServer(nextKey);
+                return;
+              }
             }
+            setStreamError("Selected server is busy right now. Pick another TV server below or switch Direct/Cloud mode.");
           }
         });
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
@@ -837,7 +856,7 @@ export default function FootballCenter({
           safeStartPlayback();
         });
         video.addEventListener("error", () => {
-          setStreamError("Native decoder failed. Switch to another feed tab above.");
+          setStreamError("Native decoder failed. Switch to another feed tab below.");
         });
       }
     }
@@ -853,7 +872,7 @@ export default function FootballCenter({
         hlsRef.current = null;
       }
     };
-  }, [currentStreamUrl, isM3u8, useProxy, activeServer, isDataSaver, bufferStrategy]);
+  }, [currentStreamUrl, isM3u8, isPlayerArmed, useProxy, activeServer, isDataSaver, bufferStrategy, isMobileTouch]);
 
   // Filter matches based on selectedSport, horizonFilter, monthFilter, leagueFilter, and searchQuery
   const filteredMatches = useMemo(() => {
@@ -918,6 +937,8 @@ export default function FootballCenter({
   const handleInspectMatch = (match: FootballMatch, preferredServer?: string) => {
     failedServersRef.current.clear();
     triedProxyFlipRef.current.clear();
+    autoFailoverHopsRef.current = 0;
+    setIsPlayerArmed(true);
     setCustomEmbedOverride(null);
     setActiveBroadcaster(null);
     setActiveMatch(match);
@@ -934,6 +955,8 @@ export default function FootballCenter({
   const handleWatchBroadcaster = (channel: SportsTvBroadcaster) => {
     failedServersRef.current.clear();
     triedProxyFlipRef.current.clear();
+    autoFailoverHopsRef.current = 0;
+    setIsPlayerArmed(true);
     setCustomEmbedOverride(null);
     setActiveMatch(null);
     setActiveBroadcaster(channel);
@@ -981,7 +1004,7 @@ export default function FootballCenter({
             </span>
           </div>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Live &amp; upcoming schedules through 2027, plus {SPORTS_SERVER_OPTIONS.length} live 24/7 sports TV channels (including Sport 5 HD, Sport 5+ Live, Setanta Sports+, and beIN Sports 1–3).
+            Easy 2-Step Guide: <strong className="text-zinc-200">1.</strong> Pick a Match or Live TV Channel &middot; <strong className="text-zinc-200">2.</strong> Switch TV Server below (Sport 5 HD, Sport 5+ Live, Setanta+, beIN EN).
           </p>
         </div>
 
@@ -1000,7 +1023,10 @@ export default function FootballCenter({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("channels")}
+              onClick={() => {
+                setActiveTab("channels");
+                setIsPlayerArmed(true);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === "channels"
                   ? "bg-amber-500 text-black font-bold"
@@ -1079,7 +1105,41 @@ export default function FootballCenter({
 
             {/* 16:9 Viewport */}
             <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
-              {isEmbed ? (
+              {!isPlayerArmed ? (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-b from-[#0b101b] to-black p-5 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center">
+                    <Play className="w-6 h-6 text-amber-400 fill-amber-400" />
+                  </div>
+                  <div className="space-y-1 max-w-md">
+                    <h4 className="text-sm sm:text-base font-extrabold text-white">{currentTitle}</h4>
+                    <p className="text-[11px] text-zinc-400">Tap below to start {currentServerMeta.label} ({currentServerMeta.language}) — saves mobile data &amp; prevents lag while browsing fixtures.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        autoFailoverHopsRef.current = 0;
+                        setIsPlayerArmed(true);
+                      }}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg"
+                    >
+                      <Play className="w-4 h-4 fill-black" />
+                      <span>Tap to Watch {currentServerMeta.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        autoFailoverHopsRef.current = 0;
+                        setActiveServer("golazo_aq");
+                        setIsPlayerArmed(true);
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Sport 5 Live HD (UEFA)
+                    </button>
+                  </div>
+                </div>
+              ) : isEmbed ? (
                 <iframe
                   key={`match-frame-${activeServer}-${currentStreamUrl}`}
                   src={currentStreamUrl}
@@ -1096,7 +1156,6 @@ export default function FootballCenter({
                   autoPlay
                   playsInline
                   className="w-full h-full bg-black object-contain focus:outline-none"
-                  poster="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=1200"
                 />
               )}
 
@@ -1192,6 +1251,8 @@ export default function FootballCenter({
                       key={srv.key}
                       type="button"
                       onClick={() => {
+                        autoFailoverHopsRef.current = 0;
+                        setIsPlayerArmed(true);
                         setCustomEmbedOverride(null);
                         setActiveServer(srv.key);
                         setStreamError(null);
@@ -1483,15 +1544,16 @@ export default function FootballCenter({
               </button>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {filteredMatches.slice(0, 120).map((match) => {
+              {filteredMatches.slice(0, visibleMatchesLimit).map((match) => {
                 const isCurrentlyInspecting = activeMatch?.id === match.id && !activeBroadcaster;
                 const isLive = match.status === "LIVE";
 
                 return (
                   <div
                     key={match.id}
-                    className={`bg-[#0e111a] border rounded-2xl p-4 transition-colors flex flex-col justify-between space-y-3.5 ${
+                    className={`poster-card-opt bg-[#0e111a] border rounded-2xl p-4 transition-colors flex flex-col justify-between space-y-3.5 ${
                       isCurrentlyInspecting
                         ? "border-amber-500 bg-[#141824]"
                         : "border-white/10 hover:border-white/25"
@@ -1571,6 +1633,18 @@ export default function FootballCenter({
                 );
               })}
             </div>
+            {filteredMatches.length > visibleMatchesLimit && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleMatchesLimit((prev) => prev + (isMobileTouch ? 20 : 40))}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-amber-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
+                >
+                  Show More Fixtures ({filteredMatches.length - visibleMatchesLimit} remaining)
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
@@ -1622,8 +1696,8 @@ export default function FootballCenter({
               league: "Custom Web Stream",
               homeTeam: titleInput,
               awayTeam: "Live Feed",
-              homeLogo: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=150",
-              awayLogo: "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150",
+              homeLogo: "/movie_arena_icon.webp",
+              awayLogo: "/movie_arena_icon.webp",
               homeScore: 0,
               awayScore: 0,
               minute: 0,

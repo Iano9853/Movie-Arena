@@ -118,18 +118,28 @@ export default function ArenaChannelPlayer({
     useDailymotionFallback: false
   });
 
+  const isMobileTouch = typeof window !== "undefined" && (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const [isLiveArmed, setIsLiveArmed] = useState<boolean>(() => !isMobileTouch);
+  const [useProxyMirror, setUseProxyMirror] = useState<boolean>(() => {
+    const u = activeFeedList[0]?.streamUrl?.trim() || "";
+    return u.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u);
+  });
 
   const videoContainerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const failedFeedsRef = useRef<Set<string>>(new Set());
+  const autoFailoverCountRef = useRef<number>(0);
+  const triedProxyFlipRef = useRef<boolean>(false);
 
   // Sync live feed list when switching between Arena TV and Arena Kids
   useEffect(() => {
     const feeds = activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS;
     setSelectedLiveFeed(feeds[0]);
+    const u = feeds[0]?.streamUrl?.trim() || "";
+    setUseProxyMirror(u.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u));
     failedFeedsRef.current.clear();
     setHlsError(null);
 
@@ -149,17 +159,17 @@ export default function ArenaChannelPlayer({
   const activeEpisodeTitle = activeEpisodeMeta?.title || `Episode ${selectedEpisode}`;
   const currentEpisodeDuration = activeEpisodeMeta?.durationSeconds || activeSlot.durationSeconds || 1380;
 
-  // Hydrate real TMDB season counts when show changes
+  // Hydrate real TMDB season counts only when schedule mode is active
   useEffect(() => {
-    if (!tmdbId) {
-      setShowSeasons([]);
+    if (broadcastMode !== "schedule" || !tmdbId) {
+      if (!tmdbId) setShowSeasons([]);
       return;
     }
-    let cancelled = false;
-    fetch(`/api/tv/details/${tmdbId}`)
+    const controller = new AbortController();
+    fetch(`/api/tv/details/${tmdbId}`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (cancelled || !data || !Array.isArray(data.seasons)) return;
+        if (!data || !Array.isArray(data.seasons)) return;
         const parsed = data.seasons
           .filter((s: any) => Number(s.season_number) > 0 && Number(s.episode_count) > 0)
           .map((s: any) => ({
@@ -171,21 +181,21 @@ export default function ArenaChannelPlayer({
       })
       .catch(() => {});
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [tmdbId]);
+  }, [broadcastMode, tmdbId]);
 
-  // Hydrate real TMDB episode titles & runtimes for selected show + season
+  // Hydrate real TMDB episode titles & runtimes only when schedule mode is active
   useEffect(() => {
-    if (!tmdbId) {
-      setSeasonEpisodes([]);
+    if (broadcastMode !== "schedule" || !tmdbId) {
+      if (!tmdbId) setSeasonEpisodes([]);
       return;
     }
-    let cancelled = false;
-    fetch(`/api/tv/${tmdbId}/season/${selectedSeason}`)
+    const controller = new AbortController();
+    fetch(`/api/tv/${tmdbId}/season/${selectedSeason}`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (cancelled || !data || !Array.isArray(data.episodes)) return;
+        if (!data || !Array.isArray(data.episodes)) return;
         const mapped: ResolvedEpisodeMeta[] = data.episodes
           .map((ep: any) => ({
             episodeNumber: Number(ep.episode_number) || 1,
@@ -201,9 +211,9 @@ export default function ArenaChannelPlayer({
       })
       .catch(() => {});
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [tmdbId, selectedSeason]);
+  }, [broadcastMode, tmdbId, selectedSeason]);
 
   // Resolve Sandbox-Free full episode when in schedule + sandbox_free mode
   useEffect(() => {
@@ -408,10 +418,18 @@ export default function ArenaChannelPlayer({
     setHlsError(null);
     setIsBuffering(false);
 
-    if (!isLiveHlsMode || !videoRef.current || !selectedLiveFeed?.streamUrl) return;
+    if (!isLiveHlsMode || !isLiveArmed || !videoRef.current || !selectedLiveFeed?.streamUrl) return;
 
     const video = videoRef.current;
-    const proxiedUrl = `/api/proxy-m3u8?url=${encodeURIComponent(selectedLiveFeed.streamUrl)}`;
+    const rawUrl = selectedLiveFeed.streamUrl.trim();
+    const needsCorsOrHttpProxy =
+      (typeof window !== "undefined" &&
+        window.location.protocol === "https:" &&
+        rawUrl.startsWith("http://")) ||
+      /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(rawUrl);
+    const effectiveUrl = ((useProxyMirror || needsCorsOrHttpProxy) && rawUrl.startsWith("http"))
+      ? `/api/proxy-m3u8?url=${encodeURIComponent(rawUrl)}`
+      : rawUrl;
     let destroyed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let watchdogTimer: ReturnType<typeof setInterval> | null = null;
@@ -436,30 +454,33 @@ export default function ArenaChannelPlayer({
       const hls = new Hls({
         enableWorker: false,
         lowLatencyMode: false,
-        liveSyncDurationCount: 3,
-        liveMaxLatencyDurationCount: 10,
+        liveSyncDurationCount: isMobileTouch ? 2 : 3,
+        liveMaxLatencyDurationCount: isMobileTouch ? 6 : 10,
         capLevelToPlayerSize: true,
-        abrEwmaDefaultEstimate: 1_200_000,
-        maxBufferLength: 24,
-        maxMaxBufferLength: 40,
-        backBufferLength: 45,
-        maxBufferSize: 35 * 1000 * 1000,
-        maxBufferHole: 1.0,
+        startLevel: isMobileTouch ? 0 : -1,
+        abrEwmaDefaultEstimate: isMobileTouch ? 450_000 : 1_100_000,
+        maxBufferLength: isMobileTouch ? 8 : 20,
+        maxMaxBufferLength: isMobileTouch ? 16 : 32,
+        backBufferLength: isMobileTouch ? 8 : 30,
+        maxBufferSize: (isMobileTouch ? 10 : 28) * 1000 * 1000,
+        maxBufferHole: 0.8,
         nudgeOffset: 0.3,
-        nudgeMaxRetry: 15,
-        manifestLoadingMaxRetry: 6,
-        manifestLoadingTimeOut: 15000,
-        manifestLoadingRetryDelay: 800,
-        levelLoadingMaxRetry: 6,
-        levelLoadingTimeOut: 15000,
-        levelLoadingRetryDelay: 800,
-        fragLoadingMaxRetry: 6,
-        fragLoadingTimeOut: 20000,
-        fragLoadingRetryDelay: 700,
-        appendErrorMaxRetry: 6
+        nudgeMaxRetry: 8,
+        manifestLoadingMaxRetry: 2,
+        manifestLoadingTimeOut: 9000,
+        manifestLoadingRetryDelay: 700,
+        levelLoadingMaxRetry: 2,
+        levelLoadingTimeOut: 9000,
+        levelLoadingRetryDelay: 700,
+        fragLoadingMaxRetry: 2,
+        fragLoadingTimeOut: 10000,
+        fragLoadingRetryDelay: 600,
+        appendErrorMaxRetry: 3
       });
+      if (isMobileTouch) hls.autoLevelCapping = 1;
       hlsRef.current = hls;
-      hls.loadSource(proxiedUrl);
+      setIsBuffering(true);
+      hls.loadSource(effectiveUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         setIsBuffering(false);
@@ -472,9 +493,8 @@ export default function ArenaChannelPlayer({
         setIsBuffering(false);
       });
 
-      // Playback progress watchdog: nudges over buffered holes or restarts live edge load if frozen >5s
       watchdogTimer = setInterval(() => {
-        if (destroyed || !video || video.paused || video.ended) return;
+        if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
         const ct = video.currentTime;
         if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
           stuckTicks++;
@@ -507,7 +527,7 @@ export default function ArenaChannelPlayer({
           setIsBuffering(false);
         }
         lastTime = ct;
-      }, 2500);
+      }, 3000);
 
       hls.on(Hls.Events.ERROR, (_ev, data) => {
         if (destroyed) return;
@@ -530,28 +550,40 @@ export default function ArenaChannelPlayer({
           }
           return;
         }
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 4) {
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 2) {
           retries++;
-          const delay = Math.min(2400, 600 * retries);
+          const delay = Math.min(1800, 600 * retries);
           if (retryTimer) clearTimeout(retryTimer);
           retryTimer = setTimeout(() => {
             if (!destroyed && hlsRef.current === hls) {
               hls.startLoad(-1);
             }
           }, delay);
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
           mediaRecoveries++;
           hls.recoverMediaError();
         } else {
           hls.destroy();
           hlsRef.current = null;
-          failedFeedsRef.current.add(selectedLiveFeed.id);
-          const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
-          if (fallbackFeed) {
-            setSelectedLiveFeed(fallbackFeed);
-          } else {
-            setHlsError("Live broadcast stream is temporarily busy. Switch to Full Episode Schedule or tap Reconnect Live.");
+          setIsBuffering(false);
+          if (!useProxyMirror && !needsCorsOrHttpProxy && !triedProxyFlipRef.current) {
+            triedProxyFlipRef.current = true;
+            setUseProxyMirror(true);
+            return;
           }
+          failedFeedsRef.current.add(selectedLiveFeed.id);
+          if (autoFailoverCountRef.current < 2) {
+            autoFailoverCountRef.current += 1;
+            const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
+            if (fallbackFeed) {
+              triedProxyFlipRef.current = false;
+              const fbUrl = fallbackFeed.streamUrl.trim();
+              setUseProxyMirror(fbUrl.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(fbUrl));
+              setSelectedLiveFeed(fallbackFeed);
+              return;
+            }
+          }
+          setHlsError("Live broadcast stream is temporarily busy. Switch to Full Episode Schedule or tap Reconnect Live.");
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
@@ -560,7 +592,7 @@ export default function ArenaChannelPlayer({
         safePlay();
       };
       video.addEventListener("loadedmetadata", loadedHandler);
-      video.src = proxiedUrl;
+      video.src = effectiveUrl;
       video.load();
       safePlay();
     }
@@ -577,7 +609,7 @@ export default function ArenaChannelPlayer({
         hlsRef.current = null;
       }
     };
-  }, [isLiveHlsMode, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList]);
+  }, [isLiveHlsMode, isLiveArmed, useProxyMirror, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList, isMobileTouch]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -779,6 +811,10 @@ export default function ArenaChannelPlayer({
                     key={feed.id}
                     type="button"
                     onClick={() => {
+                      autoFailoverCountRef.current = 0;
+                      triedProxyFlipRef.current = false;
+                      setUseProxyMirror(false);
+                      setIsLiveArmed(true);
                       setSelectedLiveFeed(feed);
                       setHlsError(null);
                     }}
@@ -820,6 +856,10 @@ export default function ArenaChannelPlayer({
                   <button
                     type="button"
                     onClick={() => {
+                      autoFailoverCountRef.current = 0;
+                      triedProxyFlipRef.current = false;
+                      setUseProxyMirror(false);
+                      setIsLiveArmed(true);
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const prevIdx = idx <= 0 ? activeFeedList.length - 1 : idx - 1;
                       setSelectedLiveFeed(activeFeedList[prevIdx]);
@@ -834,6 +874,10 @@ export default function ArenaChannelPlayer({
                   <button
                     type="button"
                     onClick={() => {
+                      autoFailoverCountRef.current = 0;
+                      triedProxyFlipRef.current = false;
+                      setUseProxyMirror(false);
+                      setIsLiveArmed(true);
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const nextIdx = (idx + 1) % activeFeedList.length;
                       setSelectedLiveFeed(activeFeedList[nextIdx]);
@@ -873,7 +917,26 @@ export default function ArenaChannelPlayer({
             className="aspect-video bg-black rounded-2xl overflow-hidden relative border border-white/10 shadow-2xl group"
           >
             {isLiveHlsMode ? (
-              hlsError ? (
+              !isLiveArmed ? (
+                <div className="absolute inset-0 bg-gradient-to-b from-[#0b101b] to-black flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
+                  <Tv className="w-10 h-10 text-amber-400" />
+                  <h4 className="text-sm sm:text-base font-extrabold text-white">{selectedLiveFeed.name}</h4>
+                  <p className="text-[11px] text-zinc-400 max-w-sm">
+                    Tap below to start the 24/7 live channel or switch feeds above.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      autoFailoverCountRef.current = 0;
+                      setIsLiveArmed(true);
+                    }}
+                    className="min-h-[44px] px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase rounded-xl flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <Play className="w-4 h-4 fill-black" />
+                    <span>Tap to Start Live TV</span>
+                  </button>
+                </div>
+              ) : hlsError ? (
                 <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
                   <Tv className="w-10 h-10 text-amber-400" />
                   <p className="text-xs text-zinc-300 max-w-md">{hlsError}</p>
@@ -888,6 +951,9 @@ export default function ArenaChannelPlayer({
                     <button
                       type="button"
                       onClick={() => {
+                        autoFailoverCountRef.current = 0;
+                        triedProxyFlipRef.current = false;
+                        setUseProxyMirror(false);
                         const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                         setSelectedLiveFeed(activeFeedList[(idx + 1) % activeFeedList.length]);
                         setHlsError(null);

@@ -12,12 +12,17 @@ export const PUBLIC_SHARE_URL = "https://movie-arena-49uc.onrender.com";
 export const DEFAULT_APP_ORIGIN = PUBLIC_SHARE_URL;
 
 export function getShareUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    if (!window.location.host.includes("ais-dev-")) {
+      return window.location.origin;
+    }
+  }
   return PUBLIC_SHARE_URL;
 }
 
 export function getAppOrigin(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
-    if (window.location.host.includes("ais-dev-") || window.location.host.includes("ais-pre-")) {
+    if (window.location.host.includes("ais-dev-")) {
       return PUBLIC_SHARE_URL;
     }
     return window.location.origin;

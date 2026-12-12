@@ -445,7 +445,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                     alt={ep.name || `Episode ${epNum}`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
 

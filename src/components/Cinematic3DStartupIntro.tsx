@@ -572,7 +572,7 @@ export default function Cinematic3DStartupIntro({
       <div className="relative z-10 w-full flex items-center justify-between pointer-events-none">
         <div className="flex items-center space-x-3 pointer-events-auto">
           <div className="w-10 h-10 rounded-xl bg-black/80 border border-amber-500/30 p-1 flex items-center justify-center shadow-lg backdrop-blur-md">
-            <img src="/movie_arena_logo.png" alt="Movie Arena Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+            <img src="/movie_arena_icon.webp" alt="Movie Arena Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
           </div>
           <div>
             <span className="text-[12px] font-mono tracking-widest text-amber-400 font-bold uppercase block">Movie Arena</span>

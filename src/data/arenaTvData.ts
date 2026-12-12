@@ -34,6 +34,13 @@ export interface PlaylistItem {
   totalEpisodesInSeason?: number;
 }
 
+function makeShowCover(title: string, subtitle: string, accent: string = "#06b6d4"): string {
+  const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").slice(0, 28);
+  const safeSub = subtitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").slice(0, 24);
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 240'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#0a0f18'/><stop offset='100%' stop-color='#152033'/></linearGradient></defs><rect width='400' height='240' fill='url(#g)'/><circle cx='340' cy='40' r='80' fill='${accent}' fill-opacity='0.18'/><rect x='24' y='28' width='86' height='22' rx='6' fill='${accent}' fill-opacity='0.22' stroke='${accent}' stroke-opacity='0.55'/><text x='67' y='43' font-family='system-ui,sans-serif' font-size='10' font-weight='700' fill='#f8fafc' text-anchor='middle'>${safeSub}</text><text x='24' y='148' font-family='system-ui,sans-serif' font-size='24' font-weight='800' fill='#ffffff'>${safeTitle}</text><text x='24' y='176' font-family='system-ui,sans-serif' font-size='12' font-weight='600' fill='#94a3b8'>MOVIE ARENA BROADCAST</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 // Complete 12 Nickelodeon & Teen TV Series for Arena TV Network
 export const ARENA_SHOWS: Show[] = [
   {
@@ -41,7 +48,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Henry Danger",
     description: "Henry Hart, a normal 13-year-old boy, lands a part-time job as Kid Danger, the sidekick-in-training to Captain Man, Swellview's resident superhero, keeping his secret safe from family and friends.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Henry Danger", "ARENA TV HD", "#06b6d4"),
     tmdbId: 61852,
     episodes: [
       {
@@ -50,7 +57,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Henry Hart gets a part-time job as Kid Danger, the sidekick-in-training to Swellview's super crime-fighter Captain Man.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1618336753974-aae8e04506aa?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Henry Danger · Ep 1", "NICKELODEON", "#06b6d4"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 61852
@@ -61,7 +68,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Henry learns the ropes of being Kid Danger and faces his first real supervillain threat under Captain Man's wing.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Henry Danger · Ep 2", "NICKELODEON", "#06b6d4"),
         season: 1,
         episodeNumber: 2,
         tmdbId: 61852
@@ -73,7 +80,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Game Shakers",
     description: "Babe and Kenzie's 7th-grade science project turns into a multi-million-dollar gaming company, partnering with rap superstar Double G.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Game Shakers", "ARENA TV HD", "#f59e0b"),
     tmdbId: 64264,
     episodes: [
       {
@@ -82,7 +89,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Babe and Kenzie create a mobile game called Sky Whale that becomes a viral mega-hit overnight.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Game Shakers · Ep 1", "NICKELODEON", "#f59e0b"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 64264
@@ -94,7 +101,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Nicky, Ricky, Dicky & Dawn",
     description: "Quadruplets with distinctly different personalities navigate growing up together while trying to get along as a family.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1511895426328-dc8714191300?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Nicky Ricky Dicky Dawn", "ARENA TV HD", "#22d3ee"),
     tmdbId: 61854,
     episodes: [
       {
@@ -103,7 +110,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "The quadruplets get into an epic argument over who gets to pick the family dog and house rules.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1543269865-cbf427effbad?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Nicky Ricky Dicky Dawn", "EPISODE 1", "#22d3ee"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 61854
@@ -115,7 +122,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "The Thundermans",
     description: "A family of suburban superheroes must try to keep their superpowers under wraps while living normal lives in Hiddenville.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1531259683007-016a7b628fc3?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("The Thundermans", "ARENA TV HD", "#06b6d4"),
     tmdbId: 58981,
     episodes: [
       {
@@ -124,7 +131,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Phoebe and Max must babysit their younger siblings, but their superhero antics quickly spiral out of control.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1502086223501-7ea6ecd79368?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("The Thundermans · Ep 1", "SUPERHERO", "#06b6d4"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 58981
@@ -136,7 +143,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Sam & Cat",
     description: "Feisty Sam Puckett and eccentric Cat Valentine become roommates and start an adventurous babysitting business together.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Sam & Cat", "ARENA TV HD", "#f59e0b"),
     tmdbId: 45666,
     episodes: [
       {
@@ -145,7 +152,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Sam and Cat meet unexpectedly and form a hilarious babysitting agency in Los Angeles.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Sam & Cat · #Pilot", "COMEDY", "#f59e0b"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 45666
@@ -157,7 +164,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "The Loud House",
     description: "Lincoln Loud, the middle child and only boy in a family of eleven children, finds creative ways to survive in a chaotic household.",
     category: "Arena Kids",
-    thumbnail: "https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("The Loud House", "ARENA KIDS", "#22d3ee"),
     tmdbId: 68073,
     episodes: [
       {
@@ -166,7 +173,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Lincoln tries to watch the season finale of his favorite show, but his ten sisters keep getting in the way.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("The Loud House · Ep 1", "ARENA KIDS", "#22d3ee"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 68073
@@ -178,7 +185,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Knight Squad",
     description: "At a magical school for knights in training, two mismatched students form an alliance to keep each other's secrets while aiming for knighthood.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Knight Squad", "ARENA TV HD", "#f59e0b"),
     tmdbId: 75419,
     episodes: [
       {
@@ -187,7 +194,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Arc and Ciara join forces at Knight School in Astoria to battle rival squads and protect the kingdom.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Knight Squad · Ep 1", "FANTASY", "#f59e0b"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 75419
@@ -199,7 +206,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "iCarly",
     description: "Carly Shay hosts a famous web show with her best friends Sam and Freddie, creating viral comedy sketches from her Seattle apartment.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("iCarly", "ARENA TV HD", "#06b6d4"),
     tmdbId: 5371,
     episodes: [
       {
@@ -208,7 +215,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Carly and Sam accidentally launch a webcast that instantly goes viral across America.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("iCarly · iPilot", "COMEDY", "#06b6d4"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 5371
@@ -220,7 +227,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Teenage Mutant Ninja Turtles (2012)",
     description: "Leo, Raph, Donnie, and Mikey emerge from the sewers of NYC to fight Kraang, Shredder, and dangerous mutant threats.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1568832359672-e36cf5d74f54?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("TMNT (2012)", "ARENA TV HD", "#22d3ee"),
     tmdbId: 51817,
     episodes: [
       {
@@ -229,7 +236,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "The Ninja Turtles venture above ground for the first time on their 15th birthday and encounter Kraang robots.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("TMNT · Ep 1", "ACTION TOON", "#22d3ee"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 51817
@@ -241,7 +248,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Sanjay and Craig",
     description: "12-year-old Sanjay and his talking pet snake Craig embark on hilarious suburban misadventures in Lundgren.",
     category: "Arena Kids",
-    thumbnail: "https://images.unsplash.com/photo-1534361960057-19889db98d18?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Sanjay and Craig", "ARENA KIDS", "#f59e0b"),
     tmdbId: 61520,
     episodes: [
       {
@@ -250,7 +257,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Sanjay and Craig sneak into a hospital to watch the world's first live human heart transplant.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1500462918059-b1a0cb512f1d?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Sanjay and Craig · Ep 1", "ARENA KIDS", "#f59e0b"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 61520
@@ -262,7 +269,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "School of Rock",
     description: "A quirky substitute teacher turns a class of overachieving prep school students into a secret rock 'n' roll band.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("School of Rock", "ARENA TV HD", "#06b6d4"),
     tmdbId: 65876,
     episodes: [
       {
@@ -271,7 +278,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Mr. Finn secretly recruits his prep students to form a rock band for the local Battle of the Bands competition.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("School of Rock · Ep 1", "MUSIC COMEDY", "#06b6d4"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 65876
@@ -283,7 +290,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Bella and the Bulldogs",
     description: "Cheerleader Bella Dawson's life takes an unexpected turn when she becomes the new quarterback for her middle school football team.",
     category: "Arena TV",
-    thumbnail: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Bella & the Bulldogs", "ARENA TV HD", "#f59e0b"),
     tmdbId: 62725,
     episodes: [
       {
@@ -292,7 +299,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Bella proves her arm strength and earns the starting quarterback spot on the Silverado Bulldogs.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: "https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?auto=format&fit=crop&w=400&q=80",
+        thumbnail: makeShowCover("Bella & the Bulldogs", "SPORTS", "#f59e0b"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 62725
@@ -308,7 +315,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Henry Danger",
     description: "Henry Hart lands a part-time job as Kid Danger.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1618336753974-aae8e04506aa?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Henry Danger", "24/7 BROADCAST", "#06b6d4"),
     showTitle: "Henry Danger",
     season: 1,
     episodeNumber: 1,
@@ -320,7 +327,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "The Thundermans",
     description: "Phoebe and Max balance superpowers and family life in Hiddenville.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1502086223501-7ea6ecd79368?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("The Thundermans", "24/7 BROADCAST", "#22d3ee"),
     showTitle: "The Thundermans",
     season: 1,
     episodeNumber: 1,
@@ -332,7 +339,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Game Shakers",
     description: "Babe and Kenzie build a viral mobile gaming empire.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Game Shakers", "24/7 BROADCAST", "#f59e0b"),
     showTitle: "Game Shakers",
     season: 1,
     episodeNumber: 1,
@@ -344,7 +351,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "iCarly",
     description: "Carly and Sam launch a viral web show in Seattle.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("iCarly", "24/7 BROADCAST", "#06b6d4"),
     showTitle: "iCarly",
     season: 1,
     episodeNumber: 1,
@@ -356,7 +363,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Nicky, Ricky, Dicky & Dawn",
     description: "The quads face off in an epic house rule showdown.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1543269865-cbf427effbad?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Nicky Ricky Dicky Dawn", "24/7 BROADCAST", "#22d3ee"),
     showTitle: "Nicky, Ricky, Dicky & Dawn",
     season: 1,
     episodeNumber: 1,
@@ -368,7 +375,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Sam & Cat",
     description: "Sam and Cat team up for a wild babysitting business in LA.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Sam & Cat", "24/7 BROADCAST", "#f59e0b"),
     showTitle: "Sam & Cat",
     season: 1,
     episodeNumber: 1,
@@ -380,7 +387,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "The Loud House",
     description: "Lincoln Loud navigates life with his ten sisters.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("The Loud House", "24/7 BROADCAST", "#06b6d4"),
     showTitle: "The Loud House",
     season: 1,
     episodeNumber: 1,
@@ -392,7 +399,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Knight Squad",
     description: "Arc and Ciara team up at Knight School in Astoria.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Knight Squad", "24/7 BROADCAST", "#f59e0b"),
     showTitle: "Knight Squad",
     season: 1,
     episodeNumber: 1,
@@ -404,7 +411,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Teenage Mutant Ninja Turtles (2012)",
     description: "The Ninja Turtles emerge from the sewers to battle Kraang.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("TMNT (2012)", "24/7 BROADCAST", "#22d3ee"),
     showTitle: "Teenage Mutant Ninja Turtles (2012)",
     season: 1,
     episodeNumber: 1,
@@ -416,7 +423,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "School of Rock",
     description: "Mr. Finn secretly turns prep school students into a rock band.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("School of Rock", "24/7 BROADCAST", "#06b6d4"),
     showTitle: "School of Rock",
     season: 1,
     episodeNumber: 1,
@@ -428,7 +435,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Bella and the Bulldogs",
     description: "Cheerleader Bella Dawson becomes the starting quarterback.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Bella & the Bulldogs", "24/7 BROADCAST", "#f59e0b"),
     showTitle: "Bella and the Bulldogs",
     season: 1,
     episodeNumber: 1,
@@ -440,7 +447,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "SpongeBob SquarePants",
     description: "SpongeBob lands his dream fry cook job at the Krusty Krab.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("SpongeBob SquarePants", "24/7 BROADCAST", "#f59e0b"),
     showTitle: "SpongeBob SquarePants",
     season: 1,
     episodeNumber: 1,
@@ -456,86 +463,104 @@ export interface KidsLiveStreamFeed {
   streamUrl: string;
 }
 
-// Verified 24/7 Live Nickelodeon & Teen Broadcast HLS Feeds for Arena TV
+// Verified 24/7 Live ENGLISH Nickelodeon, Kids & Animation Broadcast HLS Feeds for Arena TV & Arena Kids
 export const ARENA_TV_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
   {
     id: "nickelodeon_live_hd",
-    name: "Nickelodeon Live HD",
-    badge: "NICK LIVE HLS",
-    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/nickelodeon/live.livx/playlist.m3u8"
+    name: "Nickelodeon USA (English HD)",
+    badge: "NICK EN HD",
+    streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8"
   },
   {
     id: "nick_jr_live",
-    name: "Nick Jr. Live HD",
-    badge: "NICK JR HLS",
-    streamUrl: "https://streaming.onnethn.com/NICK_JR/playlist.m3u8"
+    name: "Nick Jr. USA (English HD)",
+    badge: "NICK JR EN",
+    streamUrl: "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8"
+  },
+  {
+    id: "spongebob_en_live",
+    name: "SpongeBob SquarePants (English)",
+    badge: "SPONGEBOB EN",
+    streamUrl: "https://jmp2.uk/plu-63f87d057533d80008ab9549.m3u8"
   },
   {
     id: "nicktoons_1080p",
-    name: "Nicktoons Live 1080p",
-    badge: "NICKTOONS HD",
-    streamUrl: "http://41.205.93.154/NICKTOONS/index.m3u8"
+    name: "Nicktoons (English 1080p)",
+    badge: "NICKTOONS EN",
+    streamUrl: "https://jmp2.uk/plu-654ca7f92c1d3300086b608c.m3u8"
   },
   {
-    id: "disney_channel_hd",
-    name: "Disney Channel Live HD",
-    badge: "DISNEY HD",
-    streamUrl: "http://4.30.180.36:8420/disneychannel/index.m3u8?token=test"
+    id: "tg_junior_en",
+    name: "TG Junior Kids (English HD)",
+    badge: "JUNIOR EN",
+    streamUrl: "https://d3i6upqaqzosi1.cloudfront.net/tg/jr_us/tg_jr_us.m3u8"
   },
   {
-    id: "disney_junior_hd",
-    name: "Disney Junior Live HD",
-    badge: "DISNEY JR HD",
-    streamUrl: "http://88.212.15.50/live/test_disney_junior/playlist.m3u8"
+    id: "pop_kids_uk",
+    name: "Pop Kids UK (English HD)",
+    badge: "POP KIDS UK",
+    streamUrl: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8"
   },
   {
     id: "pbs_kids_live",
-    name: "PBS Kids Live 720p",
-    badge: "PBS KIDS HD",
+    name: "PBS Kids Live 720p (English)",
+    badge: "PBS KIDS EN",
     streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8"
   }
 ];
 
 export const ARENA_KIDS_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
   {
-    id: "disney_junior_kids",
-    name: "Disney Junior Live HD",
-    badge: "DISNEY JR HD",
-    streamUrl: "http://88.212.15.50/live/test_disney_junior/playlist.m3u8"
+    id: "nickelodeon_kids",
+    name: "Nickelodeon USA (English HD)",
+    badge: "NICK EN HD",
+    streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8"
   },
   {
     id: "nick_jr_kids",
-    name: "Nick Jr. 24/7 Live HD",
-    badge: "NICK JR HLS",
-    streamUrl: "https://streaming.onnethn.com/NICK_JR/playlist.m3u8"
+    name: "Nick Jr. USA (English HD)",
+    badge: "NICK JR EN",
+    streamUrl: "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8"
   },
   {
-    id: "nickelodeon_kids",
-    name: "Nickelodeon Live HD",
-    badge: "NICK LIVE HLS",
-    streamUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/nickelodeon/live.livx/playlist.m3u8"
+    id: "tg_junior_kids",
+    name: "TG Junior Kids (English HD)",
+    badge: "JUNIOR EN",
+    streamUrl: "https://d3i6upqaqzosi1.cloudfront.net/tg/jr_us/tg_jr_us.m3u8"
   },
   {
-    id: "disney_channel_kids",
-    name: "Disney Channel Live HD",
-    badge: "DISNEY HD",
-    streamUrl: "https://wer.hopslan.com/disneyX/index.m3u8"
+    id: "spongebob_kids",
+    name: "SpongeBob SquarePants (English)",
+    badge: "SPONGEBOB EN",
+    streamUrl: "https://jmp2.uk/plu-63f87d057533d80008ab9549.m3u8"
+  },
+  {
+    id: "pop_kids_kids",
+    name: "Pop Kids UK (English HD)",
+    badge: "POP KIDS UK",
+    streamUrl: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8"
+  },
+  {
+    id: "tvokids_ca_kids",
+    name: "TVOKids Canada (English HD)",
+    badge: "TVOKIDS EN",
+    streamUrl: "https://fastly.live.brightcove.com/6369851620112/us-east-1/15364602001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoicGZncmlmLmVncmVzcy50N2M3emwiLCJhY2NvdW50X2lkIjoiMTUzNjQ2MDIwMDEiLCJlaG4iOiJmYXN0bHkubGl2ZS5icmlnaHRjb3ZlLmNvbSIsImlzcyI6ImJsaXZlLXBsYXliYWNrLXNvdXJjZS1hcGkiLCJzdWIiOiJwYXRobWFwdG9rZW4iLCJhdWQiOlsiMTUzNjQ2MDIwMDEiXSwianRpIjoiNjM2OTg1MTYyMDExMiJ9.zRE6fD9JwdbNLUIK5zgvlTAvXCQ3HeeE5p0yH0Pd3-Q/playlist-hls.m3u8"
   },
   {
     id: "nicktoons_kids",
-    name: "Nicktoons Live 1080p",
-    badge: "NICKTOONS HD",
-    streamUrl: "http://41.205.93.154/NICKTOONS/index.m3u8"
+    name: "Nicktoons (English 1080p)",
+    badge: "NICKTOONS EN",
+    streamUrl: "https://jmp2.uk/plu-654ca7f92c1d3300086b608c.m3u8"
   },
   {
     id: "kids_pbs_live",
-    name: "PBS Kids Live 720p",
-    badge: "FAMILY KIDS HD",
+    name: "PBS Kids Live 720p (English)",
+    badge: "PBS KIDS EN",
     streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8"
   },
   {
     id: "kids_cartoon_cartoons",
-    name: "Cartoon Cartoons 24/7",
+    name: "Cartoon Cartoons 24/7 (English)",
     badge: "RETRO TOONS",
     streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
   }
@@ -547,7 +572,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "SpongeBob SquarePants",
     description: "SpongeBob applies for his dream job as a fry cook at the Krusty Krab in Bikini Bottom.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("SpongeBob SquarePants", "ARENA KIDS", "#f59e0b"),
     showTitle: "SpongeBob SquarePants",
     season: 1,
     episodeNumber: 1,
@@ -559,7 +584,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "The Loud House",
     description: "Lincoln Loud tries to watch his favorite show before his ten sisters interrupt the fun.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("The Loud House", "ARENA KIDS", "#22d3ee"),
     showTitle: "The Loud House",
     season: 1,
     episodeNumber: 1,
@@ -571,7 +596,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Bluey",
     description: "Bluey and Bingo play hilarious imaginative games with Mum and Dad.",
     durationSeconds: 720,
-    thumbnail: "https://images.unsplash.com/photo-1502086223501-7ea6ecd79368?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Bluey", "ARENA KIDS", "#06b6d4"),
     showTitle: "Bluey",
     season: 1,
     episodeNumber: 1,
@@ -583,7 +608,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Sofia the First",
     description: "Young Sofia adjusts to royal life in Enchancia with help from friendly woodland creatures.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1515488042361-404e9250afef?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Sofia the First", "ARENA KIDS", "#f59e0b"),
     showTitle: "Sofia the First",
     season: 1,
     episodeNumber: 1,
@@ -595,7 +620,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Doc McStuffins",
     description: "Dottie opens her backyard clinic to care for stuffed animals and toys.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1545558014-868c57fdeebf?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Doc McStuffins", "ARENA KIDS", "#22d3ee"),
     showTitle: "Doc McStuffins",
     season: 1,
     episodeNumber: 1,
@@ -607,7 +632,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Teen Titans Go!",
     description: "Robin sends the Titans on a wild quest across Jump City.",
     durationSeconds: 720,
-    thumbnail: "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Teen Titans Go!", "ARENA KIDS", "#06b6d4"),
     showTitle: "Teen Titans Go!",
     season: 1,
     episodeNumber: 1,
@@ -619,7 +644,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Ben 10",
     description: "Ben Tennyson discovers the Omnitrix watch during summer road trip with Gwen and Grandpa Max.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Ben 10", "ARENA KIDS", "#22d3ee"),
     showTitle: "Ben 10",
     season: 1,
     episodeNumber: 1,
@@ -631,7 +656,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Mickey Mouse Clubhouse",
     description: "Mickey and friends team up to solve puzzles around the Clubhouse.",
     durationSeconds: 1380,
-    thumbnail: "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=400&q=80",
+    thumbnail: makeShowCover("Mickey Mouse Clubhouse", "ARENA KIDS", "#f59e0b"),
     showTitle: "Mickey Mouse Clubhouse",
     season: 1,
     episodeNumber: 1,

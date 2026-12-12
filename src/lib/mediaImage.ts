@@ -14,7 +14,7 @@ const LOCAL_ASSET_PREFIXES = [
   "/posters/",
 ];
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, SyntheticEvent } from "react";
 
 const GRADIENT_PALETTE = [
   "linear-gradient(135deg, rgba(120, 53, 15, 0.92) 0%, #18181b 55%, #000000 100%)",
@@ -55,6 +55,62 @@ export function resolveBackdropUrl(
   tmdbSize: string = "w1280"
 ): string | null {
   return resolvePosterUrl(path, tmdbSize);
+}
+
+export function buildProxyMediaImageUrl(opts: {
+  url?: string | null;
+  path?: string | null;
+  title?: string | null;
+  mediaType?: "movie" | "tv" | string;
+  id?: string | number | null;
+  size?: string;
+  kind?: "poster" | "backdrop";
+}): string {
+  const params = new URLSearchParams();
+  if (opts.url && opts.url.startsWith("https://")) params.set("url", opts.url);
+  if (opts.path && opts.path.startsWith("/")) params.set("path", opts.path);
+  if (opts.size) params.set("size", opts.size);
+  if (opts.title) params.set("title", opts.title);
+  if (opts.mediaType) params.set("type", opts.mediaType);
+  if (opts.id !== undefined && opts.id !== null) params.set("id", String(opts.id));
+  if (opts.kind) params.set("kind", opts.kind);
+  return `/api/media/image?${params.toString()}`;
+}
+
+export function handleMediaImageError(
+  e: SyntheticEvent<HTMLImageElement>,
+  opts?: {
+    title?: string | null;
+    mediaType?: "movie" | "tv" | string;
+    id?: string | number | null;
+    size?: string;
+    kind?: "poster" | "backdrop";
+    fallbackPath?: string | null;
+  }
+): void {
+  const img = e.currentTarget;
+  const currentSrc = img.getAttribute("src") || "";
+
+  // First fallback: route through server /api/media/image proxy + TMDB title/id recovery
+  if (!img.dataset.proxyTried) {
+    img.dataset.proxyTried = "1";
+    const proxyUrl = buildProxyMediaImageUrl({
+      url: currentSrc.startsWith("https://") ? currentSrc : undefined,
+      path: opts?.fallbackPath && opts.fallbackPath.startsWith("/") ? opts.fallbackPath : undefined,
+      title: opts?.title || img.alt || "",
+      mediaType: opts?.mediaType || "movie",
+      id: opts?.id,
+      size: opts?.size || (opts?.kind === "backdrop" ? "w780" : "w342"),
+      kind: opts?.kind || "poster",
+    });
+    if (proxyUrl && proxyUrl !== currentSrc) {
+      img.src = proxyUrl;
+      return;
+    }
+  }
+
+  // Second fallback: hide broken img so gradient card displays instead of Movie Arena logo
+  img.style.display = "none";
 }
 
 export function getPosterFallbackGradient(seed?: string | number | null): CSSProperties {

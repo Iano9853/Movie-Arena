@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
-import Hls from "hls.js";
+import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition, Suspense, lazy } from "react";
 import { 
   Play, 
+  Home,
   Download, 
   Search, 
   Tv, 
@@ -75,25 +75,25 @@ import {
   Briefcase,
   Cake
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { INITIAL_COMING_SOON_CATALOG } from "./data/comingSoonCatalog";
 import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHistoryItem, LiveMatch } from "./types";
 import { getTranslation } from "./translations";
 import NotificationToastOverlay, { playNotificationChime } from "./components/NotificationToastOverlay";
 import Modern3DDropdown, { DropdownOption } from "./components/Modern3DDropdown";
-import AuthGate from "./components/AuthGate";
-import DynamicIslandMusicPlayer from "./components/DynamicIslandMusicPlayer";
-import { NICKELODEON_SHOWS } from "./data/nickelodeonShowsData";
-import { DISNEY_JUNIOR_SHOWS } from "./data/disneyJuniorShowsData";
+const AuthGate = lazy(() => import("./components/AuthGate"));
+const DynamicIslandMusicPlayer = lazy(() => import("./components/DynamicIslandMusicPlayer"));
 import { db, auth } from "./lib/firebase";
 import { doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, updateDoc } from "firebase/firestore";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { logFirestoreError, OperationType } from "./lib/firebaseErrors";
 import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "./lib/streamingServers";
-import { ARENA_SHOWS } from "./data/arenaTvData";
-import { NetflixEpisodeList } from "./components/NetflixEpisodeList";
-import { INITIAL_SPORTS_MATCHES } from "./components/FootballCenter";
+const NetflixEpisodeList = lazy(() =>
+  import("./components/NetflixEpisodeList").then((m) => ({ default: m.NetflixEpisodeList }))
+);
+import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarousel";
+import HomeMediaCard from "./components/HomeMediaCard";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
-import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient } from "./lib/mediaImage";
+import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
 import {
   saveOfflineMediaBlob,
@@ -122,7 +122,18 @@ const WildlifeDocumentariesHub = lazy(() => import("./components/WildlifeDocumen
 const AppAcquisitionModal = lazy(() => import("./components/AppAcquisitionModal"));
 const BirthdayTributeModal = lazy(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
 const JosephineTechAdModal = lazy(() => import("./components/JosephineTechAdModal"));
-const creatorPortrait = "/creator_portrait_1779886205227.png";
+const SportStreamPlayer = lazy(() => import("./components/SportStreamPlayer"));
+const ArenaTvShowsCatalog = lazy(() => import("./components/ArenaTvShowsCatalog"));
+const JKidsShowsCatalog = lazy(() => import("./components/JKidsShowsCatalog"));
+const stadiumWatermarkImg = "/assets/watermarks/stadium.webp";
+const wildlifeWatermarkImg = "/assets/watermarks/wildlife.webp";
+const musicWatermarkImg = "/assets/watermarks/music.webp";
+const liveTvWatermarkImg = "/assets/watermarks/live_tv.webp";
+const swahiliCinemaWatermarkImg = "/assets/watermarks/swahili.webp";
+const offlineVaultWatermarkImg = "/assets/watermarks/offline_vault.webp";
+const josephineCard1Img = "/assets/banners/josephine-card-1.webp";
+const josephineCard2Img = "/assets/banners/josephine-card-2.webp";
+const creatorPortrait = "/assets/banners/creator_portrait.webp";
 
 // Module-level static state variables to ensure identity persistence across hot unmounts and hot-reloads
 let globalVisitorId: string | null = null;
@@ -167,302 +178,45 @@ async function safeReadJson<T = any>(res: Response, fallback: any = undefined): 
   return res.json() as Promise<T>;
 }
 
-function SportStreamPlayer({ url, title }: { url: string; title: string }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [useProxy, setUseProxy] = useState<boolean>(true);
-  const autoDirectFallbackTriedRef = useRef<boolean>(false);
-  
-  // Define known video iframe embeds
-  const isEmbed = url.includes("youtube.com") || 
-                  url.includes("youtu.be") || 
-                  url.includes("dailymotion.com") || 
-                  url.includes("vimeo.com") || 
-                  url.includes("twitch.tv") || 
-                  url.includes("/embed/") || 
-                  url.includes("scoreaxis.com");
-  
-  const isM3u8 = !isEmbed;
+// SportStreamPlayer has been extracted into ./components/SportStreamPlayer and lazy-loaded on demand.
 
-  // Reset proxy state on stream URL changes to ensure we always start with secure proxy enabled
+// Isolated 1-second countdown widget so ticking seconds never re-render the full App tree
+function MarqueeCountdownClock({ targetDateRaw }: { targetDateRaw?: string }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    autoDirectFallbackTriedRef.current = false;
-    setUseProxy(true);
-  }, [url]);
-
-  useEffect(() => {
-    setLoadError(null);
-    let hls: Hls | null = null;
-    
-    if (isM3u8 && videoRef.current) {
-      const video = videoRef.current;
-      
-      // Force proxying for HTTP(S) streams when useProxy is enabled to completely bypass browser Mixed Content and CORS restrictions
-      const finalUrl = (useProxy && url.startsWith("http"))
-        ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(url)}` 
-        : url;
-      
-      let retryTimer: ReturnType<typeof setTimeout> | null = null;
-      let watchdogTimer: ReturnType<typeof setInterval> | null = null;
-      let destroyed = false;
-
-      if (Hls.isSupported()) {
-        hls = new Hls({
-          enableWorker: false,
-          lowLatencyMode: false,
-          liveSyncDurationCount: 3,
-          liveMaxLatencyDurationCount: 10,
-          capLevelToPlayerSize: true,
-          abrEwmaDefaultEstimate: 1_200_000,
-          maxBufferLength: 24,
-          maxMaxBufferLength: 40,
-          backBufferLength: 60,
-          maxBufferHole: 1.0,
-          nudgeOffset: 0.3,
-          nudgeMaxRetry: 15,
-          manifestLoadingMaxRetry: 6,
-          manifestLoadingTimeOut: 15000,
-          manifestLoadingRetryDelay: 900,
-          levelLoadingMaxRetry: 6,
-          levelLoadingTimeOut: 15000,
-          levelLoadingRetryDelay: 900,
-          fragLoadingMaxRetry: 6,
-          fragLoadingTimeOut: 20000,
-          fragLoadingRetryDelay: 800,
-          appendErrorMaxRetry: 6
-        });
-        hls.loadSource(finalUrl);
-        hls.attachMedia(video);
-
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          video.play().catch(e => {
-            console.log("Hls playback auto-play request deferred", e);
-          });
-        });
-
-        let networkRetries = 0;
-        let mediaRecoveries = 0;
-        let lastTime = -1;
-        let stuckTicks = 0;
-
-        hls.on(Hls.Events.FRAG_BUFFERED, () => {
-          networkRetries = 0;
-          mediaRecoveries = 0;
-          stuckTicks = 0;
-        });
-
-        watchdogTimer = setInterval(() => {
-          if (destroyed || !hls || video.paused || video.ended) return;
-          const ct = video.currentTime;
-          if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
-            stuckTicks++;
-            if (stuckTicks >= 2) {
-              const buffered = video.buffered;
-              let nudged = false;
-              for (let i = 0; i < buffered.length; i++) {
-                if (buffered.start(i) > ct + 0.05 && buffered.start(i) - ct < 6) {
-                  video.currentTime = buffered.start(i) + 0.15;
-                  video.play().catch(() => {});
-                  nudged = true;
-                  break;
-                }
-              }
-              if (!nudged) {
-                hls.startLoad(-1);
-                video.play().catch(() => {});
-              }
-              if (stuckTicks >= 5) {
-                stuckTicks = 0;
-                if (hls.currentLevel > 0) {
-                  hls.currentLevel = 0;
-                } else {
-                  hls.recoverMediaError();
-                }
-              }
-            }
-          } else {
-            stuckTicks = 0;
-          }
-          lastTime = ct;
-        }, 2500);
-
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (destroyed) return;
-          if (!data.fatal) {
-            if (
-              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
-              data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
-            ) {
-              const buffered = video.buffered;
-              if (buffered.length > 0) {
-                const ct = video.currentTime;
-                for (let i = 0; i < buffered.length; i++) {
-                  if (buffered.start(i) > ct && buffered.start(i) - ct < 6) {
-                    video.currentTime = buffered.start(i) + 0.15;
-                    video.play().catch(() => {});
-                    break;
-                  }
-                }
-              }
-            }
-            return;
-          }
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              if (networkRetries < 4) {
-                networkRetries++;
-                const delay = Math.min(2400, 600 * networkRetries);
-                if (retryTimer) clearTimeout(retryTimer);
-                retryTimer = setTimeout(() => {
-                  if (!destroyed) hls?.startLoad(-1);
-                }, delay);
-              } else if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
-                autoDirectFallbackTriedRef.current = true;
-                setUseProxy(false);
-                hls?.destroy();
-              } else {
-                setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
-                hls?.destroy();
-              }
-              break;
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              if (mediaRecoveries < 3) {
-                mediaRecoveries++;
-                hls?.recoverMediaError();
-              } else {
-                setLoadError("Stream media decoder hit an interruption. Please try another backup server.");
-                hls?.destroy();
-              }
-              break;
-            default:
-              if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
-                autoDirectFallbackTriedRef.current = true;
-                setUseProxy(false);
-                hls?.destroy();
-              } else {
-                setLoadError("Stream connection timed out or is temporarily offline. Please try switching mode or another backup server.");
-                hls?.destroy();
-              }
-              break;
-          }
-        });
-        const prevCleanup = () => {
-          destroyed = true;
-          if (retryTimer) clearTimeout(retryTimer);
-          if (watchdogTimer) clearInterval(watchdogTimer);
-          hls?.destroy();
-        };
-        return prevCleanup;
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        const onLoadedMetadata = () => {
-          video.play().catch(e => console.log("HTML5 native video autoplay trace:", e));
-        };
-        const onNativeError = () => {
-          if (useProxy && url.startsWith("https://") && !autoDirectFallbackTriedRef.current) {
-            autoDirectFallbackTriedRef.current = true;
-            setUseProxy(false);
-            return;
-          }
-          setLoadError("Native stream player failed to decode this link. Please try switching mode or Server 2/YouTube backup.");
-        };
-        video.addEventListener("loadedmetadata", onLoadedMetadata);
-        video.addEventListener("error", onNativeError);
-        video.src = finalUrl;
-        video.load();
-        return () => {
-          video.removeEventListener("loadedmetadata", onLoadedMetadata);
-          video.removeEventListener("error", onNativeError);
-          if (hls) {
-            hls.destroy();
-          }
-        };
+    const id = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        setNowMs(Date.now());
       }
-    }
-    
-    return () => {
-      if (hls) {
-        hls.destroy();
-      }
-    };
-  }, [url, isM3u8, useProxy]);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
-  if (isEmbed) {
-    const safeEmbedUrl = sanitizeExternalUrl(url) || "";
-    const watchHref = safeEmbedUrl.includes("youtube-nocookie.com/embed/")
-      ? safeEmbedUrl.replace("https://www.youtube-nocookie.com/embed/", "https://www.youtube.com/watch?v=").replace("live_stream?channel=", "").split("?")[0]
-      : safeEmbedUrl;
-    const directWatchHref = safeEmbedUrl.includes("live_stream?channel=")
-      ? `https://www.youtube.com/channel/${safeEmbedUrl.split("live_stream?channel=")[1].split("&")[0]}/live`
-      : watchHref;
-    return (
-      <div className="relative w-full h-full bg-black">
-        <iframe
-          src={safeEmbedUrl}
-          title={title}
-          className="w-full h-full bg-black border-0"
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-          allowFullScreen
-        ></iframe>
-        {directWatchHref && (
-          <a
-            href={directWatchHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="absolute top-3 right-3 z-20 bg-black/80 hover:bg-black text-zinc-200 hover:text-white px-2.5 py-1 rounded-lg border border-white/15 text-[10px] font-bold transition-colors"
-          >
-            Open Live ↗
-          </a>
-        )}
-      </div>
-    );
-  }
+  const targetMs = targetDateRaw ? new Date(`${targetDateRaw}T12:00:00`).getTime() : nowMs;
+  const diffTime = Math.max(0, (Number.isFinite(targetMs) ? targetMs : nowMs) - nowMs);
+  const days = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diffTime % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  const mins = Math.floor((diffTime % (1000 * 60 * 60)) / (1000 * 60));
+  const secs = Math.floor((diffTime % (1000 * 60)) / 1000);
 
   return (
-    <div className="relative w-full h-full bg-black flex items-center justify-center">
-      {/* Dynamic Player Mode HUD Badge */}
-      {isM3u8 && (
-        <button
-          onClick={() => setUseProxy(!useProxy)}
-          className="absolute top-3 right-3 z-20 bg-black/85 hover:bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-all active:scale-95"
-          title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500 animate-pulse'}`}></span>
-          <span>MODE: {useProxy ? "PROXIED (CLOUD)" : "DIRECT (BROWSER)"}</span>
-        </button>
-      )}
-
-      {loadError ? (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950 p-6 text-center space-y-4">
-          <div className="w-12 h-12 bg-red-500/10 border border-red-500/20 text-red-500 rounded-full flex items-center justify-center text-xl font-bold">!</div>
-          <div className="max-w-md space-y-2">
-            <h5 className="font-bold text-sm text-white uppercase tracking-wider">Stream Connection Failed</h5>
-            <p className="text-xs text-zinc-400 leading-relaxed">{loadError}</p>
-            {isM3u8 && (
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoadError(null);
-                    setUseProxy((prev) => !prev);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer transition-colors"
-                >
-                  {useProxy ? "Try Direct Stream" : "Retry via Cloud Proxy"}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      ) : null}
-      <video
-        ref={videoRef}
-        controls
-        autoPlay
-        playsInline
-        className="w-full h-full bg-black object-contain focus:outline-none"
-        poster="/movie_arena_logo.png"
-      />
+    <div className="grid grid-cols-4 gap-1.5 bg-neutral-900/90 border border-amber-500/30 p-2 rounded-xl text-center font-mono shadow-inner">
+      <div className="bg-black p-1.5 rounded-lg border border-white/5">
+        <span className="text-sm font-black text-amber-400 block">{String(days).padStart(2, "0")}</span>
+        <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Days</span>
+      </div>
+      <div className="bg-black p-1.5 rounded-lg border border-white/5">
+        <span className="text-sm font-black text-amber-400 block">{String(hours).padStart(2, "0")}</span>
+        <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Hours</span>
+      </div>
+      <div className="bg-black p-1.5 rounded-lg border border-white/5">
+        <span className="text-sm font-black text-amber-400 block">{String(mins).padStart(2, "0")}</span>
+        <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Mins</span>
+      </div>
+      <div className="bg-black p-1.5 rounded-lg border border-white/5">
+        <span className="text-sm font-black text-amber-400 block">{String(secs).padStart(2, "0")}</span>
+        <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secs</span>
+      </div>
     </div>
   );
 }
@@ -678,6 +432,7 @@ export default function App() {
 
   useEffect(() => {
     const liveInterval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const currentHour = new Date().getHours();
       let targetBase = 150;
       if (currentHour >= 20 && currentHour <= 23) targetBase = 265;
@@ -698,6 +453,7 @@ export default function App() {
     }, 30000);
 
     const organicTotalInterval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (Math.random() < 0.0025) {
         setTotalTraffic(prev => {
           const next = prev + 1;
@@ -909,10 +665,78 @@ export default function App() {
 
   const activeMainHub = getMainHub(activeTab);
 
+  const [tabHistory, setTabHistory] = useState<string[]>([]);
+
+  const SECTION_DISPLAY_NAMES: Record<string, string> = {
+    movies: "Home & Movies",
+    tv: "TV Shows & Series",
+    swahili: "DJ Afro & Swahili Dubs",
+    anime: "Anime Universe",
+    kdrama: "K-Drama & C-Drama",
+    cartoons: "Cartoons & Toons",
+    animations: "Animations",
+    arena_tv: "Arena TV 24/7",
+    j_kids: "J Kids Channel",
+    highschool: "High School & Teen",
+    reality: "Reality TV",
+    short_films: "Short Films",
+    coming_soon: "Coming Soon",
+    football_center: "Live Football Center",
+    channels: "Kenyan & World Live TV",
+    wildlife: "Wildlife Documentaries 4K",
+    music: "Music & Soundtracks",
+    history: "History & Saved Watchlist",
+    downloads: "Offline Downloads Hub",
+    sync: "Watch Party Room",
+    cast: "Link Smart TV",
+    guide: "App User Guide",
+    creator: "Josephine Technologies & Creator"
+  };
+
   const switchTabWithAnimation = useCallback((newTab: any) => {
     const normalizedTab = newTab === "local" ? "swahili" : newTab;
-    setActiveTab(normalizedTab);
+    setActiveTab((prevTab: any) => {
+      if (prevTab && prevTab !== normalizedTab) {
+        setTabHistory((hist) => [...hist.slice(-14), prevTab]);
+      }
+      return normalizedTab;
+    });
     setIsSectionLoading(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
+
+  const handleGoBackTab = useCallback(() => {
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    setActiveMovieGenre("");
+    setActiveMovieSort("");
+    setTabHistory((hist) => {
+      if (hist.length === 0) {
+        setActiveTab("movies");
+        return [];
+      }
+      const nextHist = [...hist];
+      const previous = nextHist.pop() || "movies";
+      setActiveTab(previous);
+      return nextHist;
+    });
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    setTabHistory([]);
+    setActiveTab("movies");
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    setActiveMovieGenre("");
+    setActiveMovieSort("");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }, []);
 
   // 👑 ARENA TV CHANNELS & COMMUNITY CHAT STATE
@@ -1133,6 +957,7 @@ export default function App() {
   const [isResolvingChannel, setIsResolvingChannel] = useState<boolean>(false);
   const resolvedChannelNameRef = useRef<string | null>(null);
   const [channelsSearch, setChannelsSearch] = useState<string>("");
+  const [channelsVisibleLimit, setChannelsVisibleLimit] = useState<number>(() => (isMobileDevice() ? 24 : 80));
   const [showCustomChannelForm, setShowCustomChannelForm] = useState<boolean>(false);
   const [selectedChannelCountry, setSelectedChannelCountry] = useState<string>("ALL");
   const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("KE");
@@ -1146,26 +971,7 @@ export default function App() {
   const [editingChannel, setEditingChannel] = useState<any | null>(null);
   const [isTestingStream, setIsTestingStream] = useState<string | null>(null);
   const [streamHealthStatus, setStreamHealthStatus] = useState<Record<string, { online: boolean; message: string }>>({});
-  const [liveMatches, setLiveMatches] = useState<LiveMatch[]>(() => {
-    return (INITIAL_SPORTS_MATCHES || []).map(m => ({
-      id: m.id,
-      homeTeam: m.homeTeam,
-      awayTeam: m.awayTeam,
-      homeLogo: m.homeLogo,
-      awayLogo: m.awayLogo,
-      homeScore: m.homeScore,
-      awayScore: m.awayScore,
-      minute: m.minute,
-      status: m.status as any,
-      league: m.league,
-      sportCategory: m.sport,
-      streamUrl: m.streamUrl,
-      isPopular: m.isPopular,
-      gameTime: m.gameTime,
-      tvChannel: m.tvChannel,
-      servers: m.servers
-    }));
-  });
+  const [liveMatches, setLiveMatches] = useState<LiveMatch[]>([]);
 
   // ⚽ Pull accurate live fixtures from ESPN scoreboards (polled only when Sports tab is active & visible)
   useEffect(() => {
@@ -1176,7 +982,7 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.matches) && data.matches.length > 0 && isMounted) {
-            setLiveMatches(data.matches.map((m: any) => ({
+            const mappedMatches = data.matches.map((m: any) => ({
               id: m.id,
               homeTeam: m.homeTeam,
               awayTeam: m.awayTeam,
@@ -1196,17 +1002,24 @@ export default function App() {
                 paramount_aq: m.streamUrl || "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
                 server1: m.streamUrl || "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8"
               }
-            })));
+            }));
+            startTransition(() => {
+              setLiveMatches(mappedMatches);
+            });
           }
         }
       } catch (e) {
         console.warn("Live matches refresh:", e);
       }
     };
-    fetchAccurateMatches();
+    const delayMs = activeTab === "football_center" ? 0 : 3800;
+    const initTimer = setTimeout(() => {
+      if (isMounted) fetchAccurateMatches();
+    }, delayMs);
     if (activeTab !== "football_center") {
       return () => {
         isMounted = false;
+        clearTimeout(initTimer);
       };
     }
     const pollMs = safeGetStorage("arena_data_saver") === "true" ? 180000 : 90000;
@@ -1217,6 +1030,7 @@ export default function App() {
     }, pollMs);
     return () => {
       isMounted = false;
+      clearTimeout(initTimer);
       clearInterval(interval);
     };
   }, [activeTab]);
@@ -1588,6 +1402,8 @@ export default function App() {
     if (saved === "recent" || saved === "az" || saved === "rating") return saved;
     return "recent";
   });
+  const [isMusicDockReady, setIsMusicDockReady] = useState(false);
+  const [showAllHomeMovies, setShowAllHomeMovies] = useState(false);
 
   const handleWatchlistSortChange = (newOrder: "recent" | "az" | "rating") => {
     setWatchlistSortOrder(newOrder);
@@ -2127,7 +1943,7 @@ export default function App() {
       name: channelName,
       category: actualCategory,
       streamUrl: actualUrl,
-      logo: "/movie_arena_logo.png"
+      logo: "/movie_arena_icon.webp"
     };
     const saved = safeGetStorageArray<any>("arena_custom_channels", (c) => Boolean(c && typeof c === "object"));
     saved.push(newChan);
@@ -2461,7 +2277,7 @@ export default function App() {
   const [directAudioStreamUrl, setDirectAudioStreamUrl] = useState<string>("");
   const [isAudioStreamLoading, setIsAudioStreamLoading] = useState<boolean>(false);
   const [musicStreamError, setMusicStreamError] = useState<string>("");
-  const [tvPlayingMedia, setTvPlayingMedia] = useState<{ id: string; type: string; title: string; season?: number; episode?: number } | null>(null);
+  const [tvPlayingMedia, setTvPlayingMedia] = useState<{ id: string; type: string; title: string; season?: number; episode?: number; imdb_id?: string | null } | null>(null);
 
   // Anonymous Session / Active Visitor Heartbeat Tracking Logic
   const [visitorId, setVisitorId] = useState<string>(() => {
@@ -2475,13 +2291,10 @@ export default function App() {
     return id;
   });
 
-  const [hasInteracted, setHasInteracted] = useState(globalHasInteracted);
-
   useEffect(() => {
     if (globalHasInteracted) return;
     const markInteracted = () => {
       globalHasInteracted = true;
-      setHasInteracted(true);
       ["click", "mousedown", "keydown", "scroll", "touchstart"].forEach((evt) => {
         window.removeEventListener(evt, markInteracted);
       });
@@ -2659,7 +2472,7 @@ export default function App() {
       clearTimeout(startTimeout);
       clearInterval(interval);
     };
-  }, [effectiveVisitorId, activeTab, currentMediaTrackName, hasInteracted, isDataSaver]);
+  }, [effectiveVisitorId, activeTab, currentMediaTrackName, isDataSaver]);
 
   useEffect(() => {
     if (!db || !isVerifiedAdminEmail) {
@@ -2757,9 +2570,39 @@ export default function App() {
   const [copiedLinkIndex, setCopiedLinkIndex] = useState<number | null>(null);
   const [copiedInfoHashIndex, setCopiedInfoHashIndex] = useState<number | null>(null);
   const [downloadsSearchQuery, setDownloadsSearchQuery] = useState<string>("");
+  const [downloadsSearchType, setDownloadsSearchType] = useState<"movie" | "tv">("movie");
   const [showAdvancedDownloadOptions, setShowAdvancedDownloadOptions] = useState<boolean>(false);
+  const [showWebtorHelpGuide, setShowWebtorHelpGuide] = useState<boolean>(false);
+  const [heroPoolOffset, setHeroPoolOffset] = useState<number>(() => Math.floor(Date.now() / (1000 * 60)) % 6);
+  const handleHeroPoolCycle = useCallback(() => {
+    startTransition(() => {
+      setHeroPoolOffset((o) => (o + 1) % 8);
+    });
+  }, []);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [offlineVaultIds, setOfflineVaultIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    const enableDock = () => {
+      if (!cancelled) {
+        startTransition(() => setIsMusicDockReady(true));
+      }
+    };
+    const ric = (window as any).requestIdleCallback;
+    if (typeof ric === "function") {
+      const idleId = ric(enableDock, { timeout: 2200 });
+      return () => {
+        cancelled = true;
+        (window as any).cancelIdleCallback?.(idleId);
+      };
+    }
+    const dockTimer = setTimeout(enableDock, 1600);
+    return () => {
+      cancelled = true;
+      clearTimeout(dockTimer);
+    };
+  }, []);
   const [offlinePlayerItem, setOfflinePlayerItem] = useState<{
     id: string;
     title: string;
@@ -2855,7 +2698,9 @@ export default function App() {
       }
     };
 
-    checkVersion();
+    const bootVersionTimer = setTimeout(() => {
+      checkVersion();
+    }, 1800);
     const handleVisible = () => {
       if (document.visibilityState === "visible") {
         checkVersion();
@@ -2864,6 +2709,7 @@ export default function App() {
     document.addEventListener("visibilitychange", handleVisible);
     const interval = setInterval(checkVersion, 300000); // Re-check every 5m
     return () => {
+      clearTimeout(bootVersionTimer);
       document.removeEventListener("visibilitychange", handleVisible);
       clearInterval(interval);
     };
@@ -3607,7 +3453,8 @@ export default function App() {
   }, [playerType, isPlaying, playingMovie, selectedMovie, playingTvShow, selectedTvShow, selectedSeason, selectedEpisode, activeTab]);
   const [isTvConnected, setIsTvConnected] = useState(() => {
     if (typeof window !== "undefined") {
-      return new URLSearchParams(window.location.search).has("room");
+      const params = new URLSearchParams(window.location.search);
+      return params.get("role") === "tv" || params.has("room");
     }
     return false;
   });
@@ -3617,18 +3464,28 @@ export default function App() {
       const room = params.get("room");
       const role = params.get("role");
       if (room) {
-        return role === "tv" ? `Screen Receiver TV #${room}` : `Synced Smart TV Room #${room}`;
+        return role === "tv" ? `Smart TV Receiver #${room}` : `Smart TV #${room}`;
+      }
+      if (role === "tv") {
+        return "Smart TV Screen Receiver";
       }
     }
     return "";
   });
-  const [isTvScanning, setIsTvScanning] = useState(false);
-  const [scannedTvDevices, setScannedTvDevices] = useState<any[]>([]);
   const [castActiveNotification, setCastActiveNotification] = useState("");
-  const [tvConnectMethod, setTvConnectMethod] = useState("wifi");
-  const [bluetoothDevices, setBluetoothDevices] = useState<any[]>([]);
-  const [isBluetoothScanning, setIsBluetoothScanning] = useState(false);
-  const [bluetoothPairStatus, setBluetoothPairStatus] = useState("");
+  const [tvConnectMethod, setTvConnectMethod] = useState<"code" | "qr">("code");
+  const [tvRemotePinInput, setTvRemotePinInput] = useState(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("role") === "remote") {
+        return params.get("room") || "";
+      }
+    }
+    return "";
+  });
+  const [isTvRemoteConnected, setIsTvRemoteConnected] = useState(false);
+  const [isTvLinking, setIsTvLinking] = useState(false);
+  const [tvLinkError, setTvLinkError] = useState("");
   const [selectedTvBrandGuide, setSelectedTvBrandGuide] = useState("samsung");
 
   // Mobile Web Fullscreen state
@@ -3679,363 +3536,7 @@ export default function App() {
   const [showEmbedModal, setShowEmbedModal] = useState(false);
 
   // Coming Soon & User Alarm Alerts Section
-  const [comingSoonList, setComingSoonList] = useState<any[]>([
-    {
-      id: 1001,
-      title: "Avengers: Doomsday",
-      type: "movie",
-      isMarquee: true,
-      genres: ["marvel", "action_scifi", "movies"],
-      releaseDate: "May 07, 2027",
-      releaseDateRaw: "2027-05-07",
-      releaseEvent: "Marvel Studios Worldwide Crossover Blockbuster",
-      releaseTime: "Theatrical IMAX 3D Premiere",
-      overview: "Robert Downey Jr. returns to the MCU as Victor von Doom (Doctor Doom) in Marvel Studios' epic crossover event as the Avengers face their ultimate multidimensional threat.",
-      poster: "https://image.tmdb.org/t/p/w342/cWXtJhrlruF8CeYuaBGE8vdj3Q9.jpg",
-      hypeCount: 128450,
-      trailer: "zHZsCP-W5Uo"
-    },
-    {
-      id: 1002,
-      title: "Spider-Man: Brand New Day",
-      type: "movie",
-      isMarquee: true,
-      genres: ["marvel", "action_scifi", "movies"],
-      releaseDate: "July 24, 2027",
-      releaseDateRaw: "2027-07-24",
-      releaseEvent: "Marvel / Sony Worldwide Premiere",
-      releaseTime: "Theatrical Exclusive Blockbuster",
-      overview: "Tom Holland returns as Peter Parker entering a street-level era in New York City following the events of No Way Home, balancing college life with high-stakes neighborhood heroism.",
-      poster: "https://image.tmdb.org/t/p/w342/6Q21yptoOCUq4ErwVncesLPVplb.jpg",
-      hypeCount: 104320,
-      trailer: "JfVOs4VSpmA"
-    },
-    {
-      id: 1003,
-      title: "The Odyssey",
-      type: "movie",
-      isMarquee: true,
-      genres: ["warner", "drama", "action_scifi", "movies"],
-      releaseDate: "October 16, 2026",
-      releaseDateRaw: "2026-10-16",
-      releaseEvent: "Christopher Nolan Epic Motion Picture",
-      releaseTime: "Worldwide IMAX & Cinema Event",
-      overview: "Christopher Nolan's epic cinematic adaptation of Homer's timeless Greek myth, detailing Odysseus' legendary ten-year voyage home after the fall of Troy.",
-      poster: "https://image.tmdb.org/t/p/w342/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
-      hypeCount: 96100,
-      trailer: "cM3HIn4p8mE"
-    },
-    {
-      id: 1004,
-      title: "Dune: Messiah (Part Three)",
-      type: "movie",
-      isMarquee: true,
-      genres: ["warner", "action_scifi", "drama", "movies"],
-      releaseDate: "December 18, 2026",
-      releaseDateRaw: "2026-12-18",
-      releaseEvent: "Denis Villeneuve Sci-Fi Grand Finale",
-      releaseTime: "Christmas Season Worldwide IMAX",
-      overview: "Denis Villeneuve's grand finale to the Dune saga based on Frank Herbert's Dune Messiah, following Emperor Paul Atreides as the Holy War sweeps across the known universe.",
-      poster: "https://image.tmdb.org/t/p/w342/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
-      hypeCount: 112000,
-      trailer: "Way9Dexny3w"
-    },
-    {
-      id: 1005,
-      title: "House of the Dragon: Season 3",
-      type: "series",
-      isMarquee: true,
-      genres: ["warner", "kingdom", "drama", "series"],
-      releaseDate: "June 13, 2027",
-      releaseDateRaw: "2027-06-13",
-      releaseEvent: "HBO Original Kingdom Series Premiere",
-      releaseTime: "Weekly Sunday Episode Release",
-      overview: "The Targaryen civil war reaches a catastrophic fever pitch as Rhaenyra Targaryen and Aegon II clash with full dragon war above Westeros.",
-      poster: "https://image.tmdb.org/t/p/w342/7V0Ebks0GgpKvQ7QbLAIdX5dos4.jpg",
-      hypeCount: 145200,
-      trailer: "DotnJ7tTA34"
-    },
-    {
-      id: 101,
-      title: "Toy Story 5",
-      type: "animation",
-      genres: ["animation", "comedy", "cartoons"],
-      releaseDate: "June 19, 2028",
-      releaseDateRaw: "2028-06-19",
-      releaseEvent: "Pixar Cinema Premiere",
-      releaseTime: "Theatrical Exclusive Blockbuster",
-      overview: "Woody, Buzz and the entire toy gang face a major new hurdle when devices, screens, and tablets dominate playtimes, forcing them to find a way to stay relevant and keep kids playing.",
-      poster: "https://image.tmdb.org/t/p/w342/w9kR8qbmQ01HwnvK4alvnQ2ca0L.jpg",
-      hypeCount: 24210,
-      trailer: "zHZsCP-W5Uo"
-    },
-    {
-      id: 102,
-      title: "Shrek 5",
-      type: "animation",
-      genres: ["animation", "comedy", "kingdom", "cartoons"],
-      releaseDate: "July 01, 2027",
-      releaseDateRaw: "2027-07-01",
-      releaseEvent: "Worldwide Cinema Debut",
-      releaseTime: "DreamWorks High-Budget Event",
-      overview: "Everyone's favorite green ogre returns alongside Fiona, Donkey, and Puss in Boots for a premium new fairy-tale adventure in the Kingdom of Far Far Away.",
-      poster: "https://image.tmdb.org/t/p/w342/iB64vpL3dIObOtMZgX3RqdVdQDc.jpg",
-      hypeCount: 18945,
-      trailer: "cM3HIn4p8mE"
-    },
-    {
-      id: 103,
-      title: "The Super Mario Bros. Movie 2",
-      type: "animation",
-      genres: ["animation", "comedy", "action_scifi", "cartoons"],
-      releaseDate: "April 03, 2027",
-      releaseDateRaw: "2027-04-03",
-      releaseEvent: "Nintendo Cinema Sequel",
-      releaseTime: "Theater Exclusive Release",
-      overview: "Nintendo and Illumination team up once again to take Mario, Luigi, Peach, and Bowser on a high-octane journey into deeper regions of the Mushroom Kingdom and Yoshi's Island.",
-      poster: "https://image.tmdb.org/t/p/w342/qNBAXBIQlnOThrVvA6mA2B5ggV6.jpg",
-      hypeCount: 31200,
-      trailer: "S0v_06XW77A"
-    },
-    {
-      id: 104,
-      title: "Demon Slayer: Infinity Castle Movie I",
-      type: "anime",
-      genres: ["anime", "animation", "action_scifi", "horror"],
-      releaseDate: "November 14, 2026",
-      releaseDateRaw: "2026-11-14",
-      releaseEvent: "Trilogy Movie Part I",
-      releaseTime: "Cinema & IMAX Worldwide Debut",
-      overview: "The groundbreaking anime television sensation reaches its ultimate theatrical form with the first part of the legendary Infinity Castle trilogy. Tanjiro and the Hashira invade Muzan's deadly stronghold.",
-      poster: "https://image.tmdb.org/t/p/w342/skma6TxKgk2Scko2rQh3Aes9jmn.jpg",
-      hypeCount: 45300,
-      trailer: "YEG3X-U_Dlw"
-    },
-    {
-      id: 105,
-      title: "Frozen 3",
-      type: "animation",
-      genres: ["animation", "romance", "kingdom", "cartoons"],
-      releaseDate: "November 24, 2027",
-      releaseDateRaw: "2027-11-24",
-      releaseEvent: "Grand Holiday Premiere",
-      releaseTime: "Christmas Season Disney Event",
-      overview: "Anna and Elsa embark on an epic quest beyond Arendelle to solve mysteries about the elemental spirits and Elsa's magical origins in this high-budget Disney animated musical.",
-      poster: "https://image.tmdb.org/t/p/w342/7V0Ebks0GgpKvQ7QbLAIdX5dos4.jpg",
-      hypeCount: 22800,
-      trailer: "hEC48A6eCGA"
-    },
-    {
-      id: 106,
-      title: "Kung Fu Panda 5",
-      type: "animation",
-      genres: ["animation", "comedy", "action_scifi", "cartoons"],
-      releaseDate: "September 15, 2028",
-      releaseDateRaw: "2028-09-15",
-      releaseEvent: "Valley of Peace Sequel",
-      releaseTime: "IMAX 3D Worldwide Release",
-      overview: "The Dragon Warrior Po ventures beyond the Valley of Peace to guide a new generation of spiritual kung fu masters against an ancient power that controls shadow-realms.",
-      poster: "https://image.tmdb.org/t/p/w342/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
-      hypeCount: 15320,
-      trailer: "cM3HIn4p8mE"
-    },
-    {
-      id: 107,
-      title: "Moana (Live Action)",
-      type: "movie",
-      genres: ["romance", "action_scifi", "movies"],
-      releaseDate: "July 10, 2027",
-      releaseDateRaw: "2027-07-10",
-      releaseEvent: "Disney Live-Action Remake",
-      releaseTime: "Worldwide Cinematic Release",
-      overview: "A beautiful live-action adaptation of the iconic Disney animated classic with Dwayne Johnson reprising his legendary role as the larger-than-life demigod Maui.",
-      poster: "https://image.tmdb.org/t/p/w342/zKVgiv5qHCvCLT4A2ymJi5QeXDH.jpg",
-      hypeCount: 19850,
-      trailer: "hEC48A6eCGA"
-    },
-    {
-      id: 108,
-      title: "Superman (2026 - James Gunn DCU)",
-      type: "movie",
-      genres: ["dc", "action_scifi", "movies"],
-      releaseDate: "November 20, 2026",
-      releaseDateRaw: "2026-11-20",
-      releaseEvent: "DC Universe Rebirth Chapter 1",
-      releaseTime: "Global IMAX & Dolby Cinema",
-      overview: "David Corenswet steps into the iconic cape of Clark Kent/Superman in James Gunn's brand new DC Universe reboot, exploring his journey reconciling his Kryptonian heritage with his human upbringing.",
-      poster: "https://image.tmdb.org/t/p/w342/iB64vpL3dIObOtMZgX3RqdVdQDc.jpg",
-      hypeCount: 88400,
-      trailer: "uIn9m4y2vK8"
-    },
-    {
-      id: 109,
-      title: "The Batman – Part II",
-      type: "movie",
-      genres: ["dc", "thriller", "action_scifi", "movies"],
-      releaseDate: "October 02, 2027",
-      releaseDateRaw: "2027-10-02",
-      releaseEvent: "Gotham Crime Saga Sequel",
-      releaseTime: "DC Elseworlds Theatre Exclusive",
-      overview: "Robert Pattinson's dark crusader returns to dive deeper into Gotham City's crime syndicate underbelly, directed by Matt Reeves.",
-      poster: "https://image.tmdb.org/t/p/w342/74xTEgt7R36Fpooo50r9T25onhq.jpg",
-      hypeCount: 28420,
-      trailer: "hEvnIAt3R1M"
-    },
-    {
-      id: 111,
-      title: "Avatar: Fire and Ash",
-      type: "movie",
-      genres: ["action_scifi", "drama", "movies"],
-      releaseDate: "December 18, 2026",
-      releaseDateRaw: "2026-12-18",
-      releaseEvent: "Pandora Ash Clan Sequel",
-      releaseTime: "3D & IMAX World-wide Premiere",
-      overview: "James Cameron takes us back to Pandora with a dangerous new clan of Na'vi known as the 'Ash People', expanding the horizons of the beautiful sci-fi odyssey.",
-      poster: "https://image.tmdb.org/t/p/w342/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg",
-      hypeCount: 48900,
-      trailer: "c7L9Hl_fB5Y"
-    },
-    {
-      id: 113,
-      title: "Fast X: Part 2 (Fast 11)",
-      type: "movie",
-      genres: ["action_scifi", "thriller", "movies"],
-      releaseDate: "June 18, 2027",
-      releaseDateRaw: "2027-06-18",
-      releaseEvent: "Franchise Final Destination",
-      releaseTime: "High-Octane Theatrical Drop",
-      overview: "The spectacular high-octane finale of the Fast & Furious franchise. Dominic Toretto and his elite street-racing family gear up for one last finish line journey.",
-      poster: "https://image.tmdb.org/t/p/w342/fiVW06jE7z9YnO4trhaMEdclSiC.jpg",
-      hypeCount: 29700,
-      trailer: "uIn9m4y2vK8"
-    },
-    {
-      id: 114,
-      title: "Stranger Things Season 5",
-      type: "series",
-      genres: ["series", "horror", "thriller", "action_scifi"],
-      releaseDate: "November 27, 2026",
-      releaseDateRaw: "2026-11-27",
-      releaseEvent: "Season 5 Complete Drop",
-      releaseTime: "Netflix Original (8 Episodes)",
-      overview: "The legendary sci-fi thriller returns for its epic, world-ending final season as Eleven and the Hawkins gang battle Vecna once and for all inside the decaying layers of Upside Down.",
-      poster: "https://image.tmdb.org/t/p/w342/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg",
-      hypeCount: 49100,
-      trailer: "YEG3X-U_Dlw"
-    },
-    {
-      id: 115,
-      title: "Wednesday Season 2",
-      type: "series",
-      genres: ["series", "horror", "thriller", "comedy"],
-      releaseDate: "December 12, 2026",
-      releaseDateRaw: "2026-12-12",
-      releaseEvent: "Season 2 Gothic Premiere",
-      releaseTime: "Weekly Thursday Streaming",
-      overview: "Wednesday Addams is back at Nevermore Academy to face a terrifying new stalker, ancient secret societies, and multiple gruesome murders in the Gothic manor.",
-      poster: "https://image.tmdb.org/t/p/w342/9PFonBhy4cQy7Jz20NpMygczOkv.jpg",
-      hypeCount: 38050,
-      trailer: "S263q9yE_0k"
-    },
-    {
-      id: 116,
-      title: "The Last of Us Season 2",
-      type: "series",
-      genres: ["series", "drama", "horror", "thriller"],
-      releaseDate: "February 15, 2027",
-      releaseDateRaw: "2027-02-15",
-      releaseEvent: "Season 2 Jackson Arc Debut",
-      releaseTime: "HBO Sunday Night Broadcast",
-      overview: "Joel and Ellie face the severe, heartbreaking aftermath of their actions at Salt Lake City. Introducing Abby, Jackson settlement expansion, and new cordyceps mutations.",
-      poster: "https://image.tmdb.org/t/p/w342/dmo6TYuuJgaYinXBPjrgG9mB5od.jpg",
-      hypeCount: 46500,
-      trailer: "S263q9yE_0k"
-    },
-    {
-      id: 117,
-      title: "Squid Game Season 3",
-      type: "series",
-      genres: ["series", "thriller", "drama"],
-      releaseDate: "October 15, 2026",
-      releaseDateRaw: "2026-10-15",
-      releaseEvent: "Season 3 Final Arena Drop",
-      releaseTime: "Netflix Original (Full Binge)",
-      overview: "The ultimate survival game reaches its absolute, mind-shattering climax. Seong Gi-hun returns inside the deadly arenas to shut down the VIP ring of orchestrators.",
-      poster: "https://image.tmdb.org/t/p/w342/1QdXdRYfktUSONkl1oD5gc6Be0s.jpg",
-      hypeCount: 34200,
-      trailer: "YEG3X-U_Dlw"
-    },
-    {
-      id: 1002,
-      title: "Spider-Man: Brand New Day",
-      type: "movie",
-      genres: ["marvel", "action_scifi", "movies"],
-      releaseDate: "July 24, 2026",
-      releaseDateRaw: "2026-07-24",
-      releaseEvent: "Marvel / Sony Worldwide Premiere",
-      releaseTime: "Theatrical Exclusive Blockbuster",
-      overview: "Tom Holland returns as Peter Parker entering a brand-new street-level saga in New York City following the events of No Way Home, balancing college life with high-stakes neighborhood heroism.",
-      poster: "https://image.tmdb.org/t/p/w342/6Q21yptoOCUq4ErwVncesLPVplb.jpg",
-      hypeCount: 114500,
-      trailer: "JfVOs4VSpmA"
-    },
-    {
-      id: 121,
-      title: "Spider-Man: Beyond the Spider-Verse",
-      type: "animation",
-      genres: ["marvel", "animation", "action_scifi", "cartoons"],
-      releaseDate: "March 26, 2027",
-      releaseDateRaw: "2027-03-26",
-      releaseEvent: "Multiverse Animation Finale",
-      releaseTime: "Worldwide IMAX 3D Release",
-      overview: "Miles Morales faces his greatest dilemma across alternate dimensions, confronting Earth-42 Miles Morales and the Spot in this breathtaking animated trilogy finale.",
-      poster: "https://image.tmdb.org/t/p/w342/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
-      hypeCount: 78900,
-      trailer: "cqGjhVJWtEg"
-    },
-    {
-      id: 122,
-      title: "Zootopia 2",
-      type: "animation",
-      genres: ["animation", "comedy", "cartoons"],
-      releaseDate: "November 26, 2026",
-      releaseDateRaw: "2026-11-26",
-      releaseEvent: "Disney Animated Sequel",
-      releaseTime: "Thanksgiving Holiday Premiere",
-      overview: "Judy Hopps and Nick Wilde investigate a mysterious new reptile species that turns the metropolis of Zootopia completely upside down.",
-      poster: "https://image.tmdb.org/t/p/w342/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
-      hypeCount: 31400,
-      trailer: "cM3HIn4p8mE"
-    },
-    {
-      id: 123,
-      title: "Passion & Shadows (Seductive Secrets)",
-      type: "movie",
-      genres: ["erotic", "romance", "drama", "movies"],
-      releaseDate: "February 14, 2027",
-      releaseDateRaw: "2027-02-14",
-      releaseEvent: "Valentine's Day Erotic Romance Premiere",
-      releaseTime: "Uncensored Cinema Drop",
-      overview: "A seductive, high-stakes romantic thriller exploring desire, forbidden attraction, and hidden motives among Paris' elite art collectors.",
-      poster: "https://image.tmdb.org/t/p/w342/7V0Ebks0GgpKvQ7QbLAIdX5dos4.jpg",
-      hypeCount: 29800,
-      trailer: "fD_bVnU-Cio"
-    },
-    {
-      id: 124,
-      title: "Jujutsu Kaisen: Culling Game Arc Movie",
-      type: "anime",
-      genres: ["anime", "animation", "action_scifi", "horror"],
-      releaseDate: "January 22, 2027",
-      releaseDateRaw: "2027-01-22",
-      releaseEvent: "MAPPA Studio Anime Feature",
-      releaseTime: "Global IMAX Premiere",
-      overview: "Kenjaku initiates the deadly Culling Game, forcing Yuji Itadori, Megumi Fushiguro, and Yuta Okkotsu into brutal sorcerer death matches.",
-      poster: "https://image.tmdb.org/t/p/w342/skma6TxKgk2Scko2rQh3Aes9jmn.jpg",
-      hypeCount: 52100,
-      trailer: "YEG3X-U_Dlw"
-    }
-  ]);
+  const [comingSoonList, setComingSoonList] = useState<any[]>(() => INITIAL_COMING_SOON_CATALOG);
 
   // Live ticking current second only when Coming Soon countdown or TV Schedule is open
   const [liveCurrentTime, setLiveCurrentTime] = useState(() => new Date());
@@ -4085,7 +3586,7 @@ export default function App() {
     setLiveCurrentTime(new Date());
     const timer = setInterval(() => {
       setLiveCurrentTime(new Date());
-    }, 1000);
+    }, 60000);
     return () => clearInterval(timer);
   }, [activeTab, activeEpisodesScheduleItem]);
   const [liveEpisodes, setLiveEpisodes] = useState<any[]>([]);
@@ -4182,7 +3683,7 @@ export default function App() {
           try {
             const notif = new Notification("🚨 BOOKED PREMIERE: Toy Story 5", {
               body: "Your booked premiere is officially LIVE! Click this notification to jump straight to the premium 4K Goojara stream.",
-              icon: "https://images.unsplash.com/photo-1559251606-c623743a6d76?auto=format&fit=crop&q=80&w=120",
+              icon: "/movie_arena_icon.webp",
               tag: "premiere-test",
               requireInteraction: true
             });
@@ -4472,7 +3973,15 @@ export default function App() {
           releaseDateRaw: m.release_date || "",
           releaseTime: "Theatrical release windows",
           overview: m.overview || "No plot overview is registered in standard database logs.",
-          poster: m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=600",
+          poster:
+            resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) ||
+            buildProxyMediaImageUrl({
+              title: m.title,
+              mediaType: "movie",
+              id: m.id,
+              size: tmdbPosterSize,
+              kind: "poster",
+            }),
           hypeCount: Math.floor(100 + Math.random() * 5000),
           isRealTime: true
         }));
@@ -4531,7 +4040,15 @@ export default function App() {
             releaseDateRaw: relRaw,
             releaseTime: relTimeStr,
             overview: t.overview || "No series plot synopsis registered yet.",
-            poster: t.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${t.poster_path}` : "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=600",
+            poster:
+              resolvePosterUrl(t.poster_path || t.backdrop_path, tmdbPosterSize) ||
+              buildProxyMediaImageUrl({
+                title: t.name || t.title,
+                mediaType: "tv",
+                id: t.id,
+                size: tmdbPosterSize,
+                kind: "poster",
+              }),
             hypeCount: Math.floor(100 + Math.random() * 5000),
             isRealTime: true
           };
@@ -4767,74 +4284,40 @@ export default function App() {
     }, 1500);
   };
 
-  // Simulated local WiFi scanning for smart media renderers
-  const triggerTvWifiScan = () => {
-    setIsTvScanning(true);
-    setScannedTvDevices([]);
-    // Informative fallback explaining why browser-based wifi scanning is sandbox-restricted
-    setTimeout(() => {
-      setScannedTvDevices([
-        { id: "lg-oled", name: "Living Room LG WebOS OLED TV", type: "Smart TV", status: "Ready", signal: "Excellent (5GHz)", ip: "192.168.1.144" },
-        { id: "samsung-8k", name: "Master Bedroom Samsung QLED 8K", type: "Smart TV", status: "Ready", signal: "Good (2.4GHz)", ip: "192.168.1.182" },
-        { id: "chromecast-ultra", name: "Home Theater Chromecast Ultra", type: "Chromecast", status: "Ready", signal: "Seamless Ultra HD", ip: "192.168.1.109" },
-        { id: "sony-bravia", name: "Kids Room Sony Bravia", type: "Android TV", status: "Ready", signal: "Fair (5GHz)", ip: "192.168.1.211" }
-      ]);
-      setIsTvScanning(false);
-    }, 1500);
-  };
-
-  // Dedicated Bluetooth Low Energy direct casting sync routine (Try real Web Bluetooth API)
-  const triggerTvBluetoothScan = async () => {
-    setIsBluetoothScanning(true);
-    setBluetoothPairStatus("Pinging local channels & active radio waves...");
-    setBluetoothDevices([]);
-
-    // Try invoking standard Web Bluetooth standard if supported on the active clientside browser
-    if (typeof navigator !== "undefined" && (navigator as any).bluetooth && (navigator as any).bluetooth.requestDevice) {
-      try {
-        setBluetoothPairStatus("Awaiting browser permissions to display native Bluetooth panel... Click device to pair.");
-        const device = await (navigator as any).bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: ['generic_access']
-        });
-        
-        if (device) {
-          const matchedName = device.name || `Local Bluetooth Screen (${device.id.slice(0, 5)})`;
-          const pairedDevice = {
-            id: `real-bt-${device.id}`,
-            name: matchedName,
-            type: "Smart TV",
-            address: "Bluetooth LE Radio Link",
-            status: "Connected Natively",
-            rssi: "Stable Radio Link"
-          };
-          setBluetoothDevices([pairedDevice]);
-          setConnectedTvName(matchedName);
-          setIsTvConnected(true);
-          setConnectedTvRole("remote");
-          setIsBluetoothScanning(false);
-          setBluetoothPairStatus("");
-          return;
-        }
-      } catch (err: any) {
-        console.warn("Natively requested browser bluetooth failed or was canceled:", err);
-        // Fallback to active broadcast lists with direct guides
-        setBluetoothPairStatus(err.message?.includes("User cancelled") 
-          ? "Bluetooth scanning dismissed by user." 
-          : "Web Bluetooth API restricted or blocked by secure frame sandbox. Fallback list loaded.");
-      }
+  const handleLinkPhoneToTv = async (rawPin?: string) => {
+    const clean = (rawPin ?? tvRemotePinInput).replace(/\D/g, "").slice(0, 6);
+    if (clean.length < 4) {
+      setTvLinkError("Enter the 6-digit PIN shown on your TV screen.");
+      return;
     }
-
-    // Standard fallback list for standard desktop/older browsers that do not support Web Bluetooth LE
-    setTimeout(() => {
-      setBluetoothDevices([
-        { id: "bt-samsung", name: "Samsung Active Streamer (Living Room)", type: "Smart TV", address: "BC:F5:AC:12:44:90", status: "Ready", rssi: "-54 dBm" },
-        { id: "bt-lg", name: "LG OLED WebOS Link Studio", type: "Smart TV", address: "FE:45:90:3F:E5:11", status: "Ready", rssi: "-62 dBm" },
-        { id: "bt-firestick", name: "Firestick 4K Pro Cast Receivering", type: "Media Hub", address: "01:2A:B5:7C:E3:EA", status: "Ready", rssi: "-70 dBm" },
-        { id: "bt-bravia", name: "Sony Bravia Android Screen Renderer", type: "Smart TV", address: "CC:3A:FF:2B:12:AA", status: "Ready", rssi: "-81 dBm" }
-      ]);
-      setIsBluetoothScanning(false);
-    }, 1500);
+    setIsTvLinking(true);
+    setTvLinkError("");
+    try {
+      const res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`);
+      const data = await safeReadJson(res, null);
+      if (!res.ok || !data?.found || !data?.state?.tvActive) {
+        setTvLinkError(
+          `No active TV screen found with PIN ${clean}. Open ${getSharedOrigin()}/?role=tv on your TV first and check the code shown there.`
+        );
+        return;
+      }
+      setTvPairCode(clean);
+      setTvRemotePinInput(clean);
+      setIsTvConnected(true);
+      setConnectedTvRole("remote");
+      setConnectedTvName(`Smart TV #${clean}`);
+      fetch("/api/sync/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: clean, pair: true, deviceName: "Phone Remote" })
+      }).catch(() => {});
+      setCastActiveNotification(`Connected to Smart TV #${clean}! Pick any movie or live match to play on TV.`);
+      setTimeout(() => setCastActiveNotification(""), 4000);
+    } catch {
+      setTvLinkError("Could not reach the TV sync server. Check your internet connection and try again.");
+    } finally {
+      setIsTvLinking(false);
+    }
   };
 
   // Trigger manual self-healing routine
@@ -5460,16 +4943,19 @@ export default function App() {
   useEffect(() => {
     if (!isTvConnected || !tvPairCode || connectedTvRole !== "tv") return;
 
-    const intervalId = setInterval(async () => {
+    let cancelled = false;
+    const pollTvSync = async () => {
       try {
-        const idToken = await getValidIdToken(auth);
-        if (!idToken) return;
-        const res = await fetch(`/api/sync/poll/${tvPairCode}`, {
-          headers: { Authorization: `Bearer ${idToken}` }
+        const idToken = await getValidIdToken(auth).catch(() => null);
+        const headers: Record<string, string> = {};
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        const res = await fetch(`/api/sync/poll/${encodeURIComponent(tvPairCode)}?tv=1`, {
+          headers
         });
-        if (!res.ok) return;
+        if (!res.ok || cancelled) return;
         const data = await res.json();
-        if (data.success && data.state) {
+        if (data.success && data.state && !cancelled) {
+          setIsTvRemoteConnected(Boolean(data.state.remoteConnected));
           const { activeMedia, playbackState, currentTime } = data.state;
           if (activeMedia) {
             setTvPlayingMedia({
@@ -5477,17 +4963,19 @@ export default function App() {
               type: activeMedia.type,
               title: activeMedia.title,
               season: activeMedia.season,
-              episode: activeMedia.episode
+              episode: activeMedia.episode,
+              imdb_id: activeMedia.imdb_id
             });
-            const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}`;
+            const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}-${activeMedia.server || ""}`;
             if (lastSyncedMediaIdRef.current !== mediaKey) {
               setLastSyncedMediaId(mediaKey);
+              setTvDirectBrowseMode(false);
               localElapsedSecondsRef.current = currentTime || 0;
               
               const startVal = currentTime || 0;
-              // Set the player details dynamically on the TV receiver screen
               if (activeMedia.type === "movie") {
                 const server = activeMedia.server || currentEmbedServer;
+                if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
                 const playId = activeMedia.imdb_id || activeMedia.id;
                 let embedUrl = getEmbedIframeUrl(server, "movie", playId);
                 
@@ -5500,9 +4988,13 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
               } else if (activeMedia.type === "tv") {
                 const server = activeMedia.server || currentEmbedServer;
+                if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
                 const s = activeMedia.season || 1;
                 const e = activeMedia.episode || 1;
-                let embedUrl = getEmbedIframeUrl(server, "tv", activeMedia.id, s, e);
+                setSelectedSeason(s);
+                setSelectedEpisode(e);
+                const playId = String(activeMedia.id) === "82452" ? "tt8242022" : activeMedia.id;
+                let embedUrl = getEmbedIframeUrl(server, "tv", playId, s, e);
                 
                 if (startVal > 0 && (server === "youtube" || server === "piped")) {
                   embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
@@ -5525,9 +5017,6 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
               }
             } else {
-              // Same media already playing: DO NOT reload iframe URL for movies or tv shows!
-              // For embedded iframe streams, forcing URL reload resets the video back to 00:00.
-              // For YouTube/local streams that support postMessage seek:
               const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
               if (iframe && iframe.contentWindow && activeMedia.type !== "movie" && activeMedia.type !== "tv") {
                 if (currentTime !== undefined && currentTime !== null && Math.abs(currentTime - localElapsedSecondsRef.current) > 8) {
@@ -5539,7 +5028,6 @@ export default function App() {
               }
             }
 
-            // Sync play/pause toggle triggers safely via postMessage
             const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
             if (iframe && iframe.contentWindow) {
               try {
@@ -5557,9 +5045,15 @@ export default function App() {
       } catch (err) {
         console.warn("TV sync service polling error: ", err);
       }
-    }, 1500);
+    };
 
-    return () => clearInterval(intervalId);
+    pollTvSync();
+    const intervalId = setInterval(pollTvSync, 1500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
   }, [isTvConnected, tvPairCode, connectedTvRole, currentEmbedServer]);
 
   // Load initial content
@@ -5587,14 +5081,28 @@ export default function App() {
           setTvPairCode(room);
           setIsTvConnected(true);
           setConnectedTvRole(role);
-          setConnectedTvName(role === "tv" ? `Screen Receiver TV #${room}` : `Synced Smart TV Room #${room}`);
+          setConnectedTvName(role === "tv" ? `Smart TV Receiver #${room}` : `Smart TV #${room}`);
           setActiveTab("cast");
+          if (role === "remote") {
+            setTvRemotePinInput(room);
+            fetch("/api/sync/action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ room, pair: true, deviceName: "Phone Remote" })
+            }).catch(() => {});
+          }
         } else {
           // Direct Social Watch Party Room Invite!
           setActiveTab("sync");
         }
+      } else if (role === "tv") {
+        setIsTvConnected(true);
+        setConnectedTvRole("tv");
+        setConnectedTvName("Smart TV Screen Receiver");
       } else if (tab === "sync") {
         setActiveTab("sync");
+      } else if (tab === "cast") {
+        setActiveTab("cast");
       }
 
       if (playMovieId && /^\d+$/.test(playMovieId)) {
@@ -5620,18 +5128,64 @@ export default function App() {
           .catch(() => {});
       }
     }
-    // Network Bundle Conservation: Fetch primary catalog first on boot, defer secondary background calls on mobile.
+    // Boot network discipline: load primary Movies cleanly first, then warm showcase pools quietly during idle
+    let isBootActive = true;
     fetchMovies();
     if (activeTab === "tv") {
       fetchTvShows();
     } else if (activeTab === "swahili") {
       fetchLocalMovies();
     }
-    const upcomingTimer = setTimeout(() => fetchUpcomingMovies(), 1200);
-    const healthTimer = setTimeout(() => fetchStreamServerHealth(false), 3000);
+
+    const warmHeroPoolsQuietly = async () => {
+      if (!isBootActive) return;
+      try {
+        const [cRes, tRes, aRes, kRes] = await Promise.allSettled([
+          fetch("/api/cartoons/popular?page=1").then((r) => safeReadJson(r, {})),
+          fetch("/api/tv/popular?page=1").then((r) => safeReadJson(r, {})),
+          fetch("/api/anime/popular?page=1").then((r) => safeReadJson(r, {})),
+          fetch("/api/kdrama/popular?category=all&page=1").then((r) => safeReadJson(r, {}))
+        ]);
+        if (!isBootActive) return;
+        startTransition(() => {
+          if (cRes.status === "fulfilled" && Array.isArray(cRes.value?.results)) {
+            setCartoons((prev) => (prev.length === 0 ? cRes.value.results.filter((it: any) => !isAsianOrAnime(it)) : prev));
+          }
+          if (tRes.status === "fulfilled" && Array.isArray(tRes.value?.results)) {
+            setTvShows((prev) => (prev.length === 0 ? tRes.value.results : prev));
+          }
+          if (aRes.status === "fulfilled" && Array.isArray(aRes.value?.results)) {
+            setAnimeList((prev) => (prev.length === 0 ? aRes.value.results : prev));
+          }
+          if (kRes.status === "fulfilled" && Array.isArray(kRes.value?.results)) {
+            setKdramaList((prev) => (prev.length === 0 ? kRes.value.results : prev));
+          }
+        });
+      } catch {
+        // Non-blocking warmup
+      }
+    };
+
+    const ric = (window as any).requestIdleCallback;
+    let idleWarmupId: number | null = null;
+    let fallbackWarmupTimer: ReturnType<typeof setTimeout> | null = null;
+    if (typeof ric === "function") {
+      idleWarmupId = ric(() => { warmHeroPoolsQuietly(); }, { timeout: 2400 });
+    } else {
+      fallbackWarmupTimer = setTimeout(() => { warmHeroPoolsQuietly(); }, 1800);
+    }
+
+    const deferredExtrasTimer = setTimeout(() => {
+      if (!isBootActive) return;
+      fetchUpcomingMovies();
+      fetchStreamServerHealth(false);
+    }, 5500);
+
     return () => {
-      clearTimeout(upcomingTimer);
-      clearTimeout(healthTimer);
+      isBootActive = false;
+      if (idleWarmupId !== null) (window as any).cancelIdleCallback?.(idleWarmupId);
+      if (fallbackWarmupTimer) clearTimeout(fallbackWarmupTimer);
+      clearTimeout(deferredExtrasTimer);
     };
   }, []);
 
@@ -6130,17 +5684,21 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         if (data.results && data.results.length > 0) {
-          setComingSoonList(data.results);
+          startTransition(() => {
+            setComingSoonList(data.results);
+          });
           return;
         }
       }
     } catch (e) {
       // Gracefully continue with cached curated upcoming titles
     }
-    setComingSoonList(prev => prev.map(item => ({
-      ...item,
-      hypeCount: item.hypeCount + Math.floor(Math.random() * 120) + 40
-    })));
+    startTransition(() => {
+      setComingSoonList(prev => prev.map(item => ({
+        ...item,
+        hypeCount: item.hypeCount + Math.floor(Math.random() * 120) + 40
+      })));
+    });
   };
 
   const fetchAnimations = async (query = "") => {
@@ -6816,6 +6374,17 @@ export default function App() {
         return;
       }
       setTvDetails(data);
+      if (data && (data.poster_path || data.backdrop_path)) {
+        setSelectedTvShow((prev: any) =>
+          prev && String(prev.id) === String(id)
+            ? {
+                ...prev,
+                poster_path: prev.poster_path || data.poster_path,
+                backdrop_path: data.backdrop_path || prev.backdrop_path || data.poster_path,
+              }
+            : prev
+        );
+      }
       if (data.videos && data.videos.results) {
         const trailer = data.videos.results.find((v: any) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser")) || data.videos.results[0];
         if (trailer) {
@@ -6898,6 +6467,17 @@ export default function App() {
       }
 
       setMovieDetails(data);
+      if (data && (data.poster_path || data.backdrop_path)) {
+        setSelectedMovie((prev: any) =>
+          prev && String(prev.id) === String(id)
+            ? {
+                ...prev,
+                poster_path: prev.poster_path || data.poster_path,
+                backdrop_path: data.backdrop_path || prev.backdrop_path || data.poster_path,
+              }
+            : prev
+        );
+      }
       if (data.similar?.results || data.recommendations?.results) {
         const mergedRecs = [
           ...(data.recommendations?.results || []),
@@ -7240,14 +6820,18 @@ export default function App() {
         activeType = "tv";
       }
       if (activeId) {
+        const movieImdbId = activeType === "movie"
+          ? (playingMovieImdbId || (selectedMovie as any)?.imdb_id || (playingMovie as any)?.imdb_id || null)
+          : null;
         sendRemoteAction({
           media: {
             id: activeId,
             type: activeType,
             title: activePlayerTitle,
-            season: selectedSeason,
-            episode: selectedEpisode,
-            server
+            season: activeType === "tv" ? selectedSeason : undefined,
+            episode: activeType === "tv" ? selectedEpisode : undefined,
+            server,
+            imdb_id: movieImdbId
           },
           playbackState: "playing",
           currentTime: localElapsedSecondsRef.current || 0
@@ -7703,17 +7287,21 @@ export default function App() {
     } | null;
     playbackState?: "playing" | "paused";
     currentTime?: number;
+    pair?: boolean;
+    deviceName?: string;
   }) => {
     if (!tvPairCode) return;
     try {
-      const idToken = await getValidIdToken(auth);
-      if (!idToken) return;
+      const idToken = await getValidIdToken(auth).catch(() => null);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json"
+      };
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       await fetch("/api/sync/action", {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`
-        },
+        headers,
         body: JSON.stringify({
           room: tvPairCode,
           ...payload
@@ -8313,6 +7901,702 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     return <p className="whitespace-pre-wrap">{cleanText}</p>;
   };
 
+  const trackedIdsSet = useMemo(() => {
+    const s = new Set<string>();
+    for (let i = 0; i < trackedProgrammes.length; i++) {
+      s.add(String(trackedProgrammes[i].id));
+    }
+    return s;
+  }, [trackedProgrammes]);
+
+  const homeCardActionsRef = useRef({
+    handleSelectMovie,
+    handleSelectTvShow,
+    handleToggleTrack,
+    handleOpenMediaDownload,
+    switchTabWithAnimation,
+    setActiveLiveMatch,
+    setActiveMovieGenre,
+    setShowJosephineAd,
+    setJosephineAdContext,
+    fetchMovies
+  });
+  homeCardActionsRef.current = {
+    handleSelectMovie,
+    handleSelectTvShow,
+    handleToggleTrack,
+    handleOpenMediaDownload,
+    switchTabWithAnimation,
+    setActiveLiveMatch,
+    setActiveMovieGenre,
+    setShowJosephineAd,
+    setJosephineAdContext,
+    fetchMovies
+  };
+
+  const stableSelectMovie = useCallback((movie: Movie) => {
+    homeCardActionsRef.current.handleSelectMovie(movie);
+  }, []);
+
+  const stableToggleTrack = useCallback((item: {
+    id: number | string;
+    title: string;
+    poster_path?: string;
+    media_type: "movie" | "tv";
+    rating?: number;
+  }) => {
+    homeCardActionsRef.current.handleToggleTrack(item);
+  }, []);
+
+  const stableOpenDownload = useCallback((media: {
+    id: string;
+    tmdb_id: number | string;
+    title: string;
+    poster_path?: string;
+    media_type: "movie" | "tv";
+  }) => {
+    homeCardActionsRef.current.handleOpenMediaDownload(media);
+  }, []);
+
+  const slideBackdropSize = useMemo(
+    () => (isMobileDevice() ? (isDataSaver ? "w500" : "w780") : "w1280"),
+    [isDataSaver]
+  );
+
+  const orderedMatches = useMemo(() => {
+    return [...liveMatches].sort((a, b) => {
+      const aLive = a.status === "LIVE" ? 0 : 1;
+      const bLive = b.status === "LIVE" ? 0 : 1;
+      return aLive - bLive;
+    });
+  }, [liveMatches]);
+
+  const heroSlides = useMemo<HeroSlide[]>(() => {
+    const usedSlideIds = new Set<string>();
+    const hasGenre = (item: any, targets: number[]) =>
+      Array.isArray(item?.genre_ids) && item.genre_ids.some((g: number) => targets.includes(Number(g)));
+
+    const prioritizeLatest = (pool: any[], shift = 0): any[] => {
+      if (!Array.isArray(pool) || pool.length === 0) return [];
+      const sorted = [...pool]
+        .filter((it) => it && it.id && (it.backdrop_path || it.poster_path))
+        .sort((a, b) => {
+          const yA = parseInt(String(a.release_date || a.first_air_date || "2000").slice(0, 4), 10) || 2000;
+          const yB = parseInt(String(b.release_date || b.first_air_date || "2000").slice(0, 4), 10) || 2000;
+          const recentBucketA = yA >= 2025 ? 2 : yA >= 2024 ? 1 : 0;
+          const recentBucketB = yB >= 2025 ? 2 : yB >= 2024 ? 1 : 0;
+          if (recentBucketB !== recentBucketA) return recentBucketB - recentBucketA;
+          const dateStrA = String(a.release_date || a.first_air_date || "");
+          const dateStrB = String(b.release_date || b.first_air_date || "");
+          if (recentBucketA > 0 && dateStrB !== dateStrA) return dateStrB.localeCompare(dateStrA);
+          return (Number(b.popularity) || 0) - (Number(a.popularity) || 0);
+        });
+      const topWindow = Math.min(sorted.length, 6);
+      if (topWindow <= 1 || shift === 0) return sorted;
+      const offset = ((shift % topWindow) + topWindow) % topWindow;
+      return [...sorted.slice(offset, topWindow), ...sorted.slice(0, offset), ...sorted.slice(topWindow)];
+    };
+
+    const latestMoviesPool = prioritizeLatest(movies, heroPoolOffset);
+    const latestCartoonsPool = prioritizeLatest(cartoons, heroPoolOffset);
+    const latestAnimationsPool = prioritizeLatest(animations, heroPoolOffset);
+    const latestSeriesPool = prioritizeLatest(tvShows, heroPoolOffset);
+    const latestKdramaPool = prioritizeLatest(kdramaList, heroPoolOffset);
+    const latestAnimePool = prioritizeLatest(animeList, heroPoolOffset);
+
+    const pickDistinct = (pools: Array<any[]>, predicate?: (item: any) => boolean): any | null => {
+      for (const pool of pools) {
+        if (!Array.isArray(pool)) continue;
+        const match = pool.find((it) => {
+          if (!it || !it.id) return false;
+          const key = `${it.media_type || (isLikelyTvShow(it) ? "tv" : "movie")}_${it.id}`;
+          if (usedSlideIds.has(key)) return false;
+          if (!it.backdrop_path && !it.poster_path) return false;
+          return predicate ? predicate(it) : true;
+        });
+        if (match) {
+          const key = `${match.media_type || (isLikelyTvShow(match) ? "tv" : "movie")}_${match.id}`;
+          usedSlideIds.add(key);
+          return match;
+        }
+      }
+      return null;
+    };
+
+    const resolveSlideArtwork = (item: any, mediaType: "movie" | "tv"): string => {
+      if (!item) return "";
+      const resolved = resolveBackdropUrl(item.backdrop_path || item.poster_path, slideBackdropSize);
+      if (resolved) return resolved;
+      return buildProxyMediaImageUrl({
+        title: item.title || item.name,
+        mediaType,
+        id: item.id,
+        size: slideBackdropSize,
+        kind: "backdrop",
+      });
+    };
+
+    const heroMovie = movies[0];
+    const heroBackdropUrl = heroMovie
+      ? (resolveBackdropUrl(heroMovie.backdrop_path || heroMovie.poster_path, slideBackdropSize) || "")
+      : "";
+
+    const premiereFilm = pickDistinct([latestMoviesPool]) || latestMoviesPool[0] || movies[0];
+    const actionSciFiFilm =
+      pickDistinct([latestMoviesPool], (m) => hasGenre(m, [28, 12, 878])) ||
+      pickDistinct([latestMoviesPool]);
+    const thrillerHorrorFilm =
+      pickDistinct([latestMoviesPool], (m) => hasGenre(m, [27, 53, 9648, 80])) ||
+      pickDistinct([latestMoviesPool]);
+    const comedyRomanceFilm =
+      pickDistinct([latestMoviesPool], (m) => hasGenre(m, [35, 10749, 18])) ||
+      pickDistinct([latestMoviesPool]);
+    const cartoonSlide1 = pickDistinct([latestCartoonsPool, latestAnimationsPool]);
+    const cartoonSlide2 = pickDistinct([latestAnimationsPool, latestCartoonsPool]);
+    const cartoonSlide3 = pickDistinct([latestCartoonsPool, latestAnimationsPool]);
+    const seriesSlide1 = pickDistinct([latestSeriesPool]);
+    const seriesOrKdramaSlide2 = pickDistinct([latestKdramaPool, latestSeriesPool]);
+    const animeSlide = pickDistinct([latestAnimePool]);
+
+    const matchWindow = Math.min(orderedMatches.length, 6);
+    const rotatedMatches = matchWindow > 1
+      ? [
+          ...orderedMatches.slice(heroPoolOffset % matchWindow, matchWindow),
+          ...orderedMatches.slice(0, heroPoolOffset % matchWindow),
+          ...orderedMatches.slice(matchWindow)
+        ]
+      : orderedMatches;
+    const heroMatch1 = rotatedMatches[0];
+    const heroMatch2 = rotatedMatches[1] || rotatedMatches[0];
+
+    const slides: HeroSlide[] = [
+      {
+        id: `slide-premiere-film-${premiereFilm?.id || "default"}`,
+        brandLabel: "MOVIE ARENA • LATEST PREMIERE",
+        badgeText: "NEW RELEASE PREMIERE",
+        badgeClass: "bg-amber-500 text-slate-950",
+        title: premiereFilm ? (premiereFilm.title || (premiereFilm as any).name) : "MOVIE ARENA PREMIERE",
+        subtitle: premiereFilm?.overview || "Stream trending cinema premieres, 24/7 Kenyan & Global Live TV, live football, and offline downloads in 4K.",
+        meta: [
+          { text: `★ ${premiereFilm?.vote_average ? premiereFilm.vote_average.toFixed(1) : "8.8"}`, tone: "gold" },
+          { text: (premiereFilm?.release_date || premiereFilm?.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "4K HDR Cinema", tone: "cyan" }
+        ],
+        imageUrl: premiereFilm ? resolveSlideArtwork(premiereFilm, isLikelyTvShow(premiereFilm) ? "tv" : "movie") : heroBackdropUrl,
+        mediaItem: premiereFilm,
+        mediaType: premiereFilm && isLikelyTvShow(premiereFilm) ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Now",
+          onClick: () => (premiereFilm ? homeCardActionsRef.current.handleSelectMovie(premiereFilm) : homeCardActionsRef.current.fetchMovies())
+        },
+        secondaryCta: {
+          label: "Download Offline",
+          onClick: () => {
+            if (premiereFilm) {
+              const isTvHero = isLikelyTvShow(premiereFilm);
+              homeCardActionsRef.current.handleOpenMediaDownload({
+                id: String(premiereFilm.id),
+                tmdb_id: premiereFilm.id,
+                title: premiereFilm.title || (premiereFilm as any).name || "Movie",
+                poster_path: premiereFilm.poster_path || premiereFilm.backdrop_path,
+                media_type: isTvHero ? "tv" : "movie"
+              });
+            } else {
+              homeCardActionsRef.current.switchTabWithAnimation("downloads");
+            }
+          }
+        }
+      },
+      {
+        id: "slide-josephine-card-1",
+        brandLabel: "MOVIE ARENA • OWNED BY JOSEPHINE TECHNOLOGIES",
+        badgeText: "JOSEPHINE TECHNOLOGIES",
+        badgeClass: "bg-cyan-500 text-slate-950",
+        title: "Josephine Technologies",
+        subtitle: "Movie Arena proudly belongs to Josephine Technologies — we build websites, custom software, mobile apps, graphic branding, AI automation, testing, translation & 24/7 tech support worldwide.",
+        meta: [
+          { text: "Owner of Movie Arena", tone: "gold" },
+          { text: "Web · Apps · AI · Design", tone: "cyan" },
+          { text: "josephinetechnologies.myshopify.com", tone: "slate" }
+        ],
+        imageUrl: josephineCard1Img,
+        imageFit: "contain-panel",
+        primaryCta: {
+          label: "Visit Josephine Technologies",
+          href: "https://josephinetechnologies.myshopify.com/"
+        },
+        secondaryCta: {
+          label: "Explore Our Services",
+          onClick: () => {
+            homeCardActionsRef.current.setJosephineAdContext("launch");
+            homeCardActionsRef.current.setShowJosephineAd(true);
+          }
+        }
+      }
+    ];
+
+    if (actionSciFiFilm) {
+      const isTv = isLikelyTvShow(actionSciFiFilm);
+      slides.push({
+        id: `slide-action-${actionSciFiFilm.id}`,
+        brandLabel: "MOVIE ARENA • LATEST ACTION & SCI-FI",
+        badgeText: "ACTION · SCI-FI",
+        badgeClass: "bg-cyan-500 text-slate-950",
+        title: actionSciFiFilm.title || actionSciFiFilm.name,
+        subtitle: actionSciFiFilm.overview || "High-octane action, sci-fi epics, and futuristic thrillers streaming seamlessly across 9 HD servers.",
+        meta: [
+          { text: `★ ${actionSciFiFilm.vote_average ? actionSciFiFilm.vote_average.toFixed(1) : "8.4"}`, tone: "gold" },
+          { text: (actionSciFiFilm.release_date || actionSciFiFilm.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "Action & Sci-Fi", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(actionSciFiFilm, isTv ? "tv" : "movie"),
+        mediaItem: actionSciFiFilm,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Now",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(actionSciFiFilm) : homeCardActionsRef.current.handleSelectMovie(actionSciFiFilm))
+        },
+        secondaryCta: {
+          label: "Download Film",
+          onClick: () => homeCardActionsRef.current.handleOpenMediaDownload({
+            id: String(actionSciFiFilm.id),
+            tmdb_id: actionSciFiFilm.id,
+            title: actionSciFiFilm.title || actionSciFiFilm.name,
+            poster_path: actionSciFiFilm.poster_path || actionSciFiFilm.backdrop_path,
+            media_type: isTv ? "tv" : "movie"
+          })
+        }
+      });
+    }
+
+    slides.push({
+      id: `slide-cartoon-1-${cartoonSlide1?.id || "hub"}`,
+      brandLabel: "MOVIE ARENA • LATEST CARTOONS & KIDS",
+      badgeText: "NEW CARTOONS & KIDS",
+      badgeClass: "bg-amber-400 text-slate-950",
+      title: cartoonSlide1 ? (cartoonSlide1.title || cartoonSlide1.name) : "Animated Hits & Kids Cinema",
+      subtitle: cartoonSlide1?.overview || "Watch new 3D animated movies, Nickelodeon English live feeds, SpongeBob, Ben 10 & Akili Kids channels.",
+      meta: [
+        { text: cartoonSlide1?.vote_average ? `★ ${cartoonSlide1.vote_average.toFixed(1)}` : "Family Rated", tone: "gold" },
+        { text: (cartoonSlide1?.release_date || cartoonSlide1?.first_air_date || "2026").slice(0, 4), tone: "slate" },
+        { text: "Cartoons & Animation", tone: "cyan" }
+      ],
+      imageUrl: cartoonSlide1 ? resolveSlideArtwork(cartoonSlide1, isLikelyTvShow(cartoonSlide1) ? "tv" : "movie") : "",
+      mediaItem: cartoonSlide1,
+      mediaType: cartoonSlide1 && isLikelyTvShow(cartoonSlide1) ? "tv" : "movie",
+      primaryCta: {
+        label: cartoonSlide1 ? "Watch Cartoon" : "Explore Cartoons",
+        onClick: () => {
+          if (cartoonSlide1) {
+            if (isLikelyTvShow(cartoonSlide1)) homeCardActionsRef.current.handleSelectTvShow(cartoonSlide1);
+            else homeCardActionsRef.current.handleSelectMovie(cartoonSlide1);
+          } else {
+            homeCardActionsRef.current.switchTabWithAnimation("cartoons");
+          }
+        }
+      },
+      secondaryCta: {
+        label: "Browse All Cartoons",
+        onClick: () => homeCardActionsRef.current.switchTabWithAnimation("cartoons")
+      }
+    });
+
+    slides.push({
+      id: `slide-football-1-${heroMatch1?.id || "hub"}`,
+      brandLabel: "MOVIE ARENA • LIVE MATCHDAY SPOTLIGHT",
+      badgeText: heroMatch1?.status === "LIVE" ? "LIVE MATCH NOW" : "FEATURED FIXTURE",
+      badgeClass: "bg-red-500 text-white",
+      title: heroMatch1 ? `${heroMatch1.homeTeam} vs ${heroMatch1.awayTeam}` : "Football & Live Sports Center",
+      subtitle: heroMatch1
+        ? `${heroMatch1.league} (${heroMatch1.gameTime || "Upcoming"}) • Stream on Sport 5 Live HD, Sport 5+ Live HD, Setanta Sports+ & beIN Sports.`
+        : "Watch live UEFA Champions League, Premier League, La Liga, Serie A & Ligue 1 across Sport 5 HD, Setanta+ and beIN Sports English.",
+      meta: [
+        { text: heroMatch1?.status === "LIVE" ? `LIVE ${heroMatch1.minute || 0}'` : (heroMatch1?.gameTime || "2026–2027"), tone: "red" },
+        { text: "Sport 5 HD · Setanta+ · beIN", tone: "gold" },
+        { text: "19 Sports Servers", tone: "cyan" }
+      ],
+      imageUrl: stadiumWatermarkImg,
+      primaryCta: {
+        label: heroMatch1 ? "Watch This Match" : "Open Football Center",
+        onClick: () => {
+          if (heroMatch1) homeCardActionsRef.current.setActiveLiveMatch(heroMatch1);
+          homeCardActionsRef.current.switchTabWithAnimation("football_center");
+        }
+      },
+      secondaryCta: {
+        label: "All Fixtures 2026–27",
+        onClick: () => homeCardActionsRef.current.switchTabWithAnimation("football_center")
+      }
+    });
+
+    if (thrillerHorrorFilm) {
+      const isTv = isLikelyTvShow(thrillerHorrorFilm);
+      slides.push({
+        id: `slide-thriller-${thrillerHorrorFilm.id}`,
+        brandLabel: "MOVIE ARENA • THRILLER & MYSTERY",
+        badgeText: "THRILLER · HORROR · MYSTERY",
+        badgeClass: "bg-red-500 text-white",
+        title: thrillerHorrorFilm.title || thrillerHorrorFilm.name,
+        subtitle: thrillerHorrorFilm.overview || "Edge-of-your-seat suspense, crime mysteries, and supernatural thrillers ready with full subtitles.",
+        meta: [
+          { text: `★ ${thrillerHorrorFilm.vote_average ? thrillerHorrorFilm.vote_average.toFixed(1) : "8.2"}`, tone: "gold" },
+          { text: (thrillerHorrorFilm.release_date || thrillerHorrorFilm.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "9 HD Servers", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(thrillerHorrorFilm, isTv ? "tv" : "movie"),
+        mediaItem: thrillerHorrorFilm,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Stream Thriller",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(thrillerHorrorFilm) : homeCardActionsRef.current.handleSelectMovie(thrillerHorrorFilm))
+        },
+        secondaryCta: {
+          label: "Browse Mysteries",
+          onClick: () => homeCardActionsRef.current.setActiveMovieGenre("27")
+        }
+      });
+    }
+
+    slides.push({
+      id: "slide-josephine-card-2",
+      brandLabel: "JOSEPHINE TECHNOLOGIES • CREATORS OF MOVIE ARENA",
+      badgeText: "GLOBAL TECH SOLUTIONS",
+      badgeClass: "bg-amber-500 text-slate-950",
+      title: "Digital Solutions. Global Possibilities.",
+      subtitle: "Movie Arena is built & owned by Josephine Technologies. We turn ideas into websites, mobile apps, custom software, AI automation, branding & technical support worldwide.",
+      meta: [
+        { text: "Technology · Innovation · Solutions", tone: "gold" },
+        { text: "Worldwide Projects", tone: "cyan" },
+        { text: "Custom Quotes", tone: "slate" }
+      ],
+      imageUrl: josephineCard2Img,
+      imageFit: "contain-panel",
+      primaryCta: {
+        label: "Visit Our Official Site",
+        href: "https://josephinetechnologies.myshopify.com/"
+      },
+      secondaryCta: {
+        label: "See All Services",
+        onClick: () => {
+          homeCardActionsRef.current.setJosephineAdContext("launch");
+          homeCardActionsRef.current.setShowJosephineAd(true);
+        }
+      }
+    });
+
+    slides.push({
+      id: `slide-series-1-${seriesSlide1?.id || "tv"}`,
+      brandLabel: "MOVIE ARENA • LATEST TV SERIES",
+      badgeText: "SERIES · SINGLE EPISODE DL",
+      badgeClass: "bg-cyan-500 text-slate-950",
+      title: seriesSlide1 ? (seriesSlide1.name || seriesSlide1.title) : "Hit TV Series Vault",
+      subtitle: seriesSlide1?.overview || "Stream Ginny & Georgia, Dexter, Lupin, Stranger Things & complete TV seasons — download any single episode individually.",
+      meta: [
+        { text: seriesSlide1?.vote_average ? `★ ${seriesSlide1.vote_average.toFixed(1)}` : "★ 8.7", tone: "gold" },
+        { text: (seriesSlide1?.first_air_date || seriesSlide1?.release_date || "2026").slice(0, 4), tone: "slate" },
+        { text: "Single Episode DL", tone: "cyan" }
+      ],
+      imageUrl: seriesSlide1 ? resolveSlideArtwork(seriesSlide1, "tv") : "",
+      mediaItem: seriesSlide1,
+      mediaType: "tv",
+      primaryCta: {
+        label: seriesSlide1 ? "Watch Series" : "Open TV Shows",
+        onClick: () => (seriesSlide1 ? homeCardActionsRef.current.handleSelectTvShow(seriesSlide1) : homeCardActionsRef.current.switchTabWithAnimation("tv"))
+      },
+      secondaryCta: {
+        label: "Explore All Series",
+        onClick: () => homeCardActionsRef.current.switchTabWithAnimation("tv")
+      }
+    });
+
+    if (cartoonSlide2) {
+      const isTv = isLikelyTvShow(cartoonSlide2);
+      slides.push({
+        id: `slide-cartoon-2-${cartoonSlide2.id}`,
+        brandLabel: "MOVIE ARENA • ANIMATION SPOTLIGHT",
+        badgeText: "NEW ANIMATED HIT",
+        badgeClass: "bg-emerald-400 text-slate-950",
+        title: cartoonSlide2.title || cartoonSlide2.name,
+        subtitle: cartoonSlide2.overview || "Colorful adventures, comedy quests, and fresh family animation ready to stream or save for kids offline.",
+        meta: [
+          { text: `★ ${cartoonSlide2.vote_average ? cartoonSlide2.vote_average.toFixed(1) : "8.3"}`, tone: "gold" },
+          { text: (cartoonSlide2.release_date || cartoonSlide2.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "Kids Safe", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(cartoonSlide2, isTv ? "tv" : "movie"),
+        mediaItem: cartoonSlide2,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Play Animated Hit",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(cartoonSlide2) : homeCardActionsRef.current.handleSelectMovie(cartoonSlide2))
+        },
+        secondaryCta: {
+          label: "Arena Kids TV",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("arena_tv")
+        }
+      });
+    }
+
+    if (heroMatch2 && heroMatch2.id !== heroMatch1?.id) {
+      slides.push({
+        id: `slide-football-2-${heroMatch2.id}`,
+        brandLabel: "MOVIE ARENA • SECOND FEATURED FIXTURE",
+        badgeText: heroMatch2.status === "LIVE" ? "LIVE SECOND GAME" : "UPCOMING CLASH",
+        badgeClass: "bg-red-500 text-white",
+        title: `${heroMatch2.homeTeam} vs ${heroMatch2.awayTeam}`,
+        subtitle: `${heroMatch2.league} (${heroMatch2.gameTime || "Upcoming"}) • Switch seamlessly across verified football servers in HD.`,
+        meta: [
+          { text: heroMatch2.status === "LIVE" ? `LIVE ${heroMatch2.minute || 0}'` : (heroMatch2.gameTime || "Upcoming"), tone: "red" },
+          { text: "Sport 5+ · SuperSport · Setanta", tone: "gold" },
+          { text: "English Commentary", tone: "cyan" }
+        ],
+        imageUrl: stadiumWatermarkImg,
+        primaryCta: {
+          label: "Watch This Match",
+          onClick: () => {
+            homeCardActionsRef.current.setActiveLiveMatch(heroMatch2);
+            homeCardActionsRef.current.switchTabWithAnimation("football_center");
+          }
+        },
+        secondaryCta: {
+          label: "All Matches",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("football_center")
+        }
+      });
+    }
+
+    if (comedyRomanceFilm) {
+      const isTv = isLikelyTvShow(comedyRomanceFilm);
+      slides.push({
+        id: `slide-drama-${comedyRomanceFilm.id}`,
+        brandLabel: "MOVIE ARENA • COMEDY, DRAMA & ROMANCE",
+        badgeText: "COMEDY · ROMANCE · DRAMA",
+        badgeClass: "bg-amber-500 text-slate-950",
+        title: comedyRomanceFilm.title || comedyRomanceFilm.name,
+        subtitle: comedyRomanceFilm.overview || "Feel-good comedies, heartfelt romance, and gripping drama films curated for nonstop weekend entertainment.",
+        meta: [
+          { text: `★ ${comedyRomanceFilm.vote_average ? comedyRomanceFilm.vote_average.toFixed(1) : "8.1"}`, tone: "gold" },
+          { text: (comedyRomanceFilm.release_date || comedyRomanceFilm.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "Offline Ready", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(comedyRomanceFilm, isTv ? "tv" : "movie"),
+        mediaItem: comedyRomanceFilm,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Feature",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(comedyRomanceFilm) : homeCardActionsRef.current.handleSelectMovie(comedyRomanceFilm))
+        },
+        secondaryCta: {
+          label: "DJ Afro Swahili",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("local")
+        }
+      });
+    }
+
+    if (cartoonSlide3) {
+      const isTv = isLikelyTvShow(cartoonSlide3);
+      slides.push({
+        id: `slide-cartoon-3-${cartoonSlide3.id}`,
+        brandLabel: "MOVIE ARENA • KIDS & TOON MARATHON",
+        badgeText: "ANIMATED ADVENTURE",
+        badgeClass: "bg-cyan-400 text-slate-950",
+        title: cartoonSlide3.title || cartoonSlide3.name,
+        subtitle: cartoonSlide3.overview || "More trending animated adventures and family series streaming cleanly on mobile & desktop.",
+        meta: [
+          { text: `★ ${cartoonSlide3.vote_average ? cartoonSlide3.vote_average.toFixed(1) : "8.1"}`, tone: "gold" },
+          { text: (cartoonSlide3.release_date || cartoonSlide3.first_air_date || "2025").slice(0, 4), tone: "slate" },
+          { text: "English Cartoons", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(cartoonSlide3, isTv ? "tv" : "movie"),
+        mediaItem: cartoonSlide3,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Now",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(cartoonSlide3) : homeCardActionsRef.current.handleSelectMovie(cartoonSlide3))
+        },
+        secondaryCta: {
+          label: "All Animations",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("animations")
+        }
+      });
+    }
+
+    if (animeSlide) {
+      const isTv = isLikelyTvShow(animeSlide);
+      slides.push({
+        id: `slide-anime-${animeSlide.id}`,
+        brandLabel: "MOVIE ARENA • ANIME UNIVERSE",
+        badgeText: "ANIME SPOTLIGHT",
+        badgeClass: "bg-amber-400 text-slate-950",
+        title: animeSlide.title || animeSlide.name,
+        subtitle: animeSlide.overview || "Subbed and dubbed shonen epics, studio films, and top-rated Japanese anime series in crisp HD.",
+        meta: [
+          { text: `★ ${animeSlide.vote_average ? animeSlide.vote_average.toFixed(1) : "8.9"}`, tone: "gold" },
+          { text: (animeSlide.release_date || animeSlide.first_air_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "Anime Vault", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(animeSlide, isTv ? "tv" : "movie"),
+        mediaItem: animeSlide,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Anime",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(animeSlide) : homeCardActionsRef.current.handleSelectMovie(animeSlide))
+        },
+        secondaryCta: {
+          label: "Open Anime Hub",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("anime")
+        }
+      });
+    }
+
+    if (seriesOrKdramaSlide2) {
+      const isTv = isLikelyTvShow(seriesOrKdramaSlide2);
+      slides.push({
+        id: `slide-kdrama-${seriesOrKdramaSlide2.id}`,
+        brandLabel: "MOVIE ARENA • K-DRAMA & WORLD SERIES",
+        badgeText: "GLOBAL SERIES & K-DRAMA",
+        badgeClass: "bg-cyan-500 text-slate-950",
+        title: seriesOrKdramaSlide2.title || seriesOrKdramaSlide2.name,
+        subtitle: seriesOrKdramaSlide2.overview || "Stream trending Korean dramas, thriller series, and international binge-worthy hits on demand.",
+        meta: [
+          { text: `★ ${seriesOrKdramaSlide2.vote_average ? seriesOrKdramaSlide2.vote_average.toFixed(1) : "8.6"}`, tone: "gold" },
+          { text: (seriesOrKdramaSlide2.first_air_date || seriesOrKdramaSlide2.release_date || "2026").slice(0, 4), tone: "slate" },
+          { text: "All Episodes", tone: "cyan" }
+        ],
+        imageUrl: resolveSlideArtwork(seriesOrKdramaSlide2, isTv ? "tv" : "movie"),
+        mediaItem: seriesOrKdramaSlide2,
+        mediaType: isTv ? "tv" : "movie",
+        primaryCta: {
+          label: "Watch Series",
+          onClick: () => (isTv ? homeCardActionsRef.current.handleSelectTvShow(seriesOrKdramaSlide2) : homeCardActionsRef.current.handleSelectMovie(seriesOrKdramaSlide2))
+        },
+        secondaryCta: {
+          label: "K-Drama Vault",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("kdrama")
+        }
+      });
+    }
+
+    const featuredSong = songs[heroPoolOffset % Math.max(1, songs.length)];
+
+    slides.push(
+      {
+        id: "slide-live-tv-channels",
+        brandLabel: "MOVIE ARENA • LIVE TELEVISION",
+        badgeText: "24/7 KENYAN & WORLD TV",
+        badgeClass: "bg-cyan-500 text-slate-950",
+        title: "Live TV Network Hub",
+        subtitle: "Watch Citizen TV Kenya, Inooro TV, NTV, K24, Kameme TV, Akili Kids, Nickelodeon USA English, CNN & global channels live.",
+        meta: [
+          { text: "Kenya & World TV", tone: "gold" },
+          { text: "15+ Countries Live", tone: "cyan" },
+          { text: "News · Kids · Sports", tone: "slate" }
+        ],
+        imageUrl: liveTvWatermarkImg,
+        primaryCta: {
+          label: "Watch Live TV",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("channels")
+        },
+        secondaryCta: {
+          label: "Arena TV & Kids",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("arena_tv")
+        }
+      },
+      {
+        id: "slide-wildlife-docs",
+        brandLabel: "MOVIE ARENA • WILDLIFE 4K",
+        badgeText: "NATURE & DOCUMENTARIES",
+        badgeClass: "bg-emerald-400 text-slate-950",
+        title: "Wildlife & Nature Sanctuary",
+        subtitle: "Explore Maasai Mara safaris, Nat Geo Wild, BBC Earth, Animal Planet, Smithsonian & live safari webcams in crisp HD.",
+        meta: [
+          { text: "Nat Geo · BBC Earth", tone: "gold" },
+          { text: "Live Safari Cams", tone: "cyan" },
+          { text: "Predators · Oceans · Kenya", tone: "slate" }
+        ],
+        imageUrl: wildlifeWatermarkImg,
+        primaryCta: {
+          label: "Explore Wildlife 4K",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("wildlife")
+        },
+        secondaryCta: {
+          label: "Live Sports",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("football_center")
+        }
+      },
+      {
+        id: "slide-music-audio",
+        brandLabel: "MOVIE ARENA • MUSIC & SONGS",
+        badgeText: "TRENDING SONGS & MP3/MP4",
+        badgeClass: "bg-amber-400 text-slate-950",
+        title: featuredSong ? featuredSong.title : "Music & Official Soundtracks Hub",
+        subtitle: featuredSong
+          ? `${featuredSong.artist || "Featured Artist"} — Listen to top hits, Kenyan Gengetone, Afrobeats, Gospel & movie OSTs plus fast MP3/MP4 downloads.`
+          : "Stream trending Afrobeats, Kenyan hits, Hip-Hop, Gospel & cinema soundtracks with instant MP3/MP4 offline downloads.",
+        meta: [
+          { text: "MP3 & MP4 Downloads", tone: "gold" },
+          { text: "Dynamic Mini Player", tone: "cyan" },
+          { text: "Global & Kenyan Charts", tone: "slate" }
+        ],
+        imageUrl: musicWatermarkImg,
+        primaryCta: {
+          label: "Open Music Hub",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("music")
+        },
+        secondaryCta: {
+          label: "Watch Party",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("sync")
+        }
+      },
+      {
+        id: "slide-swahili-dj-afro",
+        brandLabel: "MOVIE ARENA • SWAHILI DUBS",
+        badgeText: "DJ AFRO & SWAHILI CINEMA",
+        badgeClass: "bg-amber-500 text-slate-950",
+        title: "Swahili & DJ Afro Cinema",
+        subtitle: "Watch Kihindi, Karate, Action, Comedy & Hollywood hits narrated in Kiswahili by Kenya's iconic DJ Afro Amigos & pioneer translators.",
+        meta: [
+          { text: "DJ Afro Amigos", tone: "gold" },
+          { text: "Kihindi · Karate · Action", tone: "cyan" },
+          { text: "Kenyan Favorites", tone: "slate" }
+        ],
+        imageUrl: swahiliCinemaWatermarkImg,
+        primaryCta: {
+          label: "Watch Swahili Dubs",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("swahili")
+        },
+        secondaryCta: {
+          label: "Offline Downloads",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("downloads")
+        }
+      },
+      {
+        id: "slide-offline-downloads",
+        brandLabel: "MOVIE ARENA • OFFLINE VAULT",
+        badgeText: "DOWNLOAD MOVIES & EPISODES",
+        badgeClass: "bg-cyan-500 text-slate-950",
+        title: "Offline Downloads Vault",
+        subtitle: "Save full movies, single TV series episodes, cartoons, and songs directly to your device or Webtor magnet tools for zero-data playback.",
+        meta: [
+          { text: "Direct Browser Save", tone: "gold" },
+          { text: "Single Episode Support", tone: "cyan" },
+          { text: "Webtor Step Guide", tone: "slate" }
+        ],
+        imageUrl: offlineVaultWatermarkImg,
+        primaryCta: {
+          label: "Open Downloads Vault",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("downloads")
+        },
+        secondaryCta: {
+          label: "Coming Soon",
+          onClick: () => homeCardActionsRef.current.switchTabWithAnimation("coming_soon")
+        }
+      }
+    );
+
+    return slides;
+  }, [movies, cartoons, animations, tvShows, kdramaList, animeList, songs, orderedMatches, heroPoolOffset, slideBackdropSize]);
+
   if (standaloneUrl) {
     return (
       <div className="w-screen h-screen bg-black flex flex-col items-center justify-center p-4 text-white font-sans relative">
@@ -8337,7 +8621,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
           
           <div className="relative aspect-video bg-black flex items-center justify-center">
-            <SportStreamPlayer url={standaloneUrl} title={channelTitle} />
+            <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-amber-400" /></div>}>
+              <SportStreamPlayer url={standaloneUrl} title={channelTitle} />
+            </Suspense>
           </div>
           
           <div className="p-4 bg-zinc-900/60 flex items-center justify-between text-xs text-zinc-400 font-mono">
@@ -8353,6 +8639,41 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
   }
 
   if (connectedTvRole === "tv") {
+    const activeTvShowId = tvPlayingMedia?.id || playingTvShow?.id || selectedTvShow?.id;
+    const activeTvShowTitle = (
+      tvPlayingMedia?.title ||
+      activePlayerTitle ||
+      playingTvShow?.name ||
+      playingTvShow?.title ||
+      "TV Series"
+    ).replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
+    const activeTvSeason = Number(tvPlayingMedia?.season || selectedSeason || 1);
+    const activeTvEpisode = Number(tvPlayingMedia?.episode || selectedEpisode || 1);
+    const switchTvEpisodeOnScreen = (nextEp: number) => {
+      if (!activeTvShowId || nextEp < 1) return;
+      setTvPlayingMedia({
+        id: String(activeTvShowId),
+        type: "tv",
+        title: `${activeTvShowTitle} (S${activeTvSeason} Ep${nextEp})`,
+        season: activeTvSeason,
+        episode: nextEp
+      });
+      setLastSyncedMediaId(`tv-${activeTvShowId}-${activeTvSeason}-${nextEp}-${currentEmbedServer}`);
+      handlePlayTvEpisode(activeTvShowId, activeTvShowTitle, activeTvSeason, nextEp);
+      sendRemoteAction({
+        media: {
+          id: String(activeTvShowId),
+          type: "tv",
+          title: `${activeTvShowTitle} (S${activeTvSeason} Ep${nextEp})`,
+          season: activeTvSeason,
+          episode: nextEp,
+          server: currentEmbedServer
+        },
+        playbackState: "playing",
+        currentTime: 0
+      });
+    };
+
     return (
       <div id="arena-tv-receiver" className="min-h-screen bg-[#020204] text-white flex flex-col justify-between font-sans relative overflow-x-clip select-none antialiased">
         {/* Neon Ambient Background */}
@@ -8360,127 +8681,113 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         <div className="absolute -top-10 -right-10 w-[400px] h-[400px] bg-amber-500/5 rounded-full blur-[140px] pointer-events-none"></div>
 
         {/* Header */}
-        <div className="w-full border-b border-white/10 px-8 py-5 flex items-center justify-between bg-black/80 backdrop-blur-md z-10">
+        <div className="w-full border-b border-white/10 px-4 sm:px-8 py-4 sm:py-5 flex flex-wrap items-center justify-between gap-3 bg-black/80 backdrop-blur-md z-10">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 bg-black rounded-xl flex items-center justify-center shadow-lg border border-amber-500/35 p-1 overflow-hidden">
               <img src="/movie_arena_192.png?v=5" alt="Movie Arena" className="w-full h-full object-contain rounded-lg" />
             </div>
             <div className="text-left">
-              <h1 className="text-xl font-black uppercase tracking-tight text-white m-0">
-                ARENA<span className="text-amber-500 ml-0.5">TV STREAM</span>
+              <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white m-0">
+                MOVIE ARENA <span className="text-amber-500">TV MODE</span>
               </h1>
-              <p className="text-[9px] text-gray-400 font-mono tracking-widest uppercase m-0 leading-none">Pioneer Standalone Smart TV Client</p>
+              <p className="text-[11px] text-gray-400 m-0 leading-tight">Watch directly with your TV remote, or control from your phone</p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-4">
-            {/* Direct TV Browse Mode Toggle button */}
-            <button 
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
               onClick={() => setTvDirectBrowseMode(!tvDirectBrowseMode)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase transition-all duration-150 flex items-center space-x-1.5 cursor-pointer border ${tvDirectBrowseMode ? "bg-red-600 hover:bg-red-700 text-white border-red-500/25" : "bg-amber-500/10 border-amber-500/25 text-amber-400 hover:bg-amber-500/20"}`}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold uppercase transition-all duration-150 flex items-center space-x-1.5 cursor-pointer border focus:outline-none focus:ring-4 focus:ring-amber-400 ${tvDirectBrowseMode ? "bg-amber-500 hover:bg-amber-400 text-black border-amber-300" : "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"}`}
             >
-              <Tv className="w-3.5 h-3.5" />
-              <span>{tvDirectBrowseMode ? "📺 Return to Cast Pairing" : "📁 Browse & Search TV directly"}</span>
+              <Tv className="w-4 h-4" />
+              <span>{tvDirectBrowseMode ? "Show TV PIN / Phone Pair" : "Browse Movies on TV"}</span>
             </button>
-            <span className="flex items-center space-x-1.5 bg-neutral-900/40 border border-amber-500/20 text-amber-400 font-mono text-[10px] uppercase font-bold px-3.5 py-1.5 rounded-full shadow-inner animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-              <span>● Status Room Active</span>
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setConnectedTvRole(null);
+                setIsTvConnected(false);
+                setTvDirectBrowseMode(false);
+              }}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold uppercase bg-white/5 hover:bg-white/15 border border-white/15 text-gray-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-400"
+            >
+              Exit TV Mode
+            </button>
           </div>
         </div>
 
         {/* Content Arena */}
-        <div className="flex-grow flex flex-col items-center justify-center p-8 z-10 w-full max-w-7xl mx-auto">
+        <div className="flex-grow flex flex-col items-center justify-center p-4 sm:p-8 z-10 w-full max-w-7xl mx-auto">
           {tvDirectBrowseMode ? (
             /* DIRECT TV BROWSE & SEARCH MODE USING SMART TV REMOTE OR DIRECT CLICK */
             <div className="w-full max-w-6xl space-y-6 text-left animate-fadeIn">
               
               {/* Filter and Search HUD */}
-              <div className="bg-[#090b11]/95 border border-white/5 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-5 shadow-2xl backdrop-blur-xl">
-                
-                {/* Real-world direct instruction */}
+              <div className="bg-[#090b11]/95 border border-white/10 rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-2xl">
                 <div className="space-y-1 md:max-w-md">
-                  <h3 className="text-sm font-black uppercase text-white font-sans tracking-wide">Direct TV Browser 🍿</h3>
-                  <p className="text-xs text-gray-400 leading-relaxed font-sans">
-                    Browse and watch full movies directly from this Smart TV screen. Your smartphone is optional – you can shut off or lock your phone safely and streaming won't stop!
+                  <h3 className="text-base font-black uppercase text-white tracking-wide">Browse on TV Screen</h3>
+                  <p className="text-xs text-gray-300 leading-relaxed">
+                    Use your TV remote arrows and OK button to pick any movie, Swahili dub, cartoon, or TV series. No phone needed.
                   </p>
                 </div>
 
                 {/* Categories */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button 
-                    onClick={() => setTvCategoryFilter("all")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "all" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  >
-                    All Collection
-                  </button>
-                  <button 
-                    onClick={() => setTvCategoryFilter("commentary")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "commentary" ? "bg-red-600 text-white font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  >
-                    Swahili Commentaries
-                  </button>
-                  <button 
-                    onClick={() => setTvCategoryFilter("movies")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "movies" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  >
-                    Hollywood Blockbusters
-                  </button>
-                  <button 
-                    onClick={() => setTvCategoryFilter("animations")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "animations" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  >
-                    Animes/Cartoons
-                  </button>
-                  <button 
-                    onClick={() => setTvCategoryFilter("tv")}
-                    className={`px-3 py-1.5 text-[10px] font-extrabold uppercase rounded-lg transition-all ${tvCategoryFilter === "tv" ? "bg-amber-500 text-black font-black" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  >
-                    TV Series & Shows
-                  </button>
+                  {[
+                    { id: "all" as const, label: "All" },
+                    { id: "commentary" as const, label: "Swahili DJ Dubs" },
+                    { id: "movies" as const, label: "Movies" },
+                    { id: "animations" as const, label: "Cartoons & Anime" },
+                    { id: "tv" as const, label: "TV Series" }
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setTvCategoryFilter(cat.id)}
+                      className={`px-3.5 py-2 text-xs font-extrabold uppercase rounded-xl transition-all cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-400 ${
+                        tvCategoryFilter === cat.id
+                          ? "bg-amber-500 text-black font-black"
+                          : "bg-white/10 text-gray-200 hover:bg-white/20"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* 🌟 Enhanced Premium Gold TV Sync Remote Search Console */}
-              <div className="w-full max-w-xl mx-auto bg-neutral-950 border-2 border-amber-500/80 rounded-2xl p-5 space-y-4 relative z-20 shadow-[0_0_25px_rgba(242,158,11,0.2)] ring-1 ring-amber-500/30">
-                <div className="text-left space-y-1">
-                  <h4 className="text-xs font-black uppercase tracking-widest text-amber-400 font-display flex items-center space-x-2">
-                    <span className="w-2 h-2 bg-amber-500 rounded-full animate-ping"></span>
-                    <span>TV SYNC DIRECT REMOTE QUERY</span>
-                  </h4>
-                  <p className="text-[10px] text-amber-100 font-medium font-sans">
-                    Instantly command the active Smart TV or synchronize your watching session.
-                  </p>
-                </div>
-
-                <div className="relative w-full cursor-default">
+              {/* Search Box */}
+              <div className="w-full max-w-xl mx-auto bg-neutral-950 border-2 border-amber-500/60 rounded-2xl p-4 space-y-3 shadow-xl">
+                <div className="relative w-full">
                   <input 
                     type="text"
-                    placeholder="Search films, DJs or cartoon streams directly on this screen..."
+                    placeholder="Search movies, Swahili DJs, cartoons, or TV shows..."
                     value={tvSearchQuery}
                     onChange={(e) => setTvSearchQuery(e.target.value)}
-                    className="w-full bg-black border-2 border-amber-500 hover:border-amber-400 focus:border-amber-300 rounded-xl pl-12 pr-24 py-3 text-sm text-white placeholder-amber-500/50 focus:outline-none focus:ring-4 focus:ring-amber-500/15 transition-all font-sans font-bold shadow-inner"
+                    className="w-full bg-black border-2 border-white/15 focus:border-amber-400 rounded-xl pl-11 pr-20 py-3 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-amber-400/25 font-semibold"
                   />
-                  <Search className="w-4 h-4 text-amber-500 absolute left-4 top-[14px] pointer-events-none" />
+                  <Search className="w-4 h-4 text-amber-400 absolute left-4 top-[15px] pointer-events-none" />
 
-                  {/* Voice support */}
                   <button
                     type="button"
                     onClick={() => startVoiceSearch("tv")}
-                    className={`absolute right-12 top-[7px] p-1.5 rounded-lg cursor-pointer transition-all duration-300 flex items-center justify-center border ${
+                    className={`absolute right-11 top-[7px] p-2 rounded-lg cursor-pointer transition-all border focus:outline-none focus:ring-4 focus:ring-amber-400 ${
                       isVoiceListening && voiceTarget === "tv"
-                        ? "bg-amber-600 border-amber-500 text-black animate-pulse shadow-[0_0_15px_#f59e0b]" 
-                        : "bg-[#2a2d35]/80 hover:bg-zinc-700/80 border-white/10 text-amber-500"
+                        ? "bg-amber-500 border-amber-400 text-black animate-pulse" 
+                        : "bg-white/10 hover:bg-white/20 border-white/10 text-amber-400"
                     }`}
-                    title="Search TV screen with voice"
+                    title="Voice search"
                   >
-                    <Mic className="w-3.5 h-3.5 animate-pulse" />
+                    <Mic className="w-4 h-4" />
                   </button>
 
                   {tvSearchQuery && (
                     <button 
+                      type="button"
                       onClick={() => setTvSearchQuery("")}
-                      className="absolute right-4 top-[12px] text-amber-500 hover:text-white cursor-pointer hover:scale-110 transition-all font-bold"
+                      className="absolute right-3.5 top-[12px] text-amber-400 hover:text-white cursor-pointer font-bold text-lg leading-none focus:outline-none focus:ring-2 focus:ring-amber-400 rounded"
+                      aria-label="Clear search"
                     >
                       ×
                     </button>
@@ -8488,66 +8795,63 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 </div>
 
                 {isVoiceListening && voiceTarget === "tv" && (
-                  <div className="p-3 bg-amber-500/10 border border-amber-500/25 rounded-xl flex items-center justify-between animate-fadeIn z-10 relative">
-                    <div className="flex items-center space-x-2 text-left">
-                      <span className="w-2 h-2 bg-amber-500 rounded-full animate-ping"></span>
-                      <div>
-                        <p className="text-[10px] text-amber-400 font-extrabold uppercase tracking-wider leading-none">🎙️ Voice search active on TV Remote</p>
-                        <p className="text-[9px] text-zinc-300 mt-1 leading-none">Speak your TV query now...</p>
-                      </div>
-                    </div>
+                  <div className="p-2.5 bg-amber-500/15 border border-amber-500/30 rounded-xl flex items-center space-x-2">
+                    <span className="w-2 h-2 bg-amber-400 rounded-full animate-ping"></span>
+                    <p className="text-xs text-amber-300 font-bold">Listening for your voice search...</p>
                   </div>
                 )}
               </div>
 
               {/* Big TV category grids */}
-              <div className="space-y-8 max-h-[55vh] overflow-y-auto pr-2 scrollbar-thin">
+              <div className="space-y-8 max-h-[56vh] overflow-y-auto pr-2 scrollbar-thin">
                 
                 {/* 1. SWAHILI COMMENTARIES */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "commentary") && (
                   <div className="space-y-3">
-                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
-                      <span>🔥 Swahili Commentaries (DJ translations)</span>
-                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{localMovies.length} videos</span>
+                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1.5 flex items-center space-x-2">
+                      <span>Swahili Commentaries (DJ Dubs)</span>
+                      <span className="text-[11px] bg-neutral-900 border border-amber-500/25 px-2 py-0.5 rounded text-white font-mono">{localMovies.length}</span>
                     </h4>
                     
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                       {localMovies
                         .filter(m => m.title.toLowerCase().includes(tvSearchQuery.toLowerCase()) || m.dj.toLowerCase().includes(tvSearchQuery.toLowerCase()))
                         .map((lm) => (
-                          <div 
+                          <button
+                            type="button"
                             key={lm.id}
                             onClick={() => {
                               handlePlayLocalMovie(lm);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-3 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-amber-400 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/60 p-3 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] focus:scale-[1.02] active:scale-95 group"
                           >
-                            <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-neutral-950">
+                            <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-2 text-center" style={getPosterFallbackGradient(lm.title)}>
+                              <span className="text-xs font-bold text-slate-300 line-clamp-2 pointer-events-none">{lm.title}</span>
                               <img 
                                 src={lm.thumbnail} 
                                 alt={lm.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
-                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 animate-pulse bg-black/60 p-2.5 rounded-full" />
+                                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 z-[1]" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity z-[2]">
+                                <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
-                              <span className="absolute bottom-2.5 right-2.5 bg-black/85 px-2.5 py-0.5 rounded font-mono text-[9px] text-gray-200">
+                              <span className="absolute bottom-2 right-2 bg-black/85 px-2 py-0.5 rounded font-mono text-[10px] text-gray-200 z-[2]">
                                 {lm.duration}
                               </span>
                             </div>
-                            <div className="mt-3.5 space-y-1">
+                            <div className="mt-3 space-y-1">
                               <h5 className="text-sm font-black text-white leading-snug line-clamp-1 group-hover:text-amber-400 transition-colors">
                                 {lm.title}
                               </h5>
-                              <div className="flex items-center justify-between text-[10.5px] text-gray-400 font-mono">
-                                <span className="bg-red-600/10 text-red-400 px-2.5 py-0.5 border border-red-500/25 rounded font-bold uppercase truncate max-w-[120px]">
+                              <div className="flex items-center justify-between text-[11px] text-gray-400 font-mono">
+                                <span className="bg-red-600/15 text-red-300 px-2 py-0.5 border border-red-500/25 rounded font-bold uppercase truncate max-w-[130px]">
                                   {lm.dj} Swahili
                                 </span>
                                 <span>{lm.views} views</span>
                               </div>
                             </div>
-                          </div>
+                          </button>
                         ))}
                     </div>
                   </div>
@@ -8555,129 +8859,150 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 {/* 2. HOLLYWOOD BLOCKBUSTERS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "movies") && (
-                  <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-[#818cf8] uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
-                      <span>🍿 Hollywood Blockbusters</span>
-                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{movies.length} titles</span>
+                  <div className="space-y-3.5 pt-2">
+                    <h4 className="text-xs font-black text-cyan-300 uppercase tracking-widest border-b border-white/15 pb-1.5 flex items-center space-x-2">
+                      <span>Movies</span>
+                      <span className="text-[11px] bg-neutral-900 border border-white/15 px-2 py-0.5 rounded text-white font-mono">{movies.length}</span>
                     </h4>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
                       {movies
                         .filter(m => m.title.toLowerCase().includes(tvSearchQuery.toLowerCase()))
-                        .map((m) => (
-                          <div 
+                        .map((m) => {
+                          const smartPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster" });
+                          return (
+                          <button
+                            type="button"
                             key={m.id}
                             onClick={() => {
                               handlePlayMovie(m);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-amber-400 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/60 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] focus:scale-[1.02] active:scale-95 group"
                           >
-                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 shadow-inner">
+                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 shadow-inner flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title)}>
+                              <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title}</span>
                               <img 
-                                src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
+                                src={smartPoster} 
                                 alt={m.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 z-[1]"
+                                onError={(e) => handleMediaImageError(e, { title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
+                              />
+                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity z-[2]">
                                 <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
-                              <span className="absolute top-2.5 right-2 rounded bg-amber-500 text-black px-1.5 py-0.5 font-sans font-black text-[9px]">
-                                ⭐ {m.vote_average.toFixed(1)}
+                              <span className="absolute top-2 right-2 rounded bg-amber-500 text-black px-1.5 py-0.5 font-sans font-black text-[10px] z-[2]">
+                                ★ {m.vote_average.toFixed(1)}
                               </span>
                             </div>
-                            <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
+                            <div className="mt-2.5 text-center">
+                              <h5 className="text-xs font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title}
                               </h5>
-                              <p className="text-[10px] text-gray-500 font-mono mt-0.5">{m.release_date?.slice(0, 4) || "Premium Stream"}</p>
+                              <p className="text-[11px] text-gray-400 font-mono mt-0.5">{m.release_date?.slice(0, 4) || "Movie"}</p>
                             </div>
-                          </div>
-                        ))}
+                          </button>
+                          );
+                        })}
                     </div>
                   </div>
                 )}
 
                 {/* 3. ANIMES & CARTOONS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "animations") && animations.length > 0 && (
-                  <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
-                      <span>🌸 Cartoons & Anime Collection</span>
-                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{animations.length} series</span>
+                  <div className="space-y-3.5 pt-2">
+                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-amber-500/20 pb-1.5 flex items-center space-x-2">
+                      <span>Cartoons & Anime</span>
+                      <span className="text-[11px] bg-neutral-900 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{animations.length}</span>
                     </h4>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
                       {animations
                         .filter(m => m.title.toLowerCase().includes(tvSearchQuery.toLowerCase()))
-                        .map((m) => (
-                          <div 
+                        .map((m) => {
+                          const smartAnimPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster" });
+                          return (
+                          <button
+                            type="button"
                             key={m.id}
                             onClick={() => {
                               handlePlayMovie(m);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-amber-400 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/60 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] focus:scale-[1.02] active:scale-95 group"
                           >
-                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950">
+                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title)}>
+                              <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title}</span>
                               <img 
-                                src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
+                                src={smartAnimPoster} 
                                 alt={m.title} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 z-[1]"
+                                onError={(e) => handleMediaImageError(e, { title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
+                              />
+                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity z-[2]">
                                 <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
                             </div>
-                            <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
+                            <div className="mt-2.5 text-center">
+                              <h5 className="text-xs font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title}
                               </h5>
-                              <p className="text-[10px] text-gray-500 font-mono mt-0.5">Kids Special</p>
+                              <p className="text-[11px] text-gray-400 font-mono mt-0.5">Animation</p>
                             </div>
-                          </div>
-                        ))}
+                          </button>
+                          );
+                        })}
                     </div>
                   </div>
                 )}
 
-                {/* 4. HOLLYWOOD TV SHOWS */}
+                {/* 4. TV SHOWS */}
                 {(tvCategoryFilter === "all" || tvCategoryFilter === "tv") && tvShows.length > 0 && (
-                  <div className="space-y-3.5 pt-4">
-                    <h4 className="text-xs font-black text-[#a855f7] uppercase tracking-widest border-b border-amber-500/20 pb-1 flex items-center space-x-1.5">
-                      <span>📺 Hollywood TV Series & Shows</span>
-                      <span className="text-[10px] bg-neutral-900/40 border border-amber-500/20 px-2 py-0.5 rounded text-white font-mono">{tvShows.length} series</span>
+                  <div className="space-y-3.5 pt-2">
+                    <h4 className="text-xs font-black text-purple-300 uppercase tracking-widest border-b border-white/15 pb-1.5 flex items-center space-x-2">
+                      <span>TV Series & Shows</span>
+                      <span className="text-[11px] bg-neutral-900 border border-white/15 px-2 py-0.5 rounded text-white font-mono">{tvShows.length}</span>
                     </h4>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
                       {tvShows
                         .filter(m => (m.title || m.name || "").toLowerCase().includes(tvSearchQuery.toLowerCase()))
-                        .map((m) => (
-                          <div 
+                        .map((m) => {
+                          const smartTvPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title || m.name, mediaType: "tv", id: m.id, size: tmdbPosterSize, kind: "poster" });
+                          return (
+                          <button
+                            type="button"
                             key={m.id}
                             onClick={() => {
                               handlePlayTvEpisode(m.id, m.name || m.title || "TV Episode", 1, 1);
                               setTvDirectBrowseMode(false);
                             }}
-                            className="bg-neutral-900 border border-white/5 hover:border-amber-500/35 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] active:scale-95 duration-155 group"
+                            className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-amber-400 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/60 p-2.5 rounded-2xl cursor-pointer transition-all hover:scale-[1.02] focus:scale-[1.02] active:scale-95 group"
                           >
-                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950">
+                            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title || m.name || "TV Series")}>
+                              <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title || m.name}</span>
                               <img 
-                                src={m.poster_path ? `https://image.tmdb.org/t/p/${tmdbPosterSize}${m.poster_path}` : "https://images.unsplash.com/photo-1542204113-e93526286dd4?auto=format&fit=crop&q=80&w=400"} 
+                                src={smartTvPoster} 
                                 alt={m.title || m.name} 
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 z-[1]"
+                                onError={(e) => handleMediaImageError(e, { title: m.title || m.name, mediaType: "tv", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
+                              />
+                              <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity z-[2]">
                                 <Play className="w-10 h-10 text-amber-400 fill-amber-400 bg-black/60 p-2.5 rounded-full" />
                               </div>
                             </div>
-                            <div className="mt-3 text-center">
-                              <h5 className="text-[12.5px] font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
+                            <div className="mt-2.5 text-center">
+                              <h5 className="text-xs font-bold text-white leading-tight line-clamp-1 group-hover:text-amber-400">
                                 {m.title || m.name}
                               </h5>
-                              <p className="text-[10px] text-gray-500 font-mono mt-0.5">TV Series</p>
+                              <p className="text-[11px] text-gray-400 font-mono mt-0.5">TV Series</p>
                             </div>
-                          </div>
-                        ))}
+                          </button>
+                          );
+                        })}
                     </div>
                   </div>
                 )}
@@ -8686,78 +9011,93 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           ) : playerType && activePlayerUrl ? (
             /* ACTIVE MOVIE VIEW FOR SMART TV SCREEN */
             <div className="w-full space-y-4 text-left">
-              <div className="w-full aspect-video bg-black/90 rounded-2xl overflow-hidden border border-white/10 shadow-2xl relative">
+              <div className="w-full aspect-video bg-black/90 rounded-2xl overflow-hidden border border-white/15 shadow-2xl relative">
                 <iframe
                   key={activePlayerUrl}
                   id="media-iframe"
                   src={activePlayerUrl}
-                  title={activePlayerTitle || "Cast Stream"}
+                  title={activePlayerTitle || "TV Stream"}
                   className="w-full h-full border-none"
                   allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write; web-share"
                   referrerPolicy="no-referrer-when-downgrade"
                   allowFullScreen
                 />
-                <div className="absolute bottom-0 left-0 w-full bg-black/80 backdrop-blur-md px-6 py-3 border-t border-white/5 flex items-center justify-between text-xs font-mono">
-                  <span className="text-gray-400 truncate max-w-lg text-left">📺 Casting: <strong className="text-white uppercase text-sm ml-1 font-bold">{activePlayerTitle}</strong></span>
-                  <span className="text-amber-400 uppercase animate-pulse font-bold">Sync Active (Master Feed)</span>
+                <div className="absolute bottom-0 left-0 w-full bg-black/80 backdrop-blur-md px-5 py-3 border-t border-white/10 flex items-center justify-between text-xs font-mono">
+                  <span className="text-gray-300 truncate max-w-lg text-left">Playing on TV: <strong className="text-white uppercase text-sm ml-1 font-bold">{activePlayerTitle}</strong></span>
+                  <span className="text-emerald-400 font-bold uppercase">{isTvRemoteConnected ? "Phone Synced" : "Direct TV Mode"}</span>
                 </div>
               </div>
 
-              {/* Innovative On-TV Streaming Control Panel */}
-              <div className="bg-[#090b11]/90 border border-white/5 rounded-2xl p-4 space-y-3 shadow-xl backdrop-blur-md">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2 border-b border-white/5 text-xs font-semibold">
+              {/* On-TV Streaming Control Panel */}
+              <div className="bg-[#090b11]/95 border border-white/10 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-white/10 text-xs">
                   <div className="space-y-0.5">
-                    <span className="text-amber-400 font-bold uppercase tracking-wider text-[10px] font-mono block">⚡ Stream Stuck or Hanging?</span>
-                    <p className="text-gray-400 font-normal">Use on-screen helpers below to switch servers or fix connection cache instantly.</p>
+                    <span className="text-amber-400 font-bold uppercase tracking-wider text-xs block">Video Not Loading?</span>
+                    <p className="text-gray-300 font-normal">Switch servers below, jump episodes, or go back to browse.</p>
                   </div>
                   
                   <div className="flex flex-wrap gap-2">
-                    <button 
-                      onClick={handleAutoFixCurrentStream}
-                      className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-600 hover:to-yellow-700 text-black text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-amber-500/20 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-amber-400/40"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-black shrink-0 animate-spin" />
-                      <span>⚡ Auto-Fix Stream (Instant Heal)</span>
-                    </button>
-
-                    <button 
-                      onClick={handleReloadCurrentStream}
-                      className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-600 hover:to-amber-600 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-amber-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-amber-500/20"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-white shrink-0" />
-                      <span>🔄 Reload Stream</span>
-                    </button>
-
-                    {sanitizeExternalUrl(activePlayerUrl) && (
-                      <a 
-                        href={sanitizeExternalUrl(activePlayerUrl)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-700 hover:to-amber-600 text-white text-[10.5px] font-black uppercase rounded-xl shadow-lg hover:shadow-emerald-500/10 active:scale-95 transition-all flex items-center space-x-1.5 cursor-pointer border border-emerald-500/20 inline-flex items-center"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 text-white shrink-0" />
-                        <span>🚀 Open in New Tab (Bypass Block) ↗</span>
-                      </a>
+                    {playerType === "tv" && activeTvShowId && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={activeTvEpisode <= 1}
+                          onClick={() => switchTvEpisodeOnScreen(activeTvEpisode - 1)}
+                          className={`px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase border focus:outline-none focus:ring-4 focus:ring-amber-400 ${
+                            activeTvEpisode <= 1
+                              ? "bg-white/5 border-white/10 text-gray-500 cursor-not-allowed"
+                              : "bg-white/10 hover:bg-white/20 border-white/20 text-white cursor-pointer"
+                          }`}
+                        >
+                          Prev Ep (Ep {Math.max(1, activeTvEpisode - 1)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchTvEpisodeOnScreen(activeTvEpisode + 1)}
+                          className="px-3.5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase rounded-xl cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-400"
+                        >
+                          Next Ep (Ep {activeTvEpisode + 1})
+                        </button>
+                      </>
                     )}
 
                     <button 
+                      type="button"
+                      onClick={handleAutoFixCurrentStream}
+                      className="px-3.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black text-xs font-black uppercase rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer focus:outline-none focus:ring-4 focus:ring-white"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-black shrink-0" />
+                      <span>Switch Working Server</span>
+                    </button>
+
+                    <button 
+                      type="button"
+                      onClick={handleReloadCurrentStream}
+                      className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer border border-white/15 focus:outline-none focus:ring-4 focus:ring-amber-400"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-white shrink-0" />
+                      <span>Reload Video</span>
+                    </button>
+
+                    <button 
+                      type="button"
                       onClick={() => {
                         setActivePlayerUrl("");
                         setPlayerType(null);
                         setTvDirectBrowseMode(true);
                       }}
-                      className="px-3.5 py-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 text-[10.5px] font-bold uppercase rounded-xl transition-all cursor-pointer flex items-center space-x-1"
+                      className="px-3.5 py-2.5 bg-white/10 border border-white/15 hover:bg-white/20 text-white text-xs font-bold uppercase rounded-xl transition-all cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-400"
                     >
-                      <span>📁 Stop & Direct Browse</span>
+                      Browse More Titles
                     </button>
                   </div>
                 </div>
 
-                {/* Sub-Bypass Servers layout for TV */}
+                {/* Server selector */}
                 {(playerType === "movie" || playerType === "tv") && (
-                  <div className="space-y-1.5 pt-1">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                      PRO STREAM SERVERS ({streamHealthSummary.checkedAt ? `${streamHealthSummary.onlineCount}/9 Reachable Live` : "9 Stream Nodes"}):
+                  <div className="space-y-2 pt-1">
+                    <span className="text-[11px] font-bold text-gray-300 uppercase tracking-wider block">
+                      Video Servers ({streamHealthSummary.checkedAt ? `${streamHealthSummary.onlineCount}/9 Online` : "9 Available"}):
                     </span>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-9 gap-2">
                       {STREAMING_SERVERS.map((srv) => {
@@ -8765,14 +9105,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         const statusInfo = getServerStatusInfo(srv.id);
                         return (
                           <button
+                            type="button"
                             key={srv.id}
-                            onClick={() => {
-                              handleTvChangeServer(srv.id);
-                            }}
-                            className={`px-2 py-2.5 rounded-lg border text-center transition-all cursor-pointer text-[10px] flex flex-col items-center justify-center relative ${
+                            onClick={() => handleTvChangeServer(srv.id)}
+                            className={`px-2 py-2.5 rounded-xl border text-center transition-all cursor-pointer text-xs flex flex-col items-center justify-center focus:outline-none focus:ring-4 focus:ring-amber-400 ${
                               isActive 
-                                ? "bg-amber-500 border-amber-400 text-black shadow-md shadow-amber-500/20 font-extrabold" 
-                                : "bg-black/40 border-white/5 hover:border-amber-500/40 hover:bg-amber-500/5 text-zinc-200"
+                                ? "bg-amber-500 border-amber-400 text-black font-extrabold" 
+                                : "bg-black/50 border-white/10 hover:border-amber-500/50 text-zinc-200"
                             }`}
                           >
                             <span className="font-extrabold truncate leading-none mb-0.5 flex items-center gap-1">
@@ -8784,7 +9123,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               )}
                               <span>{srv.label}</span>
                             </span>
-                            <span className="text-[8px] opacity-80 font-mono scale-[0.95] leading-none">{srv.name}</span>
+                            <span className="text-[9px] opacity-80 font-mono leading-none">{srv.name}</span>
                           </button>
                         );
                       })}
@@ -8794,87 +9133,92 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             </div>
           ) : (
-            /* STANDBY / ROOM PAIRING DETAILS FOR SMART TV SCREEN */
-            <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 gap-8 items-center bg-[#090b11]/80 border border-white/5 p-8 rounded-3xl shadow-2xl backdrop-blur-xl hover:border-amber-500/25 transition-all">
-              
-              <div className="md:col-span-7 text-left space-y-6">
-                <div className="space-y-2">
-                  <span className="text-[10px] bg-red-600/10 text-red-500 border border-red-500/20 px-3 py-1 rounded-full uppercase tracking-widest font-mono font-bold inline-block">
-                    Connected to Web Screen
+            /* STANDBY / CHOICE SCREEN FOR SMART TV */
+            <div className="max-w-5xl w-full space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <button
+                  type="button"
+                  onClick={() => setTvDirectBrowseMode(true)}
+                  className="text-left bg-amber-500 hover:bg-amber-400 text-black p-6 sm:p-7 rounded-3xl border-2 border-amber-300 shadow-xl transition-all cursor-pointer focus:outline-none focus:ring-4 focus:ring-white flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <span className="inline-block text-xs font-black uppercase tracking-wider bg-black/15 px-3 py-1 rounded-full">
+                      Option 1 • No Phone Needed
+                    </span>
+                    <h2 className="text-2xl sm:text-3xl font-black uppercase leading-tight">
+                      Watch Directly on TV
+                    </h2>
+                    <p className="text-sm font-semibold text-black/80 leading-relaxed">
+                      Browse and play movies, Swahili DJ dubs, cartoons, and TV shows right here with your TV remote arrows and OK button.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-2 text-sm font-black uppercase tracking-wide">
+                    <Play className="w-4 h-4 fill-black" />
+                    <span>Open Movie Catalog on TV →</span>
                   </span>
-                  <h2 className="text-3xl font-black text-white uppercase leading-tight mt-1">
-                    Watch Arena AI Movies <br />
-                    <span className="text-amber-400">On Your Big Screen</span>
-                  </h2>
-                </div>
-                
-                <p className="text-gray-300 text-sm leading-relaxed font-normal font-sans">
-                  No app store downloads or sign-ups required. Open this webpage on your phone's browser, scan the QR code to the right, and cast movies, Swahili translations, and DJ commentary straight to this TV screen receiver instantly.
-                </p>
+                </button>
 
-                <div className="space-y-3 pt-2">
-                  <div className="flex items-center space-x-3.5 text-xs text-gray-300 bg-white/5 p-3 rounded-2xl border border-white/5">
-                    <span className="w-6 h-6 bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black rounded-lg flex items-center justify-center">1</span>
-                    <span>Point your smartphone camera at the QR code shown here.</span>
+                <div className="text-left bg-[#0c111b] border-2 border-white/15 p-6 sm:p-7 rounded-3xl shadow-xl flex flex-col justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-block text-xs font-black uppercase tracking-wider bg-white/10 text-cyan-300 px-3 py-1 rounded-full">
+                        Option 2 • Phone Remote
+                      </span>
+                      <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                        isTvRemoteConnected
+                          ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
+                          : "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                      }`}>
+                        {isTvRemoteConnected ? "Phone Paired" : "Waiting for Phone..."}
+                      </span>
+                    </div>
+                    <h2 className="text-2xl font-black uppercase text-white leading-tight">
+                      Use Phone as Remote
+                    </h2>
+                    <p className="text-sm text-gray-300 leading-relaxed">
+                      {isTvRemoteConnected
+                        ? "Your phone is paired! Pick any movie or live match on your phone and it will start playing here automatically."
+                        : "Open Movie Arena on your phone, tap Watch on TV, and enter this 6-digit PIN (or scan the QR code below):"}
+                    </p>
                   </div>
-                  <div className="flex items-center space-x-3.5 text-xs text-gray-300 bg-white/5 p-3 rounded-2xl border border-white/5">
-                    <span className="w-6 h-6 bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black rounded-lg flex items-center justify-center">2</span>
-                    <span>Or type this manual Room code under your screen remote <strong className="text-white">'Code Manual'</strong> tab:</span>
-                  </div>
-                </div>
 
-                <div className="bg-neutral-950 px-5 py-4 border border-white/10 rounded-2xl flex items-center justify-between shadow-inner">
-                  <div>
-                    <p className="text-[10px] text-gray-500 font-mono uppercase font-bold tracking-wider mb-0.5 leading-none">Secure TV Pairing Code</p>
-                    <p className="text-3xl font-black font-mono text-amber-400 mt-0.5 tracking-widest animate-pulse leading-none">{tvPairCode || "523908"}</p>
-                  </div>
-                  <div className="flex flex-col items-end space-y-1">
-                    <span className="text-[9.5px] uppercase font-mono text-gray-400 bg-white/5 border border-white/5 px-3 py-1.5 rounded-lg font-bold">Standby Ready</span>
-                    <button 
-                      onClick={() => setTvDirectBrowseMode(true)}
-                      className="text-[10px] font-mono text-amber-400 hover:underline hover:text-amber-300 font-bold"
-                    >
-                      ⚡ Skip & Browse directly on TV
-                    </button>
+                  <div className="flex flex-col sm:flex-row items-center gap-4 bg-black/50 border border-white/10 rounded-2xl p-4">
+                    <div className="flex-1 text-center sm:text-left">
+                      <p className="text-xs text-gray-400 uppercase font-bold tracking-wider">TV Pairing PIN</p>
+                      <p className="text-4xl font-black font-mono text-amber-400 tracking-widest mt-1">
+                        {tvPairCode || "523908"}
+                      </p>
+                    </div>
+                    <div className="w-28 h-28 bg-white p-1.5 rounded-xl shrink-0 border border-amber-500/40">
+                      <img 
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
+                        alt="TV Pairing QR Code"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                        onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <div className="md:col-span-5 flex flex-col items-center justify-center space-y-4">
-                <div className="relative w-48 h-48 bg-white p-2 rounded-2xl shadow-2xl overflow-hidden border border-amber-500/35 flex items-center justify-center">
-                  <div className="absolute top-0 left-0 w-full h-1 bg-amber-500 animate-[bounce_2.5s_infinite] shadow-[0_0_12px_rgba(6,182,212,1)]" />
-                  <img 
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
-                    alt="TV Pairing QR"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                </div>
-                <div className="text-center space-y-1">
-                  <p className="text-[10.5px] text-gray-300 font-mono truncate max-w-[240px] m-0">
-                    {getSharedOrigin()}/?room={tvPairCode || "523908"}&role=remote
-                  </p>
-                  <p className="text-[9px] text-gray-500 uppercase font-mono tracking-widest m-0 leading-none">Mobile Remote Link</p>
-                </div>
-              </div>
-
             </div>
           )}
         </div>
 
         {/* Footer info bar */}
-        <div className="w-full border-t border-white/5 py-4 px-8 flex items-center justify-between text-[11px] text-gray-500 font-mono bg-black/60 z-10">
-          <span>© 2026 Movie Arena. A product of Movie Arena Technologies • Motto: Movie Arena: A Better Way to Watch • Sourced with premium multi-audio servers.</span>
-          <div className="flex space-x-2">
-            <button 
-              onClick={() => {
-                setConnectedTvRole(null);
-                setIsTvConnected(false);
-              }}
-              className="text-gray-400 hover:text-white uppercase font-bold cursor-pointer"
-            >
-              Exit TV Mode ×
-            </button>
-          </div>
+        <div className="w-full border-t border-white/10 py-4 px-6 sm:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 bg-black/70 z-10">
+          <span>Tip: Bookmark or Pin this page ({getSharedOrigin()}/?role=tv) on your TV browser for 1-click access next time.</span>
+          <button 
+            type="button"
+            onClick={() => {
+              setConnectedTvRole(null);
+              setIsTvConnected(false);
+              setTvDirectBrowseMode(false);
+            }}
+            className="text-gray-300 hover:text-white uppercase font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400 rounded px-2 py-1"
+          >
+            Exit TV Mode ×
+          </button>
         </div>
       </div>
     );
@@ -9007,108 +9351,107 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
   };
 
   return (
-    <div id="arena-hub-container" className="min-h-screen bg-[#050505] text-white flex flex-col font-sans select-none antialiased relative">
+    <div id="arena-hub-container" className="min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative">
       
       {/* 🏝️ / 💿 DYNAMIC ISLAND (Guest/Signed-out) & ROTATING TRACK DISC (Signed-in) */}
-      <DynamicIslandMusicPlayer 
-        isMovieStreaming={Boolean(playerType)} 
-        isLoggedIn={Boolean(firebaseUser)} 
-        userProfile={appProfile} 
-      />
+      {isMusicDockReady && (
+        <Suspense fallback={null}>
+          <DynamicIslandMusicPlayer 
+            isMovieStreaming={Boolean(playerType)} 
+            isLoggedIn={Boolean(firebaseUser)} 
+            userProfile={appProfile} 
+          />
+        </Suspense>
+      )}
 
       {/* 📡 Live Network Health & Slow Internet Floating HUD (Bottom-Right Non-Intrusive) */}
-      <AnimatePresence>
-        {(!isNetworkAlertDismissedByUser && (!isOnline || showNetworkAlert)) && (
-          <motion.div
-            initial={{ y: 50, opacity: 0, scale: 0.9 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 50, opacity: 0, scale: 0.9 }}
-            className={`fixed bottom-4 sm:bottom-6 right-4 sm:right-6 max-w-sm w-[calc(100vw-2rem)] sm:w-auto p-3.5 rounded-2xl border text-xs font-mono font-bold flex flex-col gap-2 z-[9995] shadow-2xl backdrop-blur-xl ${
-              !isOnline || networkQuality === "offline"
-                ? "bg-red-950/90 text-red-200 border-red-500/50 shadow-[0_10px_30px_rgba(239,68,68,0.3)]"
-                : "bg-zinc-950/90 text-amber-200 border-amber-500/50 shadow-[0_10px_30px_rgba(245,158,11,0.25)]"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center space-x-2">
-                {!isOnline || networkQuality === "offline" ? (
-                  <>
-                    <WifiOff className="w-4 h-4 text-red-400 animate-bounce shrink-0" />
-                    <span className="font-sans font-bold text-white text-xs">Internet Offline</span>
-                  </>
-                ) : (
-                  <>
-                    <Wifi className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
-                    <span className="font-sans font-bold text-amber-300 text-xs">Network Latency Alert</span>
-                  </>
-                )}
-              </div>
+      {(!isNetworkAlertDismissedByUser && (!isOnline || showNetworkAlert)) && (
+        <div
+          className={`animate-slideUp fixed bottom-4 sm:bottom-6 right-4 sm:right-6 max-w-sm w-[calc(100vw-2rem)] sm:w-auto p-3.5 rounded-2xl border text-xs font-mono font-bold flex flex-col gap-2 z-[9995] shadow-2xl ${
+            !isOnline || networkQuality === "offline"
+              ? "bg-red-950/95 text-red-200 border-red-500/50 shadow-[0_10px_30px_rgba(239,68,68,0.3)]"
+              : "bg-zinc-950/95 text-amber-200 border-amber-500/50 shadow-[0_10px_30px_rgba(245,158,11,0.25)]"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              {!isOnline || networkQuality === "offline" ? (
+                <>
+                  <WifiOff className="w-4 h-4 text-red-400 animate-bounce shrink-0" />
+                  <span className="font-sans font-bold text-white text-xs">Internet Offline</span>
+                </>
+              ) : (
+                <>
+                  <Wifi className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
+                  <span className="font-sans font-bold text-amber-300 text-xs">Network Latency Alert</span>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNetworkAlert(false);
+                setIsNetworkAlertDismissedByUser(true);
+              }}
+              className="p-1 hover:bg-white/10 rounded-lg text-gray-400 hover:text-white transition-all cursor-pointer"
+              title="Dismiss Alert"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <p className="text-[11px] font-sans font-normal text-zinc-300 leading-snug">
+            {!isOnline || networkQuality === "offline" 
+              ? "Internet connection lost. Check Wi-Fi or cellular network."
+              : `Slow Internet (${networkPingMs}ms ping). Tip: Enable Data Saver or switch to Server 2 (VidSrc Fast) / Server 4 (VidFast 4K).`}
+          </p>
+
+          <div className="flex items-center justify-between pt-1 border-t border-white/10 gap-2">
+            <span className="text-[10px] text-zinc-400 font-mono">
+              Ping: <strong className={Number(networkPingMs || 0) > 750 ? "text-amber-400" : "text-emerald-400"}>{networkPingMs || 42}ms</strong>
+            </span>
+            <div className="flex items-center space-x-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setShowNetworkAlert(false);
-                  setIsNetworkAlertDismissedByUser(true);
-                }}
-                className="p-1 hover:bg-white/10 rounded-lg text-gray-400 hover:text-white transition-all cursor-pointer"
-                title="Dismiss Alert"
+                onClick={toggleDataSaver}
+                className={`px-2 py-1 rounded-lg text-[10px] font-sans font-bold uppercase transition-all cursor-pointer flex items-center space-x-1 ${
+                  isDataSaver 
+                    ? "bg-amber-500 text-black shadow font-black" 
+                    : "bg-white/10 hover:bg-white/20 text-zinc-300"
+                }`}
+                title="Toggle Turbo Data Saver (Low Bandwidth Mode)"
               >
-                <X className="w-3.5 h-3.5" />
+                <span>⚡</span>
+                <span>{isDataSaver ? "Saver: ON" : "Saver: OFF"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const start = Date.now();
+                  try {
+                    const res = await fetch("/api/health", { cache: "no-store" });
+                    if (res.ok) {
+                      const ping = Date.now() - start;
+                      setNetworkPingMs(ping);
+                      setNetworkQuality(ping > 750 ? "slow" : "good");
+                      if (ping <= 750 && navigator.onLine) {
+                        setShowNetworkAlert(false);
+                        setIsNetworkAlertDismissedByUser(true);
+                      }
+                    }
+                  } catch (e) {
+                    setNetworkQuality("slow");
+                  }
+                }}
+                className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[10px] font-sans font-bold uppercase transition-all cursor-pointer flex items-center space-x-1"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Re-Test</span>
               </button>
             </div>
-
-            <p className="text-[11px] font-sans font-normal text-zinc-300 leading-snug">
-              {!isOnline || networkQuality === "offline" 
-                ? "Internet connection lost. Check Wi-Fi or cellular network."
-                : `Slow Internet (${networkPingMs}ms ping). Tip: Enable Data Saver or switch to Server 2 (VidSrc Fast) / Server 4 (VidFast 4K).`}
-            </p>
-
-            <div className="flex items-center justify-between pt-1 border-t border-white/10 gap-2">
-              <span className="text-[10px] text-zinc-400 font-mono">
-                Ping: <strong className={Number(networkPingMs || 0) > 750 ? "text-amber-400" : "text-emerald-400"}>{networkPingMs || 42}ms</strong>
-              </span>
-              <div className="flex items-center space-x-1.5">
-                <button
-                  type="button"
-                  onClick={toggleDataSaver}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-sans font-bold uppercase transition-all cursor-pointer flex items-center space-x-1 ${
-                    isDataSaver 
-                      ? "bg-amber-500 text-black shadow font-black" 
-                      : "bg-white/10 hover:bg-white/20 text-zinc-300"
-                  }`}
-                  title="Toggle Turbo Data Saver (Low Bandwidth Mode)"
-                >
-                  <span>⚡</span>
-                  <span>{isDataSaver ? "Saver: ON" : "Saver: OFF"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const start = Date.now();
-                    try {
-                      const res = await fetch("/api/health", { cache: "no-store" });
-                      if (res.ok) {
-                        const ping = Date.now() - start;
-                        setNetworkPingMs(ping);
-                        setNetworkQuality(ping > 750 ? "slow" : "good");
-                        if (ping <= 750 && navigator.onLine) {
-                          setShowNetworkAlert(false);
-                          setIsNetworkAlertDismissedByUser(true);
-                        }
-                      }
-                    } catch (e) {
-                      setNetworkQuality("slow");
-                    }
-                  }}
-                  className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[10px] font-sans font-bold uppercase transition-all cursor-pointer flex items-center space-x-1"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Re-Test</span>
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
       
       {/* 🤖 BACKGROUND SYSTEMIC SELF-HEALING OPTIMIZATION CAPSULE (Only visible inside creator space to minimize disturbance) */}
       {autoUpdateStatus !== "idle" && activeTab === "creator" && (
@@ -9253,47 +9596,74 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       )}
 
       {!firebaseUser && !isAuthChecking ? (
-        <AuthGate 
-          onAuthenticated={(user, profile) => {
-            setFirebaseUser(user);
-            setAppProfile(profile);
-            safeRemoveStorage("arena_guest_mode");
-            setJosephineAdContext("login");
-            setShowJosephineAd(true);
-          }}
-          onPromoTrigger={(ctx) => {
-            setJosephineAdContext(ctx);
-            setShowJosephineAd(true);
-          }}
-          onInstallApp={handleInstallApp}
-          isPwaStandalone={isPwaStandalone}
-          onOpenBirthdayTribute={() => setIsBirthdayModalOpen(true)}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#0a0f18] flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-cyan-400" /></div>}>
+          <AuthGate 
+            onAuthenticated={(user, profile) => {
+              setFirebaseUser(user);
+              setAppProfile(profile);
+              safeRemoveStorage("arena_guest_mode");
+              setJosephineAdContext("login");
+              setShowJosephineAd(true);
+            }}
+            onPromoTrigger={(ctx) => {
+              setJosephineAdContext(ctx);
+              setShowJosephineAd(true);
+            }}
+            onInstallApp={handleInstallApp}
+            isPwaStandalone={isPwaStandalone}
+            onOpenBirthdayTribute={() => setIsBirthdayModalOpen(true)}
+            onEnterTvMode={() => {
+              setConnectedTvRole("tv");
+              setIsTvConnected(true);
+              setTvDirectBrowseMode(true);
+            }}
+          />
+        </Suspense>
       ) : (
         <>
-          {/* Main Stream Player Theatre Stage */}
+          {/* Main Stream Player Theatre Stage (Isolated Full-Screen Experience) */}
           {playerType && (
-        <div id="theatre-stage" className="w-full bg-black border-b border-white/10 relative transition-all duration-300">
-          <div id="theatre-stage-content-wrapper" className="max-w-7xl mx-auto px-4 py-4 md:py-6 bg-black">
+        <div id="theatre-stage" className="w-full min-h-screen flex flex-col bg-[#060911] relative transition-all duration-300">
+          <div id="theatre-stage-content-wrapper" className="max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 md:py-6 flex-1">
             
-            {/* Player Header Panel */}
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
-              <div className="flex items-center justify-between w-full md:w-auto gap-2">
+            {/* Focused Theatre Header Bar with Back & Home Controls */}
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
+              <div className="flex items-center justify-between w-full md:w-auto gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayerType(null);
+                      setActivePlayerUrl("");
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#101826] hover:bg-cyan-500 hover:text-slate-950 border border-white/15 text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    title="Go back to previous view"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayerType(null);
+                      setActivePlayerUrl("");
+                      setSelectedMovie(null);
+                      setSelectedTvShow(null);
+                      handleGoHome();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#101826] hover:bg-amber-500 hover:text-slate-950 border border-white/15 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    title="Return to Home"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>Home</span>
+                  </button>
+                </div>
+
                 <div className="flex items-center space-x-2 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
-                  <span className="font-display font-medium text-xs tracking-wider text-gray-400 uppercase shrink-0">Theatre</span>
-                  <span className="text-white font-semibold text-sm truncate">| {activePlayerTitle}</span>
+                  <span className="font-display font-medium text-xs tracking-wider text-gray-400 uppercase shrink-0">Now Playing</span>
+                  <span className="text-white font-semibold text-sm truncate max-w-[220px] sm:max-w-md">| {activePlayerTitle}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = document.getElementById("main-navigation-header");
-                    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }}
-                  className="md:hidden px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 text-[10px] font-bold whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  Browse Catalog ↓
-                </button>
               </div>
               
               <div className="flex items-center space-x-2 flex-wrap gap-2">
@@ -9428,12 +9798,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <span>Open Stream Direct</span>
                 </a>
 
-                <button 
-                  onClick={() => { setPlayerType(null); setActivePlayerUrl(""); }}
-                  className="p-1 px-3 bg-white/10 hover:bg-red-600 hover:text-white rounded-full text-xs font-bold flex items-center space-x-1.5 transition-all text-gray-400"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerType(null);
+                    setActivePlayerUrl("");
+                  }}
+                  className="py-1.5 px-3 bg-white/10 hover:bg-red-600 text-white rounded-full text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
-                  <span>Exit Theatre</span>
+                  <span>Close Player</span>
                 </button>
               </div>
             </div>
@@ -9817,9 +10191,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="absolute inset-0 bg-emerald-500/20 rounded-full blur-xl group-hover:bg-emerald-500/30 transition-all duration-300"></div>
                         <div className="w-24 h-24 md:w-32 md:h-32 rounded-full bg-[#121420] border-4 border-neutral-800 shadow-2xl relative flex items-center justify-center animate-[spin_12s_linear_infinite] overflow-hidden">
                           <img 
-                            src={currentSong?.thumbnail || "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=400&q=80"} 
+                            src={currentSong?.thumbnail || "/movie_arena_icon.webp"} 
                             alt="Cover Art" 
-                            className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-luminosity" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                            className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-luminosity" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
                           <div className="w-10 h-10 rounded-full bg-neutral-950 border-4 border-neutral-800 relative z-10 flex items-center justify-center">
                             <div className="w-3.5 h-3.5 rounded-full bg-emerald-400"></div>
                           </div>
@@ -9864,16 +10238,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               ) : (
                 <>
                   {/* 🎬 Movie Arena Netflix-Style Intro Animation */}
-                  <AnimatePresence>
-                    {showArenaIntro && (
-                      <Suspense fallback={null}>
-                        <ArenaIntroAnimation
-                          title={activePlayerTitle}
-                          onComplete={() => setShowArenaIntro(false)}
-                        />
-                      </Suspense>
-                    )}
-                  </AnimatePresence>
+                  {showArenaIntro && (
+                    <Suspense fallback={null}>
+                      <ArenaIntroAnimation
+                        title={activePlayerTitle}
+                        onComplete={() => setShowArenaIntro(false)}
+                      />
+                    </Suspense>
+                  )}
 
                   {isSandboxMirrorActive && (playerType === "movie" || playerType === "tv") ? (
                     sandboxMirrorState.loading ? (
@@ -10143,12 +10515,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     type="button"
                     onClick={() => {
-                      const target = document.getElementById("main-navigation-header");
-                      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                      setPlayerType(null);
+                      setActivePlayerUrl("");
+                      handleGoHome();
                     }}
-                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 font-bold text-[11px] cursor-pointer transition-all"
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-100 font-bold text-[11px] cursor-pointer transition-all flex items-center gap-1"
                   >
-                    ↓ Catalog
+                    <Home className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Home Catalog</span>
                   </button>
                   <a
                     href={
@@ -10925,31 +11299,47 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </Suspense>
       )}
 
-      {/* Clean Single-Row Mobile-First Top Navigation Header */}
-      <header id="main-navigation-header" className="bg-[#090b12]/96 sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-white/10 w-full">
+      {!playerType && (
+        <>
+      {/* Clean Slate-Navy Cinema Top Navigation Header */}
+      <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-white/10 w-full">
         <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Left: Context Back Pill + Brand Mark */}
-          <div className="flex items-center gap-2 min-w-0 shrink-0">
-            {activeTab !== "movies" && (
-              <button
-                type="button"
-                onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}
-                className="min-h-[40px] min-w-[40px] px-2.5 bg-white/5 hover:bg-amber-500 hover:text-black border border-white/10 rounded-xl text-zinc-200 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition-colors shrink-0"
-                title={t("header_back_to_movies", "Back to Movies")}
-                aria-label="Back to Movies"
-              >
-                <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
-                <span className="hidden lg:inline whitespace-nowrap">Movies</span>
-              </button>
+          {/* Left: Back/Home Controls + Cinema Winged Brand Mark + Inline Desktop Search */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            {(activeTab !== "movies" || searchQuery.trim() !== "" || activeMovieGenre || activeMovieSort) && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleGoBackTab}
+                  className="min-h-[38px] px-2.5 bg-[#101826] hover:bg-cyan-500 hover:text-slate-950 border border-white/10 rounded-xl text-slate-200 flex items-center justify-center gap-1 text-xs font-bold cursor-pointer transition-colors shrink-0"
+                  title="Go Back"
+                  aria-label="Go Back"
+                >
+                  <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                  <span className="hidden sm:inline whitespace-nowrap">Back</span>
+                </button>
+                {activeTab !== "movies" && (
+                  <button
+                    type="button"
+                    onClick={handleGoHome}
+                    className="min-h-[38px] px-2.5 bg-[#101826] hover:bg-amber-500 hover:text-slate-950 border border-white/10 rounded-xl text-amber-300 flex items-center justify-center gap-1 text-xs font-bold cursor-pointer transition-colors shrink-0"
+                    title="Return Home"
+                    aria-label="Return Home"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline whitespace-nowrap">Home</span>
+                  </button>
+                )}
+              </div>
             )}
 
             <button
               type="button"
-              onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); }}
+              onClick={handleGoHome}
               className="flex items-center gap-2.5 cursor-pointer shrink-0 whitespace-nowrap text-left"
             >
-              <div className="w-9 h-9 overflow-hidden rounded-xl flex items-center justify-center border border-amber-500/40 bg-black shrink-0">
-                <img src="/movie_arena_logo.png" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+              <div className="w-9 h-9 overflow-hidden rounded-xl flex items-center justify-center border border-amber-400/50 bg-[#101826] shrink-0 shadow-sm">
+                <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
               </div>
               <span className="text-sm sm:text-base font-display font-black tracking-tight text-white whitespace-nowrap">
                 MOVIE <span className="text-amber-400">ARENA</span>
@@ -10963,88 +11353,90 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   setIsEmbeddedMode(false);
                   window.history.pushState({}, "", window.location.pathname);
                 }}
-                className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <ArrowLeft className="w-3 h-3" />
                 <span className="hidden sm:inline">Exit Embed</span>
               </button>
             )}
-          </div>
 
-          {/* Center (Desktop): Clean 4-Hub Primary Navigation + All Hubs Trigger */}
-          <nav className="hidden lg:flex items-center gap-6 shrink-0" aria-label="Primary Hubs">
-            {[
-              { id: "watch" as const, defaultTab: "movies", label: "Watch" },
-              { id: "live" as const, defaultTab: "football_center", label: "Live" },
-              { id: "music" as const, defaultTab: "music", label: "Music" },
-              { id: "library" as const, defaultTab: "history", label: "Library" }
-            ].map((hub) => {
-              const active = activeMainHub === hub.id;
-              return (
+            {/* Desktop Search Bar directly beside Brand */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleInstantSearch(searchQuery);
+              }}
+              className="hidden md:flex items-center flex-1 max-w-xs lg:max-w-sm relative ml-1"
+            >
+              <input
+                type="text"
+                placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, live TV, sports, music...")}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="bg-[#101826] border border-white/10 rounded-full px-4 py-2 pl-9 pr-8 text-xs w-full focus:outline-none focus:border-cyan-400 text-white placeholder-slate-400 transition-colors"
+              />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+              {searchQuery && (
                 <button
-                  key={hub.id}
                   type="button"
                   onClick={() => {
-                    switchTabWithAnimation(hub.defaultTab);
+                    setSearchQuery("");
+                    setDebouncedSearchQuery("");
+                  }}
+                  className="absolute right-2.5 p-1 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
+          </div>
+
+          {/* Center-Right (Desktop): Mockup Category Links + Browse All Drawer Trigger */}
+          <nav className="hidden lg:flex items-center gap-5 shrink-0" aria-label="Primary Hubs">
+            {[
+              { id: "movies", label: "Movies" },
+              { id: "channels", label: "Live TV" },
+              { id: "football_center", label: "Live Sports" },
+              { id: "music", label: "Music" },
+              { id: "wildlife", label: "Documentaries" },
+              { id: "cast", label: "Watch on TV" }
+            ].map((navItem) => {
+              const active = activeTab === navItem.id;
+              return (
+                <button
+                  key={navItem.id}
+                  type="button"
+                  onClick={() => {
+                    switchTabWithAnimation(navItem.id);
                     setSearchQuery("");
                   }}
-                  className={`py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                  className={`py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     active
-                      ? "text-amber-400 border-amber-400"
-                      : "text-zinc-300 hover:text-white border-transparent hover:border-white/25"
+                      ? "text-cyan-400 border-cyan-400 font-bold"
+                      : "text-slate-300 hover:text-white border-transparent hover:border-white/25"
                   }`}
                 >
-                  {hub.label}
+                  {navItem.label}
                 </button>
               );
             })}
             <button
               type="button"
               onClick={() => setIsExploreDrawerOpen(true)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white bg-[#101826] hover:bg-[#152033] border border-white/10 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <Layers className="w-3.5 h-3.5 text-amber-400" />
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
               <span>Browse All</span>
             </button>
           </nav>
 
-          {/* Desktop Search Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleInstantSearch(searchQuery);
-            }}
-            className="hidden md:flex items-center flex-1 max-w-xs relative"
-          >
-            <input
-              type="text"
-              placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, series, sports...")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-[#111522] border border-white/10 rounded-xl px-3.5 py-2 pl-8 pr-8 text-xs w-full focus:outline-none focus:border-amber-500/50 text-white placeholder-zinc-500"
-            />
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setDebouncedSearchQuery("");
-                }}
-                className="absolute right-2 p-1 text-zinc-400 hover:text-white cursor-pointer"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </form>
-
-          {/* Right: Essential Action Icons (Install, Birthday Cake, Mobile Search, Notifications, Profile) */}
+          {/* Right: Action Controls (Mobile Search, Install App, Birthday, Notifications, Profile) */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowMobileSearch((prev) => !prev)}
-              className="md:hidden min-h-[40px] min-w-[40px] bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-200 rounded-xl flex items-center justify-center cursor-pointer"
+              className="md:hidden min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-200 rounded-xl flex items-center justify-center cursor-pointer"
               aria-label="Search catalog"
               title="Search"
             >
@@ -11055,14 +11447,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               id="header-install-app-btn"
               type="button"
               onClick={handleInstallApp}
-              className={`min-h-[40px] text-xs font-black px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
+              className={`min-h-[40px] text-xs font-bold px-2.5 sm:px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
                 isPwaStandalone
-                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
-                  : "bg-gradient-to-r from-emerald-500 to-amber-400 hover:from-emerald-400 hover:to-amber-400 border-emerald-200/70 text-black"
+                  ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-300"
+                  : "bg-[#101826] hover:bg-amber-500/15 border-amber-400/60 text-amber-400"
               }`}
               title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App"}
             >
-              <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-black"}`} />
+              <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-amber-400"}`} />
               <span className="hidden sm:inline">{isPwaStandalone ? "Installed" : "Install App"}</span>
             </button>
 
@@ -11071,7 +11463,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               id="header-birthday-tribute-btn"
               type="button"
               onClick={() => setIsBirthdayModalOpen(true)}
-              className="min-h-[40px] min-w-[40px] bg-gradient-to-br from-amber-500/20 to-amber-500/20 hover:from-amber-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              className="min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-amber-500/15 border border-white/10 hover:border-amber-400/40 text-amber-400 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
               title="Happy Birthday Alphonsa Nthenya (Nov 25)"
               aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
             >
@@ -11082,13 +11474,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             <button 
               type="button"
               onClick={() => setIsNotificationsOpen(true)}
-              className="min-h-[40px] min-w-[40px] bg-[#121622] hover:bg-[#181d2e] border border-white/10 text-zinc-300 hover:text-white rounded-xl flex items-center justify-center cursor-pointer relative shrink-0"
+              className="min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-300 hover:text-white rounded-xl flex items-center justify-center cursor-pointer relative shrink-0"
               title="System alerts"
               aria-label="Notifications"
             >
-              <Bell className="w-4 h-4 text-zinc-300" />
+              <Bell className="w-4 h-4 text-slate-300" />
               {appNotifications.some(n => !n.isRead) && (
-                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
+                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>
               )}
             </button>
 
@@ -11099,28 +11491,28 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   id="profile-dropdown-trigger"
                   type="button"
                   onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
-                  className="min-h-[40px] flex items-center gap-1.5 bg-[#121622] hover:bg-[#1a1f30] px-2 sm:px-3 py-1 rounded-xl border border-white/10 text-white text-xs font-semibold cursor-pointer"
+                  className="min-h-[40px] flex items-center gap-1.5 bg-[#101826] hover:bg-[#152033] px-2 sm:px-3 py-1 rounded-xl border border-white/10 text-white text-xs font-semibold cursor-pointer"
                   title="Account, Settings & Menu"
                   aria-label="Profile Menu"
                 >
-                  <div className="w-6 h-6 bg-red-600 rounded-lg flex items-center justify-center text-white font-black text-xs uppercase shrink-0">
+                  <div className="w-6 h-6 bg-cyan-500 rounded-lg flex items-center justify-center text-slate-950 font-black text-xs uppercase shrink-0">
                     {appProfile?.fullName ? appProfile.fullName.charAt(0) : (firebaseUser?.email ? firebaseUser.email.charAt(0) : "V")}
                   </div>
                   <span className="hidden xl:inline max-w-[90px] truncate">{appProfile?.fullName || "Account"}</span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isProfileDropdownOpen ? "rotate-180" : ""}`} />
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isProfileDropdownOpen ? "rotate-180" : ""}`} />
                 </button>
 
                 {isProfileDropdownOpen && (
                   <>
                     <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setIsProfileDropdownOpen(false)}></div>
-                    <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#0d1018] border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-50">
-                      <div className="p-3.5 bg-white/[0.03] border-b border-white/10 flex items-center gap-3">
-                        <div className="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center text-white font-black text-sm uppercase shrink-0">
+                    <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#101826] border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-50">
+                      <div className="p-3.5 bg-[#0a0f18]/70 border-b border-white/10 flex items-center gap-3">
+                        <div className="w-10 h-10 bg-cyan-500 rounded-xl flex items-center justify-center text-slate-950 font-black text-sm uppercase shrink-0">
                           {appProfile?.fullName ? appProfile.fullName.charAt(0) : "V"}
                         </div>
                         <div className="min-w-0 flex-1">
                           <h4 className="text-white text-xs font-black truncate uppercase">{appProfile?.fullName || "VIP Member"}</h4>
-                          <p className="text-[11px] text-zinc-400 truncate">{appProfile?.email || firebaseUser?.email}</p>
+                          <p className="text-[11px] text-slate-400 truncate">{appProfile?.email || firebaseUser?.email}</p>
                         </div>
                       </div>
 
@@ -11128,7 +11520,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <button
                           type="button"
                           onClick={() => { setIsProfileDropdownOpen(false); setShowUserAccountModal(true); }}
-                          className="w-full py-2.5 px-3 bg-gradient-to-r from-red-600 to-amber-600 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                          className="w-full py-2.5 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
                         >
                           <User className="w-4 h-4" />
                           <span>Manage Account</span>
@@ -11137,19 +11529,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <button
                           type="button"
                           onClick={() => { setIsProfileDropdownOpen(false); setIsSettingsModalOpen(true); }}
-                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
-                          <span className="flex items-center gap-2"><Settings className="w-3.5 h-3.5 text-amber-400" /> {t("settings_title", "Settings & Language")}</span>
-                          <span className="text-[10px] font-mono text-zinc-400">{appLanguage.toUpperCase()}</span>
+                          <span className="flex items-center gap-2"><Settings className="w-3.5 h-3.5 text-cyan-400" /> {t("settings_title", "Settings & Language")}</span>
+                          <span className="text-[10px] font-mono text-slate-400">{appLanguage.toUpperCase()}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => { toggleDataSaver(); }}
-                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
                           <span className="flex items-center gap-2"><Wifi className="w-3.5 h-3.5 text-amber-400" /> Data Saver Mode</span>
-                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isDataSaver ? "bg-amber-500/20 text-amber-300" : "bg-white/10 text-zinc-400"}`}>
+                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isDataSaver ? "bg-amber-500/20 text-amber-300" : "bg-white/10 text-slate-400"}`}>
                             {isDataSaver ? "ON" : "OFF"}
                           </span>
                         </button>
@@ -11157,15 +11549,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <button
                           type="button"
                           onClick={() => { setIsProfileDropdownOpen(false); setShowShareModal(true); }}
-                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
-                          <span className="flex items-center gap-2"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> {t("header_share", "Share Movie Arena")}</span>
+                          <span className="flex items-center gap-2"><Share2 className="w-3.5 h-3.5 text-cyan-400" /> {t("header_share", "Share Movie Arena")}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => { setIsProfileDropdownOpen(false); handleCheckAppUpdates(); }}
-                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-zinc-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
+                          className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-200 font-semibold rounded-xl flex items-center justify-between cursor-pointer"
                         >
                           <span className="flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5 text-amber-400" /> Check for Updates</span>
                           {isAppUpdateAvailable && <span className="text-[10px] text-amber-400 font-bold">NEW</span>}
@@ -11212,12 +11604,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <input
                 type="text"
                 autoFocus
-                placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, series, sports...")}
+                placeholder={activeTab === "music" ? t("header_search_placeholder_music", "Search songs...") : t("header_search_placeholder_movies", "Search movies, live TV, sports...")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-[#111522] border border-amber-500/40 rounded-xl px-4 py-2.5 pl-9 pr-16 text-sm w-full focus:outline-none text-white placeholder-zinc-500"
+                className="bg-[#101826] border border-cyan-500/50 rounded-xl px-4 py-2.5 pl-9 pr-16 text-sm w-full focus:outline-none text-white placeholder-slate-400"
               />
-              <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
               {searchQuery && (
                 <button
                   type="button"
@@ -11225,14 +11617,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     setSearchQuery("");
                     setDebouncedSearchQuery("");
                   }}
-                  className="absolute right-10 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                  className="absolute right-10 p-1.5 text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               )}
               <button
                 type="submit"
-                className="absolute right-2 px-2.5 py-1 bg-amber-500 text-black font-black text-xs rounded-lg cursor-pointer"
+                className="absolute right-2 px-2.5 py-1 bg-cyan-500 text-slate-950 font-black text-xs rounded-lg cursor-pointer"
               >
                 Go
               </button>
@@ -11283,25 +11675,61 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             <span>{catalogWakeMessage}</span>
           </div>
         )}
-        {/* Contextual Hub Sub-Navigation Strip (Simplifies 23 sections under the 4 Main Hubs) */}
-        {!isEmbeddedMode && activeMainHub !== "music" && (() => {
-          const baseItems =
-            activeMainHub === "live"
-              ? LIVE_HUB_TABS
-              : activeMainHub === "library"
-                ? LIBRARY_HUB_TABS
-                : WATCH_HUB_TABS;
-          const extendedCurrent =
-            activeMainHub === "watch"
-              ? WATCH_EXTENDED_TABS.find((tItem) => tItem.id === activeTab)
-              : null;
-          const subItems = extendedCurrent ? [extendedCurrent, ...baseItems] : baseItems;
+        {/* Focused Section Bar (when viewing a specific area outside Home) OR Home Quick Hub Strip */}
+        {!isEmbeddedMode && activeTab !== "movies" && (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#101826] border border-white/10 rounded-2xl px-3.5 py-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleGoBackTab}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-cyan-500 hover:text-slate-950 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-amber-500 hover:text-slate-950 border border-white/10 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>Home</span>
+              </button>
+              <span className="text-xs sm:text-sm font-display font-bold text-white truncate pl-1">
+                {SECTION_DISPLAY_NAMES[activeTab] || "Movie Arena"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsExploreDrawerOpen(true)}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-white/10 border border-white/10 text-xs font-semibold text-cyan-400 cursor-pointer flex items-center gap-1 shrink-0"
+            >
+              <span>Switch Section</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {!isEmbeddedMode && activeTab === "movies" && (() => {
+          const watchQuickItems = [
+            { id: "movies", label: "Movies" },
+            { id: "football_center", label: "Live Sports" },
+            { id: "channels", label: "Live TV" },
+            { id: "tv", label: "TV Shows" },
+            { id: "swahili", label: "Swahili Dubs" },
+            { id: "anime", label: "Anime" },
+            { id: "kdrama", label: "K-Drama" },
+            { id: "cartoons", label: "Cartoons" },
+            { id: "cast", label: "Watch on TV" },
+            { id: "coming_soon", label: "Coming Soon" }
+          ];
+          const subItems = watchQuickItems;
 
           return (
-            <div className="flex items-center justify-between gap-2 bg-[#0c0f18] border border-white/10 rounded-xl p-1.5">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-white/10 rounded-xl p-1.5">
               <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0">
                 {subItems.map((sub) => {
-                  const isCurrent = activeTab === sub.id || (sub.id === "cartoons" && activeTab === "animations");
+                  const isCurrent = activeTab === sub.id;
                   return (
                     <button
                       key={sub.id}
@@ -11310,10 +11738,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         switchTabWithAnimation(sub.id);
                         setSearchQuery("");
                       }}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         isCurrent
-                          ? "bg-amber-500 text-black font-bold"
-                          : "text-zinc-300 hover:text-white hover:bg-white/5"
+                          ? "bg-cyan-500 text-slate-950 font-bold"
+                          : "text-slate-300 hover:text-white hover:bg-white/5"
                       }`}
                     >
                       {sub.label}
@@ -11321,38 +11749,36 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   );
                 })}
               </div>
-              {activeMainHub === "watch" && (
-                <button
-                  type="button"
-                  onClick={() => setIsExploreDrawerOpen(true)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 hover:bg-white/5 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 border-l border-white/10 pl-3"
-                >
-                  <span>More</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsExploreDrawerOpen(true)}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold text-cyan-400 hover:text-cyan-300 hover:bg-white/5 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 border-l border-white/10 pl-3"
+              >
+                <span>More</span>
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
             </div>
           );
         })()}
 
-        <Suspense fallback={<div className="py-16 flex flex-col items-center justify-center gap-3"><Loader2 className="w-7 h-7 animate-spin text-amber-400" /><span className="text-xs font-mono text-zinc-400">Loading Arena Hub...</span></div>}>
+        <Suspense fallback={<div className="py-16 flex flex-col items-center justify-center gap-3"><Loader2 className="w-7 h-7 animate-spin text-cyan-400" /><span className="text-xs font-mono text-slate-400">Loading Arena Hub...</span></div>}>
 
-        {/* 🍿 CONTINUOUS WATCH HISTORY & CONTINUE WATCHING SHELF */}
-        {watchHistory.length > 0 && ["movies", "tv", "animations", "music", "history", "coming_soon"].includes(activeTab) && (
-          <div className="mb-6 p-4 sm:p-5 bg-[#0e111a] border border-white/10 rounded-2xl shadow-lg animate-fadeIn text-left relative overflow-hidden">
+        {/* 🍿 CONTINUOUS WATCH HISTORY & CONTINUE WATCHING SHELF (Home & History only so sections open cleanly on their own) */}
+        {watchHistory.length > 0 && ["movies", "history"].includes(activeTab) && (
+          <div className="home-section-opt mb-6 p-4 sm:p-5 bg-[#101826] border border-white/10 rounded-2xl shadow-lg animate-fadeIn text-left relative overflow-hidden">
             <div className="flex items-center justify-between mb-4 pb-2 border-b border-white/5">
               <div className="flex items-center space-x-2.5">
                 <span className="text-xl">🍿</span>
                 <div>
                   <h4 className="text-sm font-bold text-white uppercase tracking-wider font-display flex items-center gap-2 flex-wrap">
                     <span>Continue Watching</span>
-                    <span className="text-[9px] font-mono bg-white/5 text-zinc-400 px-2 py-0.5 rounded border border-white/5">Auto-saved</span>
+                    <span className="text-[9px] font-mono bg-white/5 text-slate-400 px-2 py-0.5 rounded border border-white/5">Auto-saved</span>
                     <span className={`text-[9px] font-mono px-2 py-0.5 rounded border flex items-center gap-1 font-bold ${
                       firebaseUser 
-                        ? "bg-amber-500/15 border-amber-400/40 text-amber-300" 
+                        ? "bg-cyan-500/15 border-cyan-400/40 text-cyan-300" 
                         : "bg-amber-500/10 border-amber-500/30 text-amber-400"
                     }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${firebaseUser ? "bg-amber-400 animate-ping" : "bg-amber-400"}`}></span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${firebaseUser ? "bg-cyan-400" : "bg-amber-400"}`}></span>
                       <span>{firebaseUser ? "☁️ CLOUD SYNCED (CROSS-DEVICE)" : "📱 LOCAL ONLY (LOG IN TO SYNC TO OTHER DEVICES)"}</span>
                     </span>
                   </h4>
@@ -11489,588 +11915,378 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         
         
         {activeTab === "cast" && (
-          <div className="space-y-8 animate-fadeIn relative z-20">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-white/5 pb-4">
-              <div className="flex items-center space-x-2">
-                <div className="w-1 h-5 bg-gradient-to-r from-red-500 to-amber-500 rounded-full"></div>
-                <h3 className="text-lg font-bold font-display uppercase tracking-wider text-white">Smart TV Link Hub 📺</h3>
-                <span className="text-[10px] uppercase font-mono bg-red-500/10 text-red-400 px-2.5 py-0.5 rounded-full font-bold ml-2">Netflix Sync Protocol</span>
+          <div className="space-y-6 animate-fadeIn relative z-20 text-left">
+            {/* Top Action Banner */}
+            <div className="bg-[#101826] border border-amber-500/25 rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xl">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <Tv className="w-5 h-5 text-amber-400 shrink-0" />
+                  <h3 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white">
+                    Watch Movie Arena on Your TV
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                  Works on Samsung, LG, Hisense, TCL, Sony, Android TV, and Google TV. No TV app store download required.
+                </p>
               </div>
-              <p className="text-xs text-gray-400 font-mono">Wirelessly link and cast any films onto your television screen receiver</p>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectedTvRole("tv");
+                    setIsTvConnected(true);
+                    setTvDirectBrowseMode(false);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase cursor-pointer transition-colors flex items-center gap-1.5 shadow-lg"
+                >
+                  <Tv className="w-4 h-4" />
+                  <span>Open TV Mode on This Screen</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-copy-tv-guide"
+                  onClick={async () => {
+                    const ok = await safeCopyText(`${getSharedOrigin()}/?role=tv`);
+                    if (ok) {
+                      setCastActiveNotification("TV link copied! Paste it into your TV browser or TV remote phone app.");
+                      setTimeout(() => setCastActiveNotification(""), 4000);
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer transition-colors"
+                >
+                  Copy TV Link
+                </button>
+              </div>
             </div>
 
-            <div className="bg-neutral-900/60 border border-amber-500/15 rounded-3xl p-6 space-y-6 shadow-2xl relative">
-              <div className="absolute top-10 right-20 w-32 h-32 bg-amber-500/10 rounded-full blur-[100px] pointer-events-none" />
-              
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-4">
-                <div className="text-left">
-                  <h4 className="font-bold text-base text-white font-sans uppercase tracking-tight">Wireless Smart TV Controller Console</h4>
-                  <p className="text-xs text-zinc-400 mt-1">Compatible with Apple TV, Samsung Tizen OS, LG WebOS, Roku & Android Smart TVs.</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <button
-                    onClick={() => {
-                      setConnectedTvRole("tv");
-                      setIsTvConnected(true);
-                    }}
-                    className="text-[10.5px] uppercase font-mono bg-red-600 hover:bg-red-700 active:scale-95 text-white px-4 py-2 rounded-xl font-extrabold transition-all cursor-pointer shadow-md flex items-center space-x-1.5 border border-red-500/15"
-                  >
-                    <span>📺 Launch Standby TV Screen Receiver</span>
-                  </button>
-                  <span className="text-[10px] uppercase font-mono bg-amber-400/10 text-amber-400 px-3.5 py-2 rounded-xl font-bold border border-amber-500/15 hidden sm:inline-block">
-                    📡 Active Multi-Channel Cast
-                  </span>
-                </div>
+            {castActiveNotification && (
+              <div className="bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 px-4 py-3 rounded-2xl text-xs font-semibold">
+                {castActiveNotification}
               </div>
+            )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                <div className="lg:col-span-5 space-y-4 text-left">
-                  <p className="text-xs font-black text-gray-200 uppercase tracking-wider font-mono">
-                    How to Cast to TV:
-                  </p>
-                  
-                  <div className="space-y-3">
-                    <div className="flex items-start space-x-3 bg-white/5 p-3.5 rounded-2xl border border-white/5 animate-fadeIn">
-                      <div className="bg-red-500/10 text-red-400 font-bold font-mono text-xs w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
-                        1
-                      </div>
-                      <div className="space-y-1 text-xs">
-                        <p className="font-extrabold text-white uppercase tracking-wide">Open Web Receiver on TV</p>
-                        <p className="text-zinc-400">Click the red <strong>"Launch Standby TV Screen Receiver"</strong> button above if you are on your TV screen. (Or type <span className="text-red-400 font-mono underline break-all">{getSharedOrigin()}/?role=tv</span> inside your Smart TV browser address bar).</p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* LEFT: CLEAR STEP-BY-STEP INSTRUCTIONS */}
+              <div className="lg:col-span-7 space-y-5">
+                {/* Method 1: TV Only */}
+                <div className="bg-[#101826] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-base font-black text-white uppercase">
+                      Option 1: Watch Directly on TV (No Phone Needed)
+                    </h4>
+                    <span className="text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-lg">
+                      Easiest
+                    </span>
+                  </div>
+
+                  <div className="space-y-3 text-xs sm:text-sm text-slate-300">
+                    <div className="flex items-start gap-3 bg-black/35 p-3.5 rounded-2xl border border-white/5">
+                      <span className="w-7 h-7 rounded-lg bg-amber-500 text-black font-black flex items-center justify-center shrink-0">1</span>
+                      <div>
+                        <p className="font-bold text-white">Open the Internet Browser on your TV</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Look for the Web Browser / Internet app on your TV home screen (do not search the TV App Store).
+                        </p>
                       </div>
                     </div>
 
-                    <div className="flex items-start space-x-3 bg-white/5 p-3.5 rounded-2xl border border-white/5 animate-fadeIn">
-                      <div className="bg-amber-500/10 text-amber-400 font-bold font-mono text-xs w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
-                        2
-                      </div>
-                      <div className="space-y-1 text-xs">
-                        <p className="font-extrabold text-white uppercase tracking-wide">Take Note of PIN Code</p>
-                        <p className="text-zinc-400">Your TV receiver standby card displays a secure, random <strong>6-digit numeric syncing PIN</strong> and QR code.</p>
+                    <div className="flex items-start gap-3 bg-black/35 p-3.5 rounded-2xl border border-white/5">
+                      <span className="w-7 h-7 rounded-lg bg-amber-500 text-black font-black flex items-center justify-center shrink-0">2</span>
+                      <div className="min-w-0">
+                        <p className="font-bold text-white">Go to this TV link:</p>
+                        <p className="text-xs font-mono text-amber-300 break-all mt-0.5 select-all">
+                          {getSharedOrigin()}/?role=tv
+                        </p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Important: Bookmark or Pin this page to your TV Home screen so you never have to type it again.
+                        </p>
                       </div>
                     </div>
 
-                    <div className="flex items-start space-x-3 bg-white/5 p-3.5 rounded-2xl border border-white/5 animate-fadeIn">
-                      <div className="bg-emerald-500/10 text-emerald-400 font-bold font-mono text-xs w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
-                        3
-                      </div>
-                      <div className="space-y-1 text-xs">
-                        <p className="font-extrabold text-white uppercase tracking-wide font-sans">Enter Code on This Phone</p>
-                        <p className="text-zinc-400 font-normal">Go to the <strong>"Code manual"</strong> tab on your phone remote here, enter the displayed PIN, and click <strong>Link & Cast</strong>. Or simply scan the TV's QR code with your mobile camera!</p>
+                    <div className="flex items-start gap-3 bg-black/35 p-3.5 rounded-2xl border border-white/5">
+                      <span className="w-7 h-7 rounded-lg bg-amber-500 text-black font-black flex items-center justify-center shrink-0">3</span>
+                      <div>
+                        <p className="font-bold text-white">Select &quot;Watch Directly on TV&quot;</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Use your TV remote arrow keys and OK button to browse and play movies right on your TV.
+                        </p>
                       </div>
                     </div>
                   </div>
-                  <div className="bg-gradient-to-br from-amber-500/10 to-red-500/5 border border-amber-500/20 rounded-2xl p-4 space-y-3">
-                    <h5 className="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center space-x-1.5 flex-wrap">
-                      <span>⚡ Pro Tips: No Typing & No App Downloads Required!</span>
-                    </h5>
-                    <ul className="space-y-2 text-[11px] text-zinc-300 leading-relaxed list-disc list-inside">
-                      <li>
-                        <strong className="text-white">Is a Remote App Required? No!</strong> You never need to download or install any separate applications. Your default mobile browser handles everything natively!
-                      </li>
-                      <li>
-                        <strong className="text-white">Want Zero Typing? Use Screen Mirroring!</strong> Swipe down on your phone and tap <strong className="text-amber-400 font-sans">"Smart View" / "Screen Mirroring" / "AirPlay"</strong>. Choose your TV, and play any movie on your phone—it mirrors perfectly in 1080p without typing a single character!
-                      </li>
-                      <li>
-                        <strong className="text-white">Use Chrome/Safari Cast:</strong> Tap the built-in cast icon on the video player in Chrome or Safari to beam the video directly to your Smart TV or Chromecast.
-                      </li>
-                      <li>
-                        <strong className="text-white">Continuous Live Updates:</strong> Any edits or new movies/series you add will instantly update for all users. Bookmarked shortcuts and old links will automatically reload with the newest features—no need to resend new links!
-                      </li>
-                    </ul>
+                </div>
+
+                {/* Method 2: Phone Remote + Mirroring */}
+                <div className="bg-[#101826] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                  <h4 className="text-base font-black text-white uppercase">
+                    Option 2: Control Your TV From This Phone
+                  </h4>
+                  <ol className="space-y-2.5 text-xs sm:text-sm text-slate-300 list-decimal list-inside">
+                    <li>
+                      Open <strong className="text-amber-300 font-mono">{getSharedOrigin()}/?role=tv</strong> on your TV browser. A <strong>6-digit PIN</strong> and <strong>QR code</strong> will appear on the TV.
+                    </li>
+                    <li>
+                      On this phone, enter that 6-digit PIN in the box on the right (or scan the QR code on the TV with your phone camera).
+                    </li>
+                    <li>
+                      Play any movie, TV series, or live match on your phone and it will automatically start playing on your TV.
+                    </li>
+                  </ol>
+
+                  <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-3.5 text-xs text-slate-200">
+                    <strong className="text-amber-300">No-Typing Alternative (Screen Mirroring):</strong>{" "}
+                    Swipe down on your phone and tap <strong>Smart View</strong> (Samsung), <strong>Cast</strong> (Android), or <strong>Screen Mirroring / AirPlay</strong> (iPhone), select your TV, and play movies fullscreen on your phone.
                   </div>
+                </div>
 
-                  {/* ZERO-TYPING SMART TV REMOTE APPS COMPANION DIRECTORY */}
-                  <div className="bg-neutral-900/60 border border-red-500/10 rounded-2xl p-5 space-y-4 shadow-xl">
-                    <div className="flex items-center space-x-2">
-                      <div className="p-1 px-1.5 bg-red-500/10 rounded text-red-400 font-bold text-[10px] font-mono">📱 TV REMOTE GUIDE</div>
-                      <h5 className="text-xs font-black text-white uppercase tracking-wider">
-                        Zero-Typing: Copy & Paste Links straight to TV!
-                      </h5>
-                    </div>
-                    
-                    <p className="text-[11px] text-gray-400 leading-relaxed">
-                      Tired of typing long links on your TV controller? Use your TV's official phone remote app to connect over Wi-Fi and paste the link from your phone directly onto your TV screen browser in 2 seconds!
-                    </p>
-
-                    {/* TV Brand Tabs Selectors */}
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-black/60 p-1 rounded-xl border border-white/5 text-[9.5px]">
+                {/* Collapsible Phone Remote Keyboard Helper by TV Brand */}
+                <details className="bg-[#101826] border border-white/10 rounded-3xl p-5">
+                  <summary className="cursor-pointer text-xs sm:text-sm font-bold text-white flex items-center justify-between">
+                    <span>Tired of typing on your TV remote? Paste the link using your TV&apos;s phone app</span>
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  </summary>
+                  <div className="mt-4 space-y-3">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-black/50 p-1 rounded-xl border border-white/10 text-[11px]">
                       {[
                         { id: "samsung", label: "Samsung" },
-                        { id: "lg", label: "LG webOS" },
+                        { id: "lg", label: "LG" },
                         { id: "tcl", label: "TCL / Google" },
-                        { id: "vision", label: "Vision Star" },
                         { id: "hisense", label: "Hisense" },
-                        { id: "sony", label: "Sony Bravia" }
+                        { id: "sony", label: "Sony" },
+                        { id: "vision", label: "Vision" }
                       ].map((brand) => (
                         <button
+                          type="button"
                           key={brand.id}
-                          onClick={() => setSelectedTvBrandGuide(brand.id)}
-                          className={`py-1.5 font-bold uppercase rounded-lg transition-all text-center ${selectedTvBrandGuide === brand.id ? "bg-red-500/15 text-red-400 font-black" : "text-gray-400 hover:text-white"}`}
                           id={`tv-brand-tab-${brand.id}`}
+                          onClick={() => setSelectedTvBrandGuide(brand.id)}
+                          className={`py-1.5 px-1 font-bold rounded-lg transition-colors cursor-pointer ${
+                            selectedTvBrandGuide === brand.id
+                              ? "bg-amber-500 text-black"
+                              : "text-slate-300 hover:text-white"
+                          }`}
                         >
                           {brand.label}
                         </button>
                       ))}
                     </div>
-
-                    {/* Active Brand Step-by-Step Info */}
-                    <div className="bg-white/5 border border-white/5 rounded-xl p-3.5 space-y-3 text-left animate-fadeIn">
+                    <div className="bg-black/35 border border-white/5 rounded-xl p-3.5 text-xs text-slate-300 leading-relaxed">
                       {selectedTvBrandGuide === "samsung" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                            <span>Samsung SmartThings Companion</span>
-                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Samsung TVs</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 1:</strong> Search and install <strong className="text-white">SmartThings</strong> on your phone (Google Play Store or Apple App Store).
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 2:</strong> Open the app on your phone, add your TV over your living room Wi-Fi, and accept the pairing prompt on your TV screen.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 3:</strong> Open the Web Browser app on your TV. Tap <strong className="text-white">Remote Control</strong> inside SmartThings, tap the keyboard icon on your phone, and <strong>simply paste the copied link</strong> instantly!
-                          </p>
-                        </div>
+                        <p>Install <strong>SmartThings</strong> on your phone → add your Samsung TV → open your TV&apos;s Browser → use SmartThings Remote Keyboard to paste <strong>{getSharedOrigin()}/?role=tv</strong>.</p>
                       )}
-
                       {selectedTvBrandGuide === "lg" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                            <span>LG ThinQ Companion</span>
-                            <span className="text-[9px] bg-red-500/10 text-red-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for LG webOS TVs</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 1:</strong> Search and install <strong className="text-white">LG ThinQ</strong> on your phone.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 2:</strong> Tap the <strong className="text-white font-mono font-bold">+ Plus</strong> icon in the app, link your Smart TV over Wi-Fi, and type the security PIN shown on the TV.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 3:</strong> Open the LG browser. Inside LG ThinQ app, tap "TV Remote". When you tap the TV's browser URL field with your remote cursor, the phone app pops up a keyboard automatically—<strong>just paste the movie link and click Go!</strong>
-                          </p>
-                        </div>
+                        <p>Install <strong>LG ThinQ</strong> on your phone → connect to your LG TV → open LG TV Web Browser → use ThinQ Remote Keyboard to paste <strong>{getSharedOrigin()}/?role=tv</strong>.</p>
                       )}
-
                       {selectedTvBrandGuide === "tcl" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                            <span>Google TV App Remote</span>
-                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for TCL & Android Systems</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 1:</strong> Open the built-in <strong className="text-white">Google TV</strong> or <strong className="text-white">Google Home</strong> app on your Android Phone (or install it from the Apple App Store for iPhones).
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 2:</strong> Tap the <strong className="text-white font-sans">TV Remote</strong> button in the bottom corner of the Google TV app and select your TCL TV.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 3:</strong> Open your TV's browser (like Chrome or Web Bro). Tap on the search bar. Tap the Keyboard button inside your Phone's Google TV remote app and <strong>directly paste the link</strong> instead of typing!
-                          </p>
-                        </div>
+                        <p>Open the <strong>Google TV</strong> or <strong>Google Home</strong> app on your phone → tap Remote → open your TV browser and paste <strong>{getSharedOrigin()}/?role=tv</strong>.</p>
                       )}
-
-                      {selectedTvBrandGuide === "vision" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between font-sans">
-                            <span>CetusPlay Universal Remote</span>
-                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Vision Star / Plus / Touch</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400 leading-relaxed">
-                            <strong>Step 1:</strong> Search and install <strong className="text-white">CetusPlay - TV Remote Server</strong> from the Android Play Store or iPhone App Store.
-                          </p>
-                          <p className="text-[11px] text-gray-400 leading-relaxed">
-                            <strong>Step 2:</strong> Ensure both your TV and phone are connected to the exact same Wi-Fi. Choose your Vision TV from the device list on the CetusPlay screen.
-                          </p>
-                          <p className="text-[11px] text-gray-400 leading-relaxed">
-                            <strong>Step 3:</strong> Tap the menu in active CetusPlay. Go to the "App / Play Link" section, paste our movie link, and tap <strong className="text-white">"Open URL on TV"</strong>. CetusPlay launches the browser and loads the app instantly on the TV!
-                          </p>
-                        </div>
-                      )}
-
                       {selectedTvBrandGuide === "hisense" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                            <span>Official VIDAA TV Companion</span>
-                            <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Hisense VIDAA OS</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 1:</strong> Search and install <strong className="text-white">VIDAA Smart TV</strong> app on your smartphone.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 2:</strong> Open your phone's Wi-Fi, search and pair your Hisense Smart TV in the app.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 3:</strong> Open the web browser on your Hisense TV. Switch to the Remote Keyboard in the VIDAA app on your phone, then <strong>paste the link into your phone's input box</strong>. Hit send to instantly open the hub on TV!
-                          </p>
-                        </div>
+                        <p>Install the <strong>VIDAA Smart TV</strong> app on your phone → connect to your Hisense TV → open TV Browser and paste <strong>{getSharedOrigin()}/?role=tv</strong> using Remote Keyboard.</p>
                       )}
-
                       {selectedTvBrandGuide === "sony" && (
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                            <span>Google TV App / Sony SideView</span>
-                            <span className="text-[9px] bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded uppercase font-mono">Best for Sony Bravia</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 1:</strong> Connect your Sony TV to Google TV App or Google Home (Sony TVs run Android OS natively).
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 2:</strong> Select your TV and open the virtual TV Remote control on your mobile device.
-                          </p>
-                          <p className="text-[11px] text-gray-400">
-                            <strong>Step 3:</strong> Open the built-in browser on your Sony TV. Tap on the URL header. Inside your phone remote app, tap the "Keyboard" button, <strong>simply paste the copied Movie Hub URL</strong>, and hit send!
-                          </p>
-                        </div>
+                        <p>Open the <strong>Google TV</strong> app on your phone → connect to your Sony Bravia → open the TV browser and paste <strong>{getSharedOrigin()}/?role=tv</strong>.</p>
                       )}
-
-                      {/* FAST COPY LINK UTILITY FOR COMFORTABLE PASTE */}
-                      <div className="bg-black/40 border border-white/5 rounded-lg p-2.5 flex items-center justify-between items-center text-[11px] text-gray-400 mt-2 font-mono gap-4">
-                        <span className="truncate max-w-[200px] sm:max-w-xs">{getSharedOrigin()}/?role=tv</span>
-                        <button
-                          onClick={async () => {
-                            const ok = await safeCopyText(`${getSharedOrigin()}/?role=tv`);
-                            if (ok) {
-                              setCastActiveNotification("Copied Web Receiver URL to phone clipboard!");
-                              setTimeout(() => setCastActiveNotification(""), 3500);
-                            }
-                          }}
-                          className="bg-red-600 hover:bg-red-700 text-white font-extrabold uppercase px-2.5 py-1.5 rounded text-[9.5px] cursor-pointer flex items-center space-x-1 duration-100 flex-shrink-0"
-                          id="btn-copy-tv-guide"
-                        >
-                          <span>Copy Link to Paste</span>
-                        </button>
-                      </div>
+                      {selectedTvBrandGuide === "vision" && (
+                        <p>Install <strong>CetusPlay</strong> on your phone on the same Wi-Fi → choose your Vision TV → open &quot;Open URL on TV&quot; and paste <strong>{getSharedOrigin()}/?role=tv</strong>.</p>
+                      )}
                     </div>
                   </div>
-                </div>
+                </details>
+              </div>
 
-                <div className="lg:col-span-7 bg-neutral-900/60 p-5 sm:p-6 rounded-2xl border border-white/5 flex flex-col justify-between space-y-5 relative min-h-[300px]">
-                  
-                  {!isTvConnected && (
-                    <div className="grid grid-cols-2 md:grid-cols-4 bg-black/60 p-1 rounded-xl border border-white/10 text-[11px] text-gray-400 font-bold">
+              {/* RIGHT: CONNECT PHONE TO TV */}
+              <div className="lg:col-span-5 bg-[#101826] border border-white/10 rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+                {isTvConnected && connectedTvRole === "remote" ? (
+                  <div className="space-y-4 my-auto">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span className="text-xs font-black uppercase text-white">Connected to TV</span>
+                      </div>
+                      <span className="text-[11px] font-bold bg-emerald-500/15 text-emerald-300 px-2.5 py-0.5 rounded-lg">
+                        Active
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3.5 bg-black/35 p-3.5 rounded-2xl border border-white/5">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                        <Tv className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white truncate">{connectedTvName || `Smart TV #${tvPairCode}`}</p>
+                        <p className="text-xs text-slate-400">Any movie or channel you play on this phone will open on your TV.</p>
+                      </div>
+                    </div>
+
+                    <div className="bg-black/35 p-3 rounded-2xl border border-white/5 text-xs space-y-1">
+                      <p className="text-slate-400">Now Playing on TV:</p>
+                      <p className="text-white font-bold truncate">
+                        {activePlayerUrl ? (activePlayerTitle || "Active Stream") : "Waiting — pick a movie from Movies or Live Sports"}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
                       <button 
-                        onClick={() => setTvConnectMethod("wifi")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "wifi" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(true);
+                          sendRemoteAction({ playbackState: "playing" });
+                          setCastActiveNotification("Sent Play command to TV.");
+                          setTimeout(() => setCastActiveNotification(""), 3000);
+                        }}
+                        className="py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer"
                       >
-                        📡 WiFi Scan
+                        Play
                       </button>
                       <button 
-                        onClick={() => setTvConnectMethod("bluetooth")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "bluetooth" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          sendRemoteAction({ playbackState: "paused" });
+                          setCastActiveNotification("Sent Pause command to TV.");
+                          setTimeout(() => setCastActiveNotification(""), 3000);
+                        }}
+                        className="py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold text-xs uppercase rounded-xl cursor-pointer"
                       >
-                        💙 Bluetooth
+                        Pause
                       </button>
                       <button 
-                        onClick={() => setTvConnectMethod("qr")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "qr" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
+                        type="button"
+                        onClick={() => {
+                          sendRemoteAction({ playbackState: "playing", currentTime: 0 });
+                          setCastActiveNotification("Restarting video on TV...");
+                          setTimeout(() => setCastActiveNotification(""), 3000);
+                        }}
+                        className="py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold text-xs uppercase rounded-xl cursor-pointer flex items-center justify-center gap-1"
                       >
-                        📱 Scan QR
-                      </button>
-                      <button 
-                        onClick={() => setTvConnectMethod("code")}
-                        className={`py-2 px-1 font-bold uppercase rounded-lg transition-all ${tvConnectMethod === "code" ? "bg-amber-500/20 text-amber-400 font-black" : "hover:text-white"}`}
-                      >
-                        🔢 Code manual
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reload</span>
                       </button>
                     </div>
-                  )}
 
-                  {isTvConnected ? (
-                    <div className="bg-black/40 border border-amber-500/25 rounded-xl p-5 text-center space-y-4 animate-fadeIn my-auto text-left">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                        <div className="flex items-center space-x-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
-                          <span className="text-xs font-bold text-white uppercase font-mono tracking-wider">Casting Master Stream Active</span>
-                        </div>
-                        <span className="text-[9px] uppercase font-mono text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded font-black">Connected</span>
-                      </div>
-
-                      <div className="flex items-center space-x-4 bg-white/5 p-3 rounded-lg border border-white/5">
-                        <div className="w-10 h-10 rounded-full bg-neutral-900/40 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                          <Tv className="w-6 h-6 animate-pulse" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-white uppercase">{connectedTvName}</p>
-                          <p className="text-[10px] text-gray-400 font-mono">Durable Web Sync • 1080p Stream Casting • 60 FPS</p>
-                        </div>
-                      </div>
-
-                      <div className="space-y-3.5 pt-1">
-                        <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-mono">
-                          <div className="bg-neutral-950 p-2 border border-white/5 rounded-lg text-left">
-                            <p className="text-gray-500 uppercase font-bold text-[9px] truncate">Server</p>
-                            <p className="text-amber-400 font-bold mt-0.5 uppercase tracking-wide truncate">
-                              {(() => {
-                                const meta = getServerMeta(currentEmbedServer);
-                                return `${meta.label} (${meta.name})`;
-                              })()}
-                            </p>
-                          </div>
-                          <div className="bg-neutral-900 p-2 border border-white/5 rounded-lg text-left">
-                            <p className="text-gray-500 uppercase font-bold text-[9px] truncate">Playing Now</p>
-                            <p className="text-white font-bold truncate mt-0.5">{activePlayerUrl ? (activePlayerTitle || "Master Stream") : "TV Standby Poster"}</p>
-                          </div>
-                          <div className="bg-neutral-950 p-2 border border-white/5 rounded-lg text-left">
-                            <p className="text-gray-500 uppercase font-bold text-[9px] truncate">Remote Latency</p>
-                            <p className="text-emerald-400 font-bold mt-0.5">14ms Stable</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between bg-white/5 p-2.5 rounded-lg border border-white/5">
-                          <span className="text-[10.5px] text-gray-300 font-mono">Streaming Control HUD:</span>
-                          <div className="flex space-x-1">
-                            <button 
-                              onClick={() => {
-                                setIsPlaying(true);
-                                sendRemoteAction({ playbackState: "playing" });
-                                setCastActiveNotification("Sent Play Video command to Smart TV!");
-                                setTimeout(() => setCastActiveNotification(""), 3000);
-                              }}
-                              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[9.5px] uppercase rounded-md shadow duration-150 active:scale-95 cursor-pointer"
-                            >
-                              Play TV
-                            </button>
-                            <button 
-                              onClick={() => {
-                                setIsPlaying(false);
-                                sendRemoteAction({ playbackState: "paused" });
-                                setCastActiveNotification("Sent Pause Video command to Smart TV!");
-                                setTimeout(() => setCastActiveNotification(""), 3000);
-                              }}
-                              className="px-2.5 py-1 bg-neutral-800 hover:bg-neutral-700 text-gray-300 font-bold text-[9.5px] uppercase rounded-md duration-150 active:scale-95 cursor-pointer"
-                            >
-                              Pause TV
-                            </button>
-                            <button 
-                              onClick={() => {
-                                sendRemoteAction({ playbackState: "playing", currentTime: 0 });
-                                setCastActiveNotification("Sent Stream Reload command to Smart TV!");
-                                setTimeout(() => setCastActiveNotification(""), 3500);
-                              }}
-                              className="px-2 py-1 bg-neutral-800 hover:bg-neutral-800 text-zinc-300 font-bold text-[9.5px] rounded-md transition-all active:scale-95 cursor-pointer"
-                              title="Reload active stream on TV"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {castActiveNotification && (
-                          <p className="text-[10.5px] font-mono text-amber-400 text-center animate-bounce bg-neutral-900/20 py-1.5 border border-amber-500/10 rounded-lg">
-                            👉 {castActiveNotification}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex justify-between items-center pt-2 border-t border-white/5">
-                        <p className="text-[9.5px] text-zinc-500 italic font-mono">*Browsing any movies and pressing watch will cast automatically.</p>
-                        <button 
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => switchTabWithAnimation("movies")}
+                        className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-black uppercase cursor-pointer"
+                      >
+                        Browse Movies to Play
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          setIsTvConnected(false);
+                          setConnectedTvRole(null);
+                          setTvRemotePinInput("");
+                        }}
+                        className="px-3 py-2 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded-xl text-xs font-bold uppercase cursor-pointer transition-colors"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-3">
+                      <h4 className="text-base font-black text-white uppercase">
+                        Connect This Phone to a TV
+                      </h4>
+                      <div className="grid grid-cols-2 bg-black/50 p-1 rounded-xl border border-white/10 text-xs font-bold">
+                        <button
+                          type="button"
                           onClick={() => {
-                            setIsTvConnected(false);
-                            setConnectedTvRole(null);
-                            setTvPairCode("");
-                            setScannedTvDevices([]);
-                            setBluetoothDevices([]);
+                            setTvConnectMethod("code");
+                            setTvLinkError("");
                           }}
-                          className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white rounded-lg text-[9.5px] uppercase font-bold tracking-widest cursor-pointer transition-all active:scale-95"
+                          className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                            tvConnectMethod === "code" ? "bg-amber-500 text-black font-black" : "text-slate-300 hover:text-white"
+                          }`}
                         >
-                          Disconnect TV ×
+                          1. Enter 6-Digit PIN
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTvConnectMethod("qr");
+                            setTvLinkError("");
+                          }}
+                          className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                            tvConnectMethod === "qr" ? "bg-amber-500 text-black font-black" : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          2. Scan TV QR Code
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <>
-                      {tvConnectMethod === "wifi" && (
-                        <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
-                          <div className="text-left space-y-1">
-                            <h5 className="font-bold text-xs text-white uppercase tracking-wider flex items-center space-x-1.5">
-                              <span className="inline-block w-2.5 h-2.5 bg-amber-500 rounded-full animate-pulse"></span>
-                              <span>WiFi Smart Cast Link</span>
-                            </h5>
-                            <p className="text-[10px] text-gray-400">Discover and push streams directly over your local WiFi router.</p>
-                          </div>
 
-                          <div className="bg-neutral-900/20 border border-amber-500/15 rounded-xl p-3.5 text-left space-y-1.5">
-                            <p className="text-[11px] text-amber-300 font-extrabold flex items-center space-x-1 font-sans">
-                              <span>💡 REAL-TIME SYNC PROTOCOLS IN REAL BROWSERS:</span>
-                            </p>
-                            <p className="text-[10.5px] text-gray-300 leading-relaxed font-sans">
-                              Standard sandbox security prevents direct low-level device scans. 
-                              <br />
-                              <strong>Super-simple link:</strong> Tap <strong>"Launch Standby TV Screen Receiver"</strong> above on your TV browser. Take note of the displayed 6-digit PIN. Pop back into this <strong>Code manual</strong> tab on your phone, write that PIN, and press Link. It pairs instantly!
-                            </p>
-                          </div>
+                    {tvConnectMethod === "code" ? (
+                      <div className="space-y-4 my-auto">
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          Open <strong className="text-amber-300 font-mono">{getSharedOrigin()}/?role=tv</strong> on your TV browser, then type the 6-digit PIN shown on the TV screen below:
+                        </p>
 
-                          {isTvScanning ? (
-                            <div className="bg-black/30 border border-white/5 rounded-xl p-6 text-center space-y-3 lg:my-auto flex flex-col items-center justify-center">
-                              <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
-                              <p className="text-xs font-mono font-bold text-gray-200 animate-pulse">Searching standard media-renderer subnets...</p>
-                            </div>
-                          ) : scannedTvDevices.length > 0 ? (
-                            <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
-                              {scannedTvDevices.map((device) => (
-                                <div key={device.id} className="bg-black/60 border border-white/5 p-2.5 rounded-xl flex items-center justify-between text-left">
-                                  <div>
-                                    <p className="text-xs font-bold text-white flex items-center space-x-1.5">
-                                      <span>{device.name}</span>
-                                      <span className="text-[8px] bg-amber-500/10 text-amber-400 px-1.5 rounded uppercase font-mono">{device.type}</span>
-                                    </p>
-                                    <p className="text-[9.5px] text-zinc-400 font-mono">{device.ip} • SIGNAL: {device.signal}</p>
-                                  </div>
-                                  <button 
-                                    onClick={() => {
-                                      setConnectedTvName(device.name);
-                                      setIsTvConnected(true);
-                                      setConnectedTvRole("remote");
-                                    }}
-                                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-[10px] uppercase rounded-lg cursor-pointer"
-                                  >
-                                    Connect
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="bg-black/20 border border-white/5 p-5 rounded-xl text-center space-y-3.5 my-auto">
-                              <Tv className="w-6 h-6 text-amber-400 mx-auto animate-pulse" />
-                              <button 
-                                onClick={triggerTvWifiScan}
-                                className="mx-auto px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
-                              >
-                                Start Smart WiFi Scan 📡
-                              </button>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleLinkPhoneToTv(tvRemotePinInput);
+                          }}
+                          className="space-y-3"
+                        >
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="Enter 6-digit TV PIN (e.g. 523908)"
+                            value={tvRemotePinInput}
+                            onChange={(e) => {
+                              setTvRemotePinInput(e.target.value.replace(/\D/g, ""));
+                              if (tvLinkError) setTvLinkError("");
+                            }}
+                            className="w-full bg-black border border-white/15 focus:border-amber-400 rounded-xl px-4 py-3 text-center text-lg font-mono font-black tracking-widest text-amber-300 placeholder-slate-500 focus:outline-none"
+                          />
+
+                          {tvLinkError && (
+                            <div className="bg-red-500/15 border border-red-500/35 text-red-200 text-xs rounded-xl p-3 leading-relaxed">
+                              {tvLinkError}
                             </div>
                           )}
+
+                          <button
+                            type="submit"
+                            disabled={tvRemotePinInput.length < 4 || isTvLinking}
+                            className={`w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                              tvRemotePinInput.length < 4 || isTvLinking
+                                ? "bg-white/10 text-slate-500 cursor-not-allowed"
+                                : "bg-amber-500 hover:bg-amber-400 text-black cursor-pointer shadow-lg"
+                            }`}
+                          >
+                            {isTvLinking ? "Checking TV Screen..." : "Connect to TV"}
+                          </button>
+                        </form>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 my-auto text-left">
+                        <div className="bg-black/40 border border-white/10 rounded-2xl p-4 space-y-2.5 text-xs text-slate-300 leading-relaxed">
+                          <p className="font-bold text-white text-sm">How to pair with QR Code:</p>
+                          <p>1. Open <strong className="text-amber-300 font-mono">{getSharedOrigin()}/?role=tv</strong> on your TV browser.</p>
+                          <p>2. Point your phone&apos;s normal camera app at the QR code shown on the TV screen and tap the link that pops up.</p>
+                          <p>3. This phone will automatically connect to your TV — no PIN typing needed.</p>
                         </div>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => setTvConnectMethod("code")}
+                          className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer"
+                        >
+                          Switch to Enter 6-Digit PIN Instead
+                        </button>
+                      </div>
+                    )}
 
-                      {tvConnectMethod === "bluetooth" && (
-                        <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
-                          <div className="text-left space-y-0.5">
-                            <h5 className="font-bold text-xs text-amber-400 flex items-center space-x-1.5 uppercase">
-                              <Bluetooth className="w-4 h-4 text-amber-400 animate-pulse" />
-                              <span>Bluetooth Casting Interface</span>
-                            </h5>
-                          </div>
-
-                          {isBluetoothScanning ? (
-                            <div className="bg-black/30 border border-white/5 rounded-xl p-6 text-center space-y-3 lg:my-auto flex flex-col items-center justify-center">
-                              <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
-                              <p className="text-xs font-mono font-bold text-gray-200">Polling Nearby BLE Devices...</p>
-                            </div>
-                          ) : bluetoothDevices.length > 0 ? (
-                            <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
-                              {bluetoothDevices.map((device) => (
-                                <div key={device.id} className="bg-black/60 border border-white/5 p-2.5 rounded-xl flex items-center justify-between text-left">
-                                  <div>
-                                    <p className="text-xs font-bold text-white uppercase">{device.name}</p>
-                                    <p className="text-[9.5px] text-amber-400 font-mono">RSSI: {device.rssi} • {device.status}</p>
-                                  </div>
-                                  <button 
-                                    onClick={() => {
-                                      setConnectedTvName(device.name);
-                                      setIsTvConnected(true);
-                                      setConnectedTvRole("remote");
-                                    }}
-                                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-[10px] uppercase rounded-lg cursor-pointer"
-                                  >
-                                    Pair BLE
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="bg-black/20 border border-white/5 p-5 rounded-xl text-center space-y-3.5 my-auto">
-                              <Bluetooth className="w-6 h-6 text-amber-400 mx-auto animate-pulse" />
-                              <button 
-                                onClick={triggerTvBluetoothScan}
-                                className="mx-auto px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs uppercase rounded-xl cursor-pointer active:scale-95 transition-all"
-                              >
-                                Search Bluetooth Screens 💙
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {tvConnectMethod === "qr" && (
-                        <div className="space-y-3.5 animate-fadeIn flex-grow flex flex-col justify-between">
-                          <div className="text-left space-y-0.5">
-                            <h5 className="font-bold text-xs text-white uppercase tracking-wider text-amber-400">Scan QR to Auto-Pair</h5>
-                            <p className="text-[10px] text-gray-400 font-mono">Mobile Remote Link Handshake Protocol</p>
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row items-center gap-4 bg-black/40 border border-white/5 p-4 rounded-xl my-auto justify-center">
-                            <div className="relative w-24 h-24 bg-white p-1 rounded-lg flex-shrink-0 shadow-lg flex items-center justify-center border border-amber-500/35">
-                              <div className="absolute top-0 left-0 w-full h-0.5 bg-amber-400 animate-[bounce_2.5s_infinite]" />
-                              <img 
-                                src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
-                                alt="Pairing QR Code" 
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                            </div>
-
-                            <div className="text-left space-y-1.5 max-w-xs">
-                              <p className="text-xs font-bold text-white">Target with Smartphone Camera</p>
-                              <p className="text-[10px] text-gray-400 leading-normal font-normal">
-                                Bring your mobile camera into focus over this QR! Open the link on your mobile to load remote control dashboard instantly.
-                              </p>
-                              <button 
-                                onClick={() => {
-                                  setIsTvConnected(true);
-                                  setConnectedTvRole("remote");
-                                  setConnectedTvName("Living Room Smart TV (QR Linked)");
-                                  setTvPairCode(String(Math.floor(100000 + Math.random() * 900000)));
-                                }}
-                                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-[9.5px] uppercase rounded-md shadow transition-all active:scale-95 cursor-pointer"
-                              >
-                                Simulate QR Scan Pair Decoded
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {tvConnectMethod === "code" && (
-                        <div className="space-y-4 animate-fadeIn flex-grow flex flex-col justify-between">
-                          <div className="text-left space-y-1">
-                            <h5 className="font-bold text-xs text-white uppercase tracking-wider font-display text-emerald-400">TV Pairing Code manual input</h5>
-                            <p className="text-[10px] text-gray-400">Type the 6-digit PIN displayed on your television receiver standby card:</p>
-                          </div>
-
-                          <div className="bg-black/40 p-4 rounded-xl border border-white/5 my-auto max-w-sm mx-auto w-full">
-                            <div className="flex space-x-2">
-                              <input 
-                                type="text"
-                                maxLength={6}
-                                placeholder="e.g. 523908"
-                                value={tvPairCode}
-                                onChange={(e) => setTvPairCode(e.target.value.replace(/\D/g, ''))}
-                                className="bg-black border border-white/10 rounded-lg px-3 py-2 text-sm text-center font-mono font-black tracking-widest text-[#00a884] uppercase placeholder-gray-650 focus:outline-none focus:border-amber-500/35 w-full"
-                              />
-                              <button 
-                                onClick={() => {
-                                  if (tvPairCode.length < 4) return;
-                                  setIsTvConnected(true);
-                                  setConnectedTvRole("remote");
-                                  const tvs = ["Bedroom Smart TV (LG OS)", "Living Room Apple TV 4K", "Living Room TV (Android TV)", "Firestick 4K Pro"];
-                                  setConnectedTvName(tvs[Math.floor(Math.random() * tvs.length)]);
-                                  setCastActiveNotification("Paired Successfully! Go search/play movies to Cast.");
-                                  setTimeout(() => setCastActiveNotification(""), 3500);
-                                }}
-                                disabled={tvPairCode.length < 4}
-                                className={`px-4 py-2 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-700 hover:to-amber-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md active:scale-95 whitespace-nowrap ${tvPairCode.length < 4 ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
-                              >
-                                Link & Cast 📺
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                    <p className="text-[11px] text-slate-400 border-t border-white/10 pt-3">
+                      Tip: Want to watch directly on this TV without using a phone? Tap <strong className="text-white">&quot;Open TV Mode on This Screen&quot;</strong> above.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -12236,9 +12452,42 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
 
+        {/* CLEAR 3-TAB LIVE HUB SWITCHER (LIVE TV · FOOTBALL · WILDLIFE) */}
+        {(activeTab === "channels" || activeTab === "football_center" || activeTab === "wildlife") && (
+          <div className="bg-[#101826] border border-white/10 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { id: "channels", label: "Live TV Channels", icon: "📡" },
+                { id: "football_center", label: "Football & Sports", icon: "⚽" },
+                { id: "wildlife", label: "Wildlife 4K Docs", icon: "🦁" }
+              ].map((hub) => {
+                const isSelected = activeTab === hub.id;
+                return (
+                  <button
+                    key={hub.id}
+                    type="button"
+                    onClick={() => switchTabWithAnimation(hub.id)}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-amber-500 text-slate-950 shadow-sm"
+                        : "bg-[#0a0f18] hover:bg-white/10 text-slate-300 border border-white/10"
+                    }`}
+                  >
+                    <span>{hub.icon}</span>
+                    <span>{hub.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-slate-400 px-2 hidden sm:inline">
+              Switch easily between Live TV, Football, and Wildlife Documentaries
+            </span>
+          </div>
+        )}
+
         {/* ⚽ FOOTBALL CENTER & LIVE SPORTS ARENA */}
         {activeTab === "football_center" && (
-          <div className="space-y-12">
+          <div className="space-y-6">
             <FootballCenter 
               onBackToMovies={() => switchTabWithAnimation("movies")}
               onOpenWildlife={() => switchTabWithAnimation("wildlife")}
@@ -12246,16 +12495,23 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               bufferStrategy={bufferStrategy}
             />
 
-            {/* 🦁 WILDLIFE & NATURE DOCUMENTARIES (SECTIONS RIGHT BELOW FOOTBALL CENTER) */}
-            <div id="wildlife-section" className="pt-8 border-t border-emerald-500/20">
-              <WildlifeDocumentariesHub 
-                standalone={false}
-                isDataSaver={isDataSaver}
-                bufferStrategy={bufferStrategy}
-                onBackToFootball={() => {
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-              />
+            <div className="bg-[#0e111a] border border-emerald-500/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <span>🦁</span>
+                  <span>Wildlife &amp; Nature 4K Documentaries</span>
+                </h4>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Open the dedicated Wildlife sanctuary tab for Nat Geo Wild, BBC Earth, Animal Planet &amp; Safari cams without slowing down Live Football.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchTabWithAnimation("wildlife")}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs uppercase tracking-wider cursor-pointer shrink-0 transition-colors"
+              >
+                Open Wildlife 4K →
+              </button>
             </div>
           </div>
         )}
@@ -12320,10 +12576,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     
                     {/* Embedded Widescreen Match stream (supports raw HLS and standard iframes) */}
                     <div className="relative aspect-video w-full bg-zinc-950 border-b border-white/5 group">
-                      <SportStreamPlayer 
-                        url={activeLiveMatch.servers?.[activeSportServer] || activeLiveMatch.streamUrl}
-                        title={`Live Match - ${activeLiveMatch.homeTeam} vs ${activeLiveMatch.awayTeam}`}
-                      />
+                      <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-red-500" /></div>}>
+                        <SportStreamPlayer 
+                          url={activeLiveMatch.servers?.[activeSportServer] || activeLiveMatch.streamUrl}
+                          title={`Live Match - ${activeLiveMatch.homeTeam} vs ${activeLiveMatch.awayTeam}`}
+                        />
+                      </Suspense>
                       
                       {/* Floating custom HUD score bar overlay - clean version */}
                       <div className="absolute top-3 left-3 bg-black/90 backdrop-blur-md px-3.5 py-1.5 rounded-2xl border border-white/10 text-xs flex items-center space-x-3 font-bold font-mono text-white opacity-90 transition-opacity hover:opacity-100 shadow-xl">
@@ -12568,8 +12826,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           id: newId,
                           homeTeam: home,
                           awayTeam: away,
-                          homeLogo: "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&q=80&w=150",
-                          awayLogo: "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?auto=format&fit=crop&q=80&w=150",
+                          homeLogo: "/movie_arena_icon.webp",
+                          awayLogo: "/movie_arena_icon.webp",
                           homeScore: 0,
                           awayScore: 0,
                           minute: 1,
@@ -12818,7 +13076,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             {isTv ? (
                               <div className="flex items-center justify-between py-1">
                                 <div className="flex items-center space-x-2.5">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-7 h-7 rounded-lg object-cover border border-white/10 shadow" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-7 h-7 rounded-lg object-cover border border-white/10 shadow" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
                                   <div className="text-left">
                                     <p className="font-extrabold text-white text-xs">{match.homeTeam} HD</p>
                                     <p className="text-[9.5px] text-zinc-500 font-mono font-bold leading-tight uppercase">{match.awayTeam}</p>
@@ -12831,7 +13089,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             ) : (
                               <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center space-x-1.5 max-w-[45%] truncate">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
                                   <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.homeTeam}</span>
                                 </div>
                                 
@@ -12843,7 +13101,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                                 <div className="flex items-center space-x-1.5 max-w-[45%] truncate justify-end">
                                   <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.awayTeam}</span>
-                                  <img src={match.awayLogo} alt={match.awayTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                                  <img src={match.awayLogo} alt={match.awayTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
                                 </div>
                               </div>
                             )}
@@ -12914,15 +13172,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* DEDICATED LIVE TV CHANNELS TAB */}
         {activeTab === "channels" && (() => {
           const fallbackChannels = [
+            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://citizen.digital/tv/citizen-tv-15" },
+            { id: "inooro_tv_ke", name: "Inooro TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-            { id: "ppp_tv_kenya", name: "PPP TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "Entertainment", logo: "/movie_arena_logo.png", streamUrl: "https://video.pppfan.com/hls/master.m3u8" },
-            { id: "morning_cloud_ke", name: "Morning Cloud TV Kenya", group: "Kenyan Live TV", category: "Entertainment", logo: "/movie_arena_logo.png", streamUrl: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8" },
-            { id: "akili_kids_ke", name: "Akili Kids! TV Kenya", group: "Kids & Family", category: "Kids", logo: "/movie_arena_logo.png", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
-            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
-            { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_logo.png", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
-            { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7 (1080p)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_logo.png", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8" },
-            { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_logo.png", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
+            { id: "kameme_tv_ke", name: "Kameme TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8" },
+            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
+            { id: "akili_kids_ke", name: "Akili Kids! TV Kenya", group: "Kids & Family", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
+            { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
+            { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
+            { id: "cnn_international_live", name: "CNN International Live HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://turnerlive.warnermediacdn.com/hls/live/586495/cnngo/cnn_slate/VIDEO_0_3564000.m3u8" },
+            { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7 (English)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8" },
+            { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
           ];
           const sourceList = iptvChannels.length > 0 ? iptvChannels : (premiumVipChannels.length > 0 ? premiumVipChannels : fallbackChannels);
           const filteredChannels = sourceList.filter((c: any) => {
@@ -12946,10 +13206,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-white/10 pb-4">
                 <div>
                   <h3 className="text-xl sm:text-2xl font-black font-display tracking-tight text-white">
-                    Live TV
+                    Live TV Channels
                   </h3>
                   <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                    Kenyan broadcasts and verified international channels across News, Kids, Movies, Documentaries, Music, and Sports.
+                    1. Pick a country or genre on the right &middot; 2. Tap any channel to watch &middot; 3. Switch Server 1/2/3 or Direct/Cloud mode if needed.
                   </p>
                 </div>
                 <span className="text-xs font-mono text-zinc-400 shrink-0">
@@ -12971,10 +13231,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           </div>
                         )}
                         <div key={`${activeChannel.id || "chan"}-${activeStreamUrl}`} className="w-full h-full">
-                          <SportStreamPlayer
-                            url={activeStreamUrl || "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"}
-                            title={String(activeChannel.name || "Live TV Channel")}
-                          />
+                          <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-amber-400" /></div>}>
+                            <SportStreamPlayer
+                              url={activeStreamUrl || "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"}
+                              title={String(activeChannel.name || "Live TV Channel")}
+                            />
+                          </Suspense>
                         </div>
                       </div>
 
@@ -12983,11 +13245,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
                             <img
-                              src={activeChannel.logo || "/movie_arena_logo.png"}
+                              src={activeChannel.logo || "/movie_arena_icon.webp"}
                               alt=""
                               className="w-10 h-10 rounded-xl border border-white/10 bg-zinc-900 object-cover shrink-0"
                               referrerPolicy="no-referrer"
-                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }}
+                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
                             />
                             <div className="min-w-0">
                               <h4 className="text-sm sm:text-base font-black text-white truncate">{activeChannel.name}</h4>
@@ -13121,10 +13383,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       { id: "KE", label: "Kenya" },
                       { id: "US", label: "USA" },
                       { id: "UK", label: "UK" },
+                      { id: "CA", label: "Canada" },
+                      { id: "AU", label: "Australia" },
                       { id: "NG", label: "Nigeria" },
                       { id: "ZA", label: "South Africa" },
+                      { id: "FR", label: "France" },
+                      { id: "DE", label: "Germany" },
                       { id: "IN", label: "India" },
-                      { id: "FR", label: "France" }
+                      { id: "KR", label: "Korea" },
+                      { id: "TR", label: "Turkey" },
+                      { id: "AE", label: "Middle East" },
+                      { id: "INT", label: "Global" }
                     ].map((item) => {
                       const active = selectedIptvCountry === item.id;
                       return (
@@ -13187,25 +13456,28 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <p className="text-xs font-semibold mt-2">No channels matched that filter</p>
                       </div>
                     ) : (
-                      filteredChannels.map((chan: any, idx: number) => {
+                      <>
+                      {filteredChannels.slice(0, channelsVisibleLimit).map((chan: any, idx: number) => {
                         const isActive = activeChannel?.id === chan.id;
                         return (
                           <button
                             key={`${chan.id}-${idx}`}
                             type="button"
                             onClick={() => handleSelectLiveChannel(chan, true)}
-                            className={`w-full min-h-[50px] px-3 py-2 rounded-xl text-left border transition-colors flex items-center gap-3 cursor-pointer ${
+                            className={`poster-card-opt w-full min-h-[50px] px-3 py-2 rounded-xl text-left border transition-colors flex items-center gap-3 cursor-pointer ${
                               isActive
                                 ? "bg-amber-500/15 border-amber-500/50 text-white"
                                 : "bg-black/40 hover:bg-white/5 border-white/5 hover:border-white/15 text-zinc-200"
                             }`}
                           >
                             <img
-                              src={chan.logo || "/movie_arena_logo.png"}
+                              src={chan.logo || "/movie_arena_icon.webp"}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               className="w-8 h-8 rounded-lg object-cover bg-zinc-900 border border-white/10 shrink-0 pointer-events-none"
                               referrerPolicy="no-referrer"
-                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }}
+                              onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
                             />
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-bold truncate">{chan.name}</p>
@@ -13218,7 +13490,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             )}
                           </button>
                         );
-                      })
+                      })}
+                      {filteredChannels.length > channelsVisibleLimit && (
+                        <button
+                          type="button"
+                          onClick={() => setChannelsVisibleLimit((prev) => prev + 30)}
+                          className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-white/5 hover:bg-amber-500 hover:text-black border border-white/10 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
+                        >
+                          Show More Channels ({filteredChannels.length - channelsVisibleLimit} more)
+                        </button>
+                      )}
+                      </>
                     )}
                   </div>
 
@@ -13270,7 +13552,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               name: nameInp.value.trim(),
                               group: groupInp?.value.trim() || "Custom",
                               category: groupInp?.value.trim() || "Entertainment",
-                              logo: "/movie_arena_logo.png",
+                              logo: "/movie_arena_icon.webp",
                               streamUrl: validatedUrl,
                               servers: { server1: validatedUrl }
                             };
@@ -13301,6 +13583,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             onPlayMovie={handlePlayMovie} 
             moviesList={movies} 
             initialRoomId={typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("room") || undefined) : undefined}
+            onConnectTvCode={(code) => {
+              setTvPairCode(code);
+              setTvRemotePinInput(code);
+              setIsTvConnected(true);
+              setConnectedTvRole("remote");
+              setConnectedTvName(`Smart TV #${code}`);
+              setActiveTab("cast");
+            }}
+            onOpenTvGuide={() => {
+              setActiveTab("cast");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
           />
         )}
 
@@ -13406,13 +13700,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         } as any)}
                         className="bg-black/50 border border-amber-500/20 hover:border-amber-400 rounded-xl p-2 cursor-pointer relative group transition-all"
                       >
-                        <div className="aspect-[16/10] rounded-lg overflow-hidden border border-white/10 mb-1.5 relative bg-black">
+                        <div className="aspect-[16/10] rounded-lg overflow-hidden border border-white/10 mb-1.5 relative" style={getPosterFallbackGradient(item.title)}>
+                          <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-amber-200 pointer-events-none">
+                            {item.title}
+                          </div>
                           <img
-                            src={item.thumbnail || item.poster_path || "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"}
+                            src={resolvePosterUrl(item.thumbnail || item.poster_path, "w342") || buildProxyMediaImageUrl({ title: item.title, mediaType: "movie", id: item.id, size: "w342" })}
                             alt={item.title}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                          <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
+                            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: "movie", id: item.id, size: "w342", fallbackPath: item.thumbnail || item.poster_path })}
+                          />
+                          <div className="absolute inset-0 z-[2] bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
                             <div className="w-8 h-8 rounded-full bg-amber-500 text-black flex items-center justify-center shadow-lg">
                               <Play className="w-4 h-4 fill-black ml-0.5" />
                             </div>
@@ -13640,14 +13939,20 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         >
                           <div 
                             onClick={() => handlePlayLocalMovie(lm)}
-                            className="relative aspect-[16/10] overflow-hidden rounded-xl bg-neutral-950 cursor-pointer"
+                            className="relative aspect-[16/10] overflow-hidden rounded-xl cursor-pointer"
+                            style={getPosterFallbackGradient(lm.title)}
                           >
+                            <div className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs font-bold text-amber-200 pointer-events-none">
+                              {lm.title}
+                            </div>
                             <img
-                              src={lm.thumbnail}
+                              src={lm.thumbnail || buildProxyMediaImageUrl({ title: lm.title, mediaType: "movie", id: lm.id, size: "w342" })}
                               alt={lm.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                            <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
+                              className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              onError={(e) => handleMediaImageError(e, { title: lm.title, mediaType: "movie", id: lm.id, size: "w342" })}
+                            />
+                            <div className="absolute inset-0 z-[2] bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
                               <div className="w-12 h-12 bg-amber-500 rounded-full flex items-center justify-center text-black shadow-lg shadow-amber-500/50 group-hover:scale-110 transition-transform">
                                 <Play className="w-6 h-6 fill-black ml-0.5" />
                               </div>
@@ -13774,15 +14079,212 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           );
         })()}
 
-        {/* MOVIES TAB */}
-        {activeTab === "movies" && (
-          <div className="space-y-8 animate-fadeIn">
-            {/* 3D ANIMATED CINEMA SEARCH BAR */}
+        {/* MOVIES & ARENA HOME TAB */}
+        {activeTab === "movies" && (() => {
+          const topMatch = orderedMatches[0];
+          const isDefaultHome = !searchQuery.trim() && !activeMovieGenre && activeMovieSort === "";
+          const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
+            { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://citizen.digital/tv/citizen-tv-15" },
+            { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
+            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
+            { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV HD", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "nickelodeon_live_hd", name: "Nickelodeon USA (EN)", shortLabel: "Nickelodeon", badge: "NICK EN", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
+            { id: "bbc_news_world", name: "BBC World News", shortLabel: "BBC World", badge: "BBC", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" }
+          ]);
+
+          return (
+          <div className="space-y-7 animate-fadeIn">
+            {/* Focused Search / Filter Back-to-Home Banner when browsing a query or filter on Home */}
+            {!isDefaultHome && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#101826] border border-cyan-500/25 rounded-2xl px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setDebouncedSearchQuery("");
+                      setActiveMovieGenre("");
+                      setActiveMovieSort("");
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-cyan-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGoHome}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-amber-500 hover:text-slate-950 border border-white/10 text-amber-300 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>Home</span>
+                  </button>
+                  <span className="text-slate-300 font-medium truncate">
+                    {searchQuery.trim()
+                      ? `Search Results for "${searchQuery.trim()}"`
+                      : activeMovieSort === "latest"
+                        ? "Latest 2025/2026 Releases"
+                        : `Category Filter: ${activeMovieGenre}`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* INTERACTIVE MOVIE ARENA & JOSEPHINE TECHNOLOGIES MULTI-GENRE HERO CAROUSEL */}
+            {isDefaultHome && (
+              <HeroShowcaseCarousel
+                slides={heroSlides}
+                isActive={isDefaultHome}
+                onPoolCycle={handleHeroPoolCycle}
+                slideBackdropSize={slideBackdropSize}
+                isDataSaver={isDataSaver}
+              />
+            )}
+
+            {/* BENTO DISCOVERY ROW: LIVE SPORTS + KENYAN & WORLD LIVE TV */}
+            {isDefaultHome && (
+              <section className="home-section-opt grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch text-left">
+                {/* Live Sports & Matches Card */}
+                <div className="lg:col-span-4 bg-[#101826] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm sm:text-base font-display font-bold text-white">Live Sports &amp; Matches</h2>
+                    <button
+                      type="button"
+                      onClick={() => switchTabWithAnimation("football_center")}
+                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      See All
+                    </button>
+                  </div>
+
+                  {topMatch ? (
+                    <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#0a0f18] p-4 flex-1 flex flex-col justify-between min-h-[168px]">
+                      <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/15 via-transparent to-emerald-500/10 pointer-events-none" />
+                      <div className="relative z-10 flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-black uppercase tracking-wider">
+                          {topMatch.status === "LIVE" ? "LIVE" : topMatch.status || "MATCH"}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-400 truncate">
+                          {topMatch.league}
+                        </span>
+                      </div>
+
+                      <div className="relative z-10 py-2 space-y-1">
+                        <p className="text-xs sm:text-sm font-bold text-white leading-snug">
+                          {topMatch.homeTeam} <span className="text-cyan-400 font-mono">vs</span> {topMatch.awayTeam}
+                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xl font-display font-black text-white tabular-nums">
+                            {topMatch.homeScore ?? 0} - {topMatch.awayScore ?? 0}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveLiveMatch(topMatch);
+                              switchTabWithAnimation("football_center");
+                            }}
+                            className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-lg cursor-pointer transition-colors"
+                          >
+                            Stream Now
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="relative z-10 text-[11px] text-slate-400 truncate">
+                        {topMatch.gameTime || topMatch.tvChannel || "Premier Live Football Match"}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-white/10 bg-[#0a0f18] p-4 flex items-center justify-between">
+                      <span className="text-xs text-slate-300">Open Live Match Center</span>
+                      <button
+                        type="button"
+                        onClick={() => switchTabWithAnimation("football_center")}
+                        className="px-3 py-1.5 bg-cyan-500 text-slate-950 font-bold text-xs rounded-lg cursor-pointer"
+                      >
+                        Open
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Kenyan & International Live TV Card */}
+                <div className="lg:col-span-8 bg-[#101826] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm sm:text-base font-display font-bold text-white">Kenyan &amp; International Live TV</h2>
+                    <button
+                      type="button"
+                      onClick={() => switchTabWithAnimation("channels")}
+                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      See All
+                    </button>
+                  </div>
+
+                  {/* Quick Channel Network Strip */}
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                    {quickLiveChannels.slice(0, 6).map((ch: any, idx: number) => (
+                      <button
+                        key={`bento-chan-logo-${ch.id || idx}`}
+                        type="button"
+                        onClick={() => {
+                          handleSelectLiveChannel(ch, false);
+                          switchTabWithAnimation("channels");
+                        }}
+                        className={`shrink-0 px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer bg-[#0a0f18] hover:bg-[#152033] min-w-[96px] ${
+                          idx === 0 ? "border-red-500/70" : "border-white/10 hover:border-cyan-400/50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 mb-1">
+                          <span className="text-[11px] font-display font-black text-white uppercase tracking-tight truncate">
+                            {ch.badge || ch.shortLabel || String(ch.name || "TV").split(" ")[0]}
+                          </span>
+                          <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-400 text-[8px] font-black">LIVE</span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 truncate">{ch.name}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Compact Live Broadcast Preview Tiles */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {quickLiveChannels.slice(0, 4).map((ch: any, idx: number) => (
+                      <button
+                        key={`bento-chan-tile-${ch.id || idx}`}
+                        type="button"
+                        onClick={() => {
+                          handleSelectLiveChannel(ch, false);
+                          switchTabWithAnimation("channels");
+                        }}
+                        className="group relative aspect-video rounded-xl overflow-hidden border border-white/10 hover:border-cyan-400/60 bg-[#0a0f18] p-2.5 flex flex-col justify-between text-left cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[9px] font-black uppercase">
+                            LIVE
+                          </span>
+                          <Tv className="w-3.5 h-3.5 text-cyan-400 opacity-80 group-hover:opacity-100" />
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-bold text-white truncate group-hover:text-cyan-300 transition-colors">
+                            {ch.name}
+                          </p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {ch.category || ch.group || "Live Broadcast"}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* CLEAN CINEMA SEARCH & QUICK KEYWORDS BAR */}
             <Section3DSearchBar
               sectionId="movies"
-              title="Hollywood & Cinema Movie Vault 🎬"
-              subtitle="Search trending blockbusters, zombie hits, action, Marvel MCU, sci-fi, horror, and classic movies"
-              placeholder="Search movies by title, actor, or genre (e.g., Avengers, John Wick, Spider-Man, The Ecstasy of Faking It)..."
+              title="Hollywood & Cinema Movie Vault"
+              subtitle="Search trending blockbusters, series, stars, or genres across 4K streams"
+              placeholder="Search movies by title, actor, or genre (e.g., Avengers, John Wick, Spider-Man)..."
               value={searchQuery}
               onChange={(val) => setSearchQuery(val)}
               onSubmit={(val) => handleInstantSearch(val, "movies")}
@@ -13791,35 +14293,34 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               onStartVoice={() => startVoiceSearch("movies")}
               quickKeywords={[
                 { label: "Trending 2026", query: "2026" },
-                { label: "✨ Black Stars & Tyler Perry", query: "Tyler Perry" },
-                { label: "🧟 Zombie Hits", query: "Zombie" },
-                { label: "The Ecstasy of Faking It", query: "The Ecstasy of Faking It" },
+                { label: "Black Stars", query: "Tyler Perry" },
+                { label: "Zombie Hits", query: "Zombie" },
                 { label: "Avengers", query: "Avengers" },
                 { label: "John Wick", query: "John Wick" },
                 { label: "Action", query: "Action" },
                 { label: "Horror", query: "Horror" },
                 { label: "Sci-Fi", query: "Sci-Fi" }
               ]}
-              badgeLabel="4K / 1080p Cinema"
+              badgeLabel="4K Cinema"
             />
 
             {/* Quick Movie Category & Genre Filter Chips */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none text-xs">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
               {[
-                { id: "", label: "🍿 All Movies", sort: "" },
-                { id: "black_movies", label: "✨ Black Movies & Stars", sort: "" },
-                { id: "zombie", label: "🧟 Zombie & Undead", sort: "" },
-                { id: "", label: "⚡ Latest 2025/2026", sort: "latest" },
-                { id: "highschool", label: "🎒 High School & Teen", sort: "" },
-                { id: "marvel", label: "🦸 Marvel MCU", sort: "" },
-                { id: "dc", label: "🦇 DC Universe", sort: "" },
-                { id: "28|878", label: "🚀 Sci-Fi & Future", sort: "" },
-                { id: "adventure", label: "⚔️ Action & Adventure", sort: "" },
-                { id: "27", label: "👻 Horror & Thriller", sort: "" },
-                { id: "35", label: "😂 Comedy", sort: "" },
-                { id: "10749", label: "❤️ Romance & Passion", sort: "" },
-                { id: "erotic", label: "💋 Mature & Indie (Vivamax)", sort: "" },
-                { id: "kingdom", label: "👑 Medieval & Kingdom", sort: "" }
+                { id: "", label: "All Movies", sort: "" },
+                { id: "black_movies", label: "Black Cinema", sort: "" },
+                { id: "zombie", label: "Zombie & Undead", sort: "" },
+                { id: "", label: "Latest 2025/2026", sort: "latest" },
+                { id: "highschool", label: "High School & Teen", sort: "" },
+                { id: "marvel", label: "Marvel MCU", sort: "" },
+                { id: "dc", label: "DC Universe", sort: "" },
+                { id: "28|878", label: "Sci-Fi & Future", sort: "" },
+                { id: "adventure", label: "Action & Adventure", sort: "" },
+                { id: "27", label: "Horror & Thriller", sort: "" },
+                { id: "35", label: "Comedy", sort: "" },
+                { id: "10749", label: "Romance", sort: "" },
+                { id: "erotic", label: "Mature & Indie", sort: "" },
+                { id: "kingdom", label: "Medieval & Kingdom", sort: "" }
               ].map((pill) => {
                 const isActive = (pill.sort === "latest" && activeMovieSort === "latest") ||
                                  (pill.sort === "" && pill.id === activeMovieGenre && activeMovieSort !== "latest");
@@ -13835,14 +14336,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         setActiveMovieSort("");
                       }
                     }}
-                    className={`px-3.5 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center space-x-1.5 ${
+                    className={`px-3.5 py-1.5 rounded-xl font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
                       isActive
-                        ? pill.id === "black_movies"
-                          ? "bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-lg shadow-amber-500/40 scale-105 font-black ring-1 ring-amber-300"
-                          : pill.id === "zombie"
-                          ? "bg-emerald-500 text-black shadow-lg shadow-emerald-500/30 scale-105"
-                          : "bg-amber-500 text-black shadow-lg shadow-amber-500/30 scale-105"
-                        : "bg-neutral-900/80 hover:bg-neutral-800 text-zinc-300 hover:text-white border border-white/10"
+                        ? "bg-cyan-500 text-slate-950 font-bold"
+                        : "bg-[#101826] hover:bg-[#152033] text-slate-300 hover:text-white border border-white/10"
                     }`}
                   >
                     <span>{pill.label}</span>
@@ -13853,24 +14350,21 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* TRACKED PROGRAMMES STATUS DASHBOARD */}
             {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && (
-              <div className="bg-neutral-950/40 p-4 border border-amber-500/10 rounded-2xl space-y-3 animate-fadeIn">
+              <div className="bg-[#101826] p-4 border border-white/10 rounded-2xl space-y-3 animate-fadeIn">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                    </span>
+                    <span className="h-2 w-2 rounded-full bg-amber-400"></span>
                     <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-amber-400">
-                      🔔 Active Watchlist & Programme Tracker ({trackedProgrammes.length})
+                      Watchlist &amp; Saved Tracker ({trackedProgrammes.length})
                     </h4>
                   </div>
 
                   <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold">
-                    <span className="text-zinc-500 uppercase mr-0.5">Sort:</span>
+                    <span className="text-slate-400 uppercase mr-0.5">Sort:</span>
                     <button
                       onClick={() => handleWatchlistSortChange("recent")}
-                      className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "recent" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
+                      className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                        watchlistSortOrder === "recent" ? "bg-cyan-500 text-slate-950 font-extrabold" : "text-slate-300 hover:text-white bg-white/5"
                       }`}
                       title="Sort by Most Recent"
                     >
@@ -13878,8 +14372,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </button>
                     <button
                       onClick={() => handleWatchlistSortChange("az")}
-                      className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "az" ? "bg-amber-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
+                      className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                        watchlistSortOrder === "az" ? "bg-cyan-500 text-slate-950 font-extrabold" : "text-slate-300 hover:text-white bg-white/5"
                       }`}
                       title="Sort A-Z"
                     >
@@ -13887,12 +14381,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </button>
                     <button
                       onClick={() => handleWatchlistSortChange("rating")}
-                      className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "rating" ? "bg-amber-400 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
+                      className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                        watchlistSortOrder === "rating" ? "bg-cyan-500 text-slate-950 font-extrabold" : "text-slate-300 hover:text-white bg-white/5"
                       }`}
                       title="Sort by Rating"
                     >
-                      ⭐ Rating
+                      ★ Rating
                     </button>
                   </div>
                 </div>
@@ -13920,24 +14414,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           handleSelectMovie(item as any);
                         }
                       }}
-                      className="bg-black/30 border border-white/5 hover:border-amber-500/30 rounded-xl p-2 cursor-pointer relative group transition-all"
+                      className="bg-[#0a0f18] border border-white/10 hover:border-cyan-400/50 rounded-xl p-2 cursor-pointer relative group transition-colors"
                     >
-                      {/* Floating Indicator */}
-                      <div className={`absolute top-1.5 left-1.5 text-black text-[7.5px] font-mono font-extrabold uppercase px-1 rounded z-10 shadow ${
-                        item.media_type === "swahili" ? "bg-amber-400" : "bg-amber-500/90"
+                      <div className={`absolute top-1.5 left-1.5 text-slate-950 text-[7.5px] font-mono font-extrabold uppercase px-1 rounded z-10 shadow ${
+                        item.media_type === "swahili" ? "bg-amber-400" : "bg-cyan-400"
                       }`}>
-                        {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Live Tracking"}
+                        {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Saved"}
                       </div>
-                      <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative">
+                      <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/10 mb-1.5 relative" style={getPosterFallbackGradient(item.title)}>
+                        <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-slate-200 pointer-events-none">
+                          {item.title}
+                        </div>
                         <img 
-                          src={item.thumbnail || (item.poster_path?.startsWith("http") ? item.poster_path : item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80")} 
+                          src={resolvePosterUrl(item.thumbnail || item.poster_path, "w185") || buildProxyMediaImageUrl({ title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185" })} 
                           alt={item.title} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185", fallbackPath: item.poster_path })}
+                        />
                       </div>
-                      <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-amber-400 transition-colors leading-tight">
+                      <h5 className="text-[10px] text-slate-200 font-bold truncate group-hover:text-cyan-400 transition-colors leading-tight">
                         {item.title}
                       </h5>
-                      <span className="text-[8px] font-mono uppercase bg-white/5 text-gray-400 px-1 rounded block w-fit mt-0.5">
+                      <span className="text-[8px] font-mono uppercase bg-white/5 text-slate-400 px-1 rounded block w-fit mt-0.5">
                         {item.media_type === "swahili" ? `${item.dj || "DJ"} Swahili` : item.media_type === "tv" ? "TV Series" : "Movie"}
                       </span>
                     </div>
@@ -13948,38 +14449,46 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
             {/* ACTOR SEARCH SPOTLIGHT */}
             {searchedActor && (
-              <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-amber-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/5 rounded-full blur-[100px] pointer-events-none"></div>
+              <div className="bg-[#101826] border border-cyan-500/25 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
                 <div className="flex flex-col md:flex-row gap-6 items-start relative z-10">
                   {searchedActor.profile_path ? (
-                    <img 
-                      src={`https://image.tmdb.org/t/p/w185${searchedActor.profile_path}`} 
-                      alt={searchedActor.name} 
-                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                    <div className="relative w-20 h-20 md:w-28 md:h-28 rounded-xl border border-white/10 shadow-lg shrink-0 overflow-hidden bg-[#0a0f18] flex items-center justify-center">
+                      <span className="text-2xl pointer-events-none">👤</span>
+                      <img 
+                        src={`https://image.tmdb.org/t/p/w185${searchedActor.profile_path}`} 
+                        alt={searchedActor.name} 
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                      />
+                    </div>
                   ) : (
-                    <div className="w-20 h-20 md:w-28 md:h-28 bg-neutral-900 border border-white/5 rounded-xl flex items-center justify-center shrink-0 text-2xl">
+                    <div className="w-20 h-20 md:w-28 md:h-28 bg-[#0a0f18] border border-white/10 rounded-xl flex items-center justify-center shrink-0 text-2xl">
                       👤
                     </div>
                   )}
                   <div className="flex-1 space-y-1.5">
-                    <span className="text-[9px] uppercase font-mono tracking-widest bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded font-extrabold">
-                      🌟 Actor Showcase
+                    <span className="text-[9px] uppercase font-mono tracking-widest bg-amber-500/15 border border-amber-500/30 text-amber-400 px-2 py-0.5 rounded font-extrabold">
+                      Actor Showcase
                     </span>
                     <h3 className="text-xl md:text-2xl font-black font-display text-white leading-none">
                       {searchedActor.name}
                     </h3>
-                    <p className="text-[10px] text-gray-400 font-mono">
+                    <p className="text-[10px] text-slate-400 font-mono">
                       Popularity: <span className="text-amber-400 font-bold">{searchedActor.popularity?.toFixed(1) || "88.0"}</span>
                     </p>
-                    <p className="text-[11px] text-gray-500 leading-relaxed max-w-xl">
-                      Dossier of works featuring <strong>{searchedActor.name}</strong> as cast. Select any item to play:
+                    <p className="text-[11px] text-slate-400 leading-relaxed max-w-xl">
+                      Titles featuring <strong>{searchedActor.name}</strong>. Select any card to play:
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-4 border-t border-white/5 pt-4">
-                  <div className="flex overflow-x-auto gap-3.5 pb-2 pt-1 scrollbar-thin scrollbar-thumb-neutral-800 scrollbar-track-transparent">
-                    {actorCredits.map((item) => (
+                <div className="mt-4 border-t border-white/10 pt-4">
+                  <div className="flex overflow-x-auto gap-3.5 pb-2 pt-1 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
+                    {actorCredits.map((item) => {
+                      const creditTitle = item.title || item.name || "Featured Title";
+                      const creditSrc = resolvePosterUrl(item.poster_path || (item as any).backdrop_path, "w185") || buildProxyMediaImageUrl({ title: creditTitle, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185" });
+                      return (
                       <div 
                         key={`${item.media_type}-${item.id}`}
                         className="flex-shrink-0 w-24 group relative cursor-pointer"
@@ -13991,39 +14500,60 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           }
                         }}
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-amber-400/40 transition-all duration-300">
+                        <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/10 group-hover:border-cyan-400/50 transition-colors" style={getPosterFallbackGradient(creditTitle)}>
+                          <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[9px] font-bold text-slate-200 pointer-events-none">
+                            {creditTitle}
+                          </div>
                           <img 
-                            src={item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=400&q=80"} 
-                            alt={item.title || item.name} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                            src={creditSrc} 
+                            alt={creditTitle} 
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => handleMediaImageError(e, { title: creditTitle, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185", fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
                         </div>
-                        <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-amber-400 transition-colors leading-tight">
-                          {item.title || item.name}
+                        <h5 className="text-[9px] text-slate-300 font-bold mt-1 truncate group-hover:text-cyan-400 transition-colors leading-tight">
+                          {creditTitle}
                         </h5>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Row Header */}
-            <div className="flex items-center justify-between border-b border-white/5 pb-3">
-              <div className="flex items-center space-x-2">
-                <div className="w-1 h-5 bg-amber-500 rounded-full"></div>
-                <h3 className="text-lg font-bold font-display uppercase tracking-wider">Premium Full Movies Catalog</h3>
-                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-2.5 py-0.5 rounded-full font-bold ml-2">TMDB Sync</span>
+            {/* Trending Movies & Series Header */}
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-1 h-5 bg-cyan-400 rounded-full"></div>
+                <h3 className="text-base sm:text-lg font-bold font-display tracking-tight text-white">Trending Movies &amp; Series</h3>
               </div>
-              <p className="text-xs text-gray-500 font-mono">Showing {movies.length} blockbuster tags</p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeMovieSort || activeMovieGenre) {
+                    setActiveMovieGenre("");
+                    setActiveMovieSort("");
+                  } else {
+                    loadMoreMovies();
+                  }
+                }}
+                className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+              >
+                {activeMovieSort || activeMovieGenre ? "Reset Filter" : `${movies.length} Titles · Load More`}
+              </button>
             </div>
 
-            {/* Active Filter Indicator (Managed via Header Filters Dropdown) */}
+            {/* Active Filter Indicator */}
             {(activeMovieSort === "latest" || activeMovieGenre) && (
-              <div className="flex items-center justify-between bg-neutral-950/70 border border-amber-500/30 p-3 rounded-2xl">
+              <div className="flex items-center justify-between bg-[#101826] border border-cyan-500/30 p-3 rounded-2xl">
                 <div className="flex items-center space-x-2">
-                  <Filter className="w-4 h-4 text-amber-400 animate-pulse" />
-                  <span className="text-xs text-amber-300 font-mono font-bold">
-                    Active Filter: <strong className="text-white uppercase">{activeMovieSort === "latest" ? "⚡ Latest 2025/2026 Hits" : activeMovieGenre === "black_movies" ? "✨ Black Movies & Stars (Tyler Perry, Denzel & Black Cinema)" : `Genre (${activeMovieGenre})`}</strong>
+                  <Filter className="w-4 h-4 text-cyan-400" />
+                  <span className="text-xs text-slate-300 font-mono font-bold">
+                    Active Filter: <strong className="text-white uppercase">{activeMovieSort === "latest" ? "Latest 2025/2026 Hits" : activeMovieGenre === "black_movies" ? "Black Movies & Stars" : `Genre (${activeMovieGenre})`}</strong>
                   </span>
                 </div>
                 <button
@@ -14031,7 +14561,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     setActiveMovieGenre("");
                     setActiveMovieSort("");
                   }}
-                  className="px-3 py-1 bg-amber-500/20 hover:bg-amber-500 border border-amber-500/30 text-amber-300 hover:text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+                  className="px-3 py-1 bg-cyan-500/15 hover:bg-cyan-500 border border-cyan-500/30 text-cyan-300 hover:text-slate-950 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                 >
                   Reset Filter ×
                 </button>
@@ -14041,69 +14571,66 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             {/* Movies Grid */}
             {isMoviesLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <Loader2 className="w-8 h-8 text-red-600 animate-spin" />
-                <p className="text-xs text-gray-400 font-mono mr-2">Locating raw high quality links...</p>
+                <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+                <p className="text-xs text-slate-400 font-mono">Loading movie catalog...</p>
               </div>
             ) : movies.length === 0 ? (
               <div className="space-y-6">
                 {searchQuery.trim() !== "" && tvShows.length > 0 ? (
                   <div className="space-y-4 text-left animate-fadeIn">
-                    <div className="p-4 bg-neutral-900/40 border border-amber-500/30 rounded-2xl flex items-center justify-between flex-wrap gap-2">
+                    <div className="p-4 bg-[#101826] border border-cyan-500/30 rounded-2xl flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <Tv className="w-5 h-5 text-amber-400 animate-pulse" />
+                        <Tv className="w-5 h-5 text-cyan-400" />
                         <div>
                           <h4 className="text-sm font-bold text-white font-display">
-                            📺 Found {tvShows.length} TV Series matching "{searchQuery}"
+                            Found {tvShows.length} TV Series matching "{searchQuery}"
                           </h4>
-                          <p className="text-[11px] text-amber-300">
-                            Looking for a series? Stream all seasons & episodes below with 1-click:
+                          <p className="text-[11px] text-slate-300">
+                            Stream all seasons &amp; episodes below:
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setActiveTab("tv")}
-                        className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-md"
+                        className="px-3.5 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-xl transition-colors cursor-pointer shadow-md"
                       >
-                        Open in TV Shows Tab →
+                        Open in TV Shows →
                       </button>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {tvShows.map((show) => {
-                        const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
+                        const showTitle = show.name || show.title || "Series";
+                        const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
                         return (
                         <div
                           key={`movie-fallback-tv-${show.id}`}
                           onClick={() => handleSelectTvShow(show)}
-                          className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400/40 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                          className="poster-card-opt group bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
-                          <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
-                            {posterUrl ? (
-                              <img
-                                src={posterUrl}
-                                alt={show.name || show.title}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                                {show.name || show.title}
-                              </div>
-                            )}
-                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
-                              <span>TV</span>
+                          <div className="relative aspect-[2/3] bg-[#0a0f18]" style={getPosterFallbackGradient(showTitle)}>
+                            <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-slate-200 pointer-events-none">
+                              {showTitle}
+                            </div>
+                            <img
+                              src={posterUrl}
+                              alt={showTitle}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="relative z-[1] w-full h-full object-cover"
+                              onError={(e) => handleMediaImageError(e, { title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize, fallbackPath: (show as any).backdrop_path || show.poster_path })}
+                            />
+                            <div className="absolute top-2 right-2 z-[2] bg-[#0a0f18]/85 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                             </div>
                           </div>
                           <div className="p-3 space-y-1">
-                            <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{show.name || show.title}</h4>
-                            <p className="text-[10px] text-gray-400 font-mono flex items-center justify-between">
+                            <h4 className="text-xs font-bold line-clamp-1 group-hover:text-cyan-400 transition-colors">{showTitle}</h4>
+                            <p className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
                               <span>{show.first_air_date ? show.first_air_date.split("-")[0] : "Series"}</span>
-                              <span className="text-[9px] uppercase tracking-widest text-amber-400 font-bold">Watch Now 📺</span>
+                              <span className="text-[9px] uppercase tracking-widest text-cyan-400 font-bold">Series</span>
                             </p>
                           </div>
                         </div>
@@ -14112,183 +14639,213 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
                   </div>
                 ) : (
-                  <div className="text-center py-16 bg-white/5 border border-white/5 rounded-2xl">
-                    <Film className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-                    <p className="text-gray-300 text-sm font-bold">No titles matched your search query</p>
-                    <p className="text-gray-500 text-xs mt-1">Try typing another movie or series name (e.g., "The Night Agent", "Avengers", "You", "Avatar")</p>
+                  <div className="text-center py-16 bg-[#101826] border border-white/10 rounded-2xl">
+                    <Film className="w-12 h-12 text-slate-500 mx-auto mb-3" />
+                    <p className="text-slate-200 text-sm font-bold">No titles matched your search query</p>
+                    <p className="text-slate-400 text-xs mt-1">Try typing another movie or series name (e.g., "Avengers", "Ginny", "Dexter", "Avatar")</p>
                   </div>
                 )}
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                  {movies.map((movie) => {
-                    const isTvItem = isLikelyTvShow(movie);
-                    const displayTitle = movie.title || (movie as any).name || "Untitled";
-                    const displayDate = movie.release_date || (movie as any).first_air_date || "";
-                    const isPinned = trackedProgrammes.some(p => String(p.id) === String(movie.id));
-                    const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
+                {(() => {
+                  const shouldCapMobileHome = isDefaultHome && isMobileDevice() && !showAllHomeMovies;
+                  const visibleHomeMovies = shouldCapMobileHome ? movies.slice(0, 12) : movies;
+                  const hasHiddenHomeMovies = visibleHomeMovies.length < movies.length;
 
-                    return (
-                      <div 
-                        key={`${isTvItem ? "tv" : "mv"}-${movie.id}`} 
-                        onClick={() => handleSelectMovie(movie)}
-                        className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
-                      >
-                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(displayTitle)}>
-                          {posterUrl ? (
-                            <img 
-                              src={posterUrl} 
-                              alt={displayTitle}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
+                        {visibleHomeMovies.map((movie) => {
+                          const isTvItem = isLikelyTvShow(movie);
+                          return (
+                            <HomeMediaCard
+                              key={`${isTvItem ? "tv" : "mv"}-${movie.id}`}
+                              movie={movie}
+                              isTvItem={isTvItem}
+                              isPinned={trackedIdsSet.has(String(movie.id))}
+                              tmdbPosterSize={tmdbPosterSize}
+                              onSelect={stableSelectMovie}
+                              onToggleTrack={stableToggleTrack}
+                              onOpenDownload={stableOpenDownload}
                             />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                              {displayTitle}
-                            </div>
-                          )}
-                          
-                          {/* PIN / UNPIN TOGGLE BUTTON ON CARD */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTrack({
-                                id: movie.id,
-                                title: displayTitle,
-                                poster_path: movie.poster_path,
-                                media_type: isTvItem ? "tv" : "movie",
-                                rating: movie.vote_average
-                              });
-                            }}
-                            className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
-                              isPinned
-                                ? "bg-amber-500 text-black shadow-lg shadow-amber-500/40"
-                                : "bg-black/75 hover:bg-black text-zinc-300 hover:text-white border border-white/10"
-                            }`}
-                            title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
-                          >
-                            <Bookmark className={`w-3.5 h-3.5 ${isPinned ? "fill-black text-black" : ""}`} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenMediaDownload({
-                                id: String(movie.id),
-                                tmdb_id: movie.id,
-                                title: displayTitle,
-                                poster_path: movie.poster_path,
-                                media_type: isTvItem ? "tv" : "movie"
-                              });
-                            }}
-                            className="absolute top-10 left-2 p-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/40 shadow-lg transition-colors z-10 cursor-pointer"
-                            title={isTvItem ? "Download TV Series" : "Download Movie"}
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-
-                          <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
-                            <span>{isTvItem ? "TV ★" : "★"}</span>
-                            <span>{movie.vote_average ? movie.vote_average.toFixed(1) : "8.1"}</span>
-                          </div>
-                        </div>
-                        
-                        <div className="p-3.5 space-y-1">
-                          <h4 className="text-xs font-bold line-clamp-1 group-hover:text-red-500 transition-colors">{displayTitle}</h4>
-                          <p className="text-[10px] text-gray-500 font-mono flex items-center justify-between">
-                            <span>{displayDate ? displayDate.split("-")[0] : "2024"}</span>
-                            <span className={`text-[9px] uppercase tracking-widest font-bold ${isTvItem ? "text-amber-400" : "text-[#ef4444]"}`}>
-                              {isTvItem ? "TV Series" : "VIP Hub"}
-                            </span>
-                          </p>
-                        </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
 
-                {movies.length > 0 && (
-                  <div className="mt-8 flex justify-center">
-                    <button
-                      onClick={loadMoreMovies}
-                      disabled={isMoreMoviesLoading}
-                      className="px-8 py-3.5 bg-[#2a2d35]/90 hover:bg-red-600 border border-zinc-600 hover:border-red-500 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                    >
-                      {isMoreMoviesLoading ? (
-                        <>
-                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                          Ingesting streams...
-                        </>
-                      ) : (
-                        <>
-                          <span>Load More Movies 🎬</span>
-                        </>
+                      {movies.length > 0 && (
+                        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                          {hasHiddenHomeMovies && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllHomeMovies(true)}
+                              className="px-6 py-3.5 bg-[#101826] hover:bg-[#152033] text-cyan-300 border border-cyan-400/40 font-extrabold text-xs uppercase tracking-wider rounded-xl transition-colors cursor-pointer shadow-lg active:scale-95"
+                            >
+                              Show All {movies.length} Titles
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              setShowAllHomeMovies(true);
+                              loadMoreMovies();
+                            }}
+                            disabled={isMoreMoviesLoading}
+                            className="px-8 py-3.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs uppercase tracking-wider rounded-xl transition-colors cursor-pointer shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                          >
+                            {isMoreMoviesLoading ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Loading more titles...</span>
+                              </>
+                            ) : (
+                              <span>Load More Movies</span>
+                            )}
+                          </button>
+                        </div>
                       )}
-                    </button>
-                  </div>
+                    </>
+                  );
+                })()}
+
+                {/* TOP MUSIC & AUDIO BENTO ROW */}
+                {isDefaultHome && (
+                  <section className="home-section-opt pt-4 border-t border-white/10 space-y-3 text-left">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base sm:text-lg font-display font-bold text-white">Top Music &amp; Audio</h3>
+                      <button
+                        type="button"
+                        onClick={() => switchTabWithAnimation("music")}
+                        className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                      >
+                        See All
+                      </button>
+                    </div>
+
+                    {songs.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {songs.slice(0, 4).map((song) => (
+                          <div
+                            key={`bento-song-${song.id}`}
+                            onClick={() => handlePlaySong(song)}
+                            className="bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer transition-colors group"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative w-12 h-12 rounded-lg overflow-hidden bg-[#0a0f18] border border-white/10 shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(song.title)}>
+                                <span className="text-xs font-bold text-cyan-300 pointer-events-none">🎵</span>
+                                {song.thumbnail && (
+                                  <img
+                                    src={song.thumbnail}
+                                    alt={song.title}
+                                    className="relative z-[1] w-full h-full object-cover"
+                                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                                  />
+                                )}
+                                <div className="absolute inset-0 z-[2] bg-black/40 flex items-center justify-center">
+                                  <Play className="w-4 h-4 text-white fill-white" />
+                                </div>
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-white truncate group-hover:text-cyan-400 transition-colors">{song.title}</p>
+                                <p className="text-[10px] text-slate-400 truncate">{song.artist}</p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => handlePrepareDownload(song, e)}
+                              className="p-2 rounded-lg bg-[#0a0f18] hover:bg-cyan-500 text-slate-300 hover:text-slate-950 border border-white/10 shrink-0 cursor-pointer transition-colors"
+                              title="Download audio"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {[
+                          { title: "Trending Hits 2026", subtitle: "Stream Audio", query: "Trending hits 2026" },
+                          { title: "Kenyan & Afrobeat Mix", subtitle: "Bongo & Arbantone", query: "Kenyan Afrobeat mix" },
+                          { title: "Cinema Soundtracks", subtitle: "Epic OST Scores", query: "Epic movie soundtrack" },
+                          { title: "Concert Live Streams", subtitle: "Full Stage Sets", query: "Live concert performance" }
+                        ].map((mix) => (
+                          <button
+                            key={mix.title}
+                            type="button"
+                            onClick={() => {
+                              switchTabWithAnimation("music");
+                              fetchSongs(mix.query);
+                            }}
+                            className="bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer transition-colors text-left group"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-lg bg-[#0a0f18] border border-white/10 flex items-center justify-center shrink-0">
+                                <Play className="w-4 h-4 text-cyan-400 fill-cyan-400" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-white truncate group-hover:text-cyan-400">{mix.title}</p>
+                                <p className="text-[10px] text-slate-400 truncate">{mix.subtitle}</p>
+                              </div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
                 )}
               </>
             )}
 
             {/* TV Series Matching Search Query When Movies Also Found */}
             {searchQuery.trim() !== "" && tvShows.length > 0 && movies.length > 0 && (
-              <div className="space-y-4 pt-6 border-t border-amber-500/20 text-left animate-fadeIn">
+              <div className="space-y-4 pt-6 border-t border-white/10 text-left animate-fadeIn">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2">
-                    <Tv className="w-5 h-5 text-amber-400" />
-                    <h4 className="text-sm font-bold uppercase tracking-wider text-amber-400 font-display">
-                      📺 TV Series & Shows Matching "{searchQuery}" ({tvShows.length})
+                    <Tv className="w-5 h-5 text-cyan-400" />
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-cyan-400 font-display">
+                      TV Series Matching "{searchQuery}" ({tvShows.length})
                     </h4>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab("tv")}
-                    className="text-xs text-amber-400 hover:text-amber-300 font-bold hover:underline cursor-pointer"
+                    className="text-xs text-cyan-400 hover:text-cyan-300 font-bold hover:underline cursor-pointer"
                   >
-                    View All in TV Shows Tab →
+                    View All in TV Shows →
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
                   {tvShows.slice(0, 10).map((show) => {
-                    const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
+                    const showTitle = show.name || show.title || "Series";
+                    const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
                     return (
                     <div
                       key={`search-tv-also-${show.id}`}
                       onClick={() => handleSelectTvShow(show)}
-                      className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400/40 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+                      className="poster-card-opt group bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                     >
-                      <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
-                        {posterUrl ? (
-                          <img
-                            src={posterUrl}
-                            alt={show.name || show.title}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                            {show.name || show.title}
-                          </div>
-                        )}
-                        <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
-                          <span>TV</span>
+                      <div className="relative aspect-[2/3] bg-[#0a0f18]" style={getPosterFallbackGradient(showTitle)}>
+                        <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-slate-200 pointer-events-none">
+                          {showTitle}
+                        </div>
+                        <img
+                          src={posterUrl}
+                          alt={showTitle}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="relative z-[1] w-full h-full object-cover"
+                          onError={(e) => handleMediaImageError(e, { title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize, fallbackPath: (show as any).backdrop_path || show.poster_path })}
+                        />
+                        <div className="absolute top-2 right-2 z-[2] bg-[#0a0f18]/85 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                           <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
                         </div>
                       </div>
                       <div className="p-3 space-y-1">
-                        <h4 className="text-xs font-bold line-clamp-1 group-hover:text-amber-400 transition-colors">{show.name || show.title}</h4>
-                        <p className="text-[10px] text-gray-400 font-mono flex items-center justify-between">
+                        <h4 className="text-xs font-bold line-clamp-1 group-hover:text-cyan-400 transition-colors">{showTitle}</h4>
+                        <p className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
                           <span>{show.first_air_date ? show.first_air_date.split("-")[0] : "Series"}</span>
-                          <span className="text-[9px] uppercase tracking-widest text-amber-400 font-bold">Watch Series</span>
+                          <span className="text-[9px] uppercase tracking-widest text-cyan-400 font-bold">Series</span>
                         </p>
                       </div>
                     </div>
@@ -14315,13 +14872,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       onClick={() => handlePlayLocalMovie(ym)}
                       className="flex items-start gap-4 p-3 bg-neutral-950/70 hover:bg-neutral-900 border border-white/5 hover:border-amber-500/30 rounded-xl transition-all cursor-pointer group"
                     >
-                      <div className="relative w-24 aspect-[16/10] overflow-hidden rounded bg-neutral-900 border border-white/5 flex-shrink-0">
+                      <div className="relative w-24 aspect-[16/10] overflow-hidden rounded border border-white/5 flex-shrink-0" style={getPosterFallbackGradient(ym.title)}>
+                        <div className="absolute inset-0 flex items-center justify-center p-1 text-center text-[9px] font-bold text-amber-200 pointer-events-none line-clamp-2">
+                          {ym.title}
+                        </div>
                         <img 
-                          src={ym.thumbnail} 
+                          src={ym.thumbnail || buildProxyMediaImageUrl({ title: ym.title, mediaType: "movie", id: ym.id, size: "w342" })} 
                           alt={ym.title} 
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity">
+                          className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={(e) => handleMediaImageError(e, { title: ym.title, mediaType: "movie", id: ym.id, size: "w342" })}
+                        />
+                        <div className="absolute inset-0 z-[2] bg-black/40 flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity">
                           <Play className="w-5 h-5 text-amber-500 fill-amber-500" />
                         </div>
                       </div>
@@ -14338,7 +14900,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* 👑 ARENA TV - 24/7 LIVE BROADCAST & NICKELODEON ARCHIVE TAB */}
         {activeTab === "arena_tv" && (
@@ -14372,24 +14935,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               vidsrcMeDomainSuffix={vidsrcMeDomainSuffix}
               onCycleVidsrcMeMirror={handleCycleVidsrcMeMirror}
             />
-            <KidsTvShowCatalog 
-              network="Nickelodeon"
-              title="ARENA TV & NICKELODEON COMPLETE ARCHIVE"
-              subtitle="Browse and stream all legendary Arena TV and Nickelodeon shows, full seasons, and episodes from 2009 to present!"
-              shows={NICKELODEON_SHOWS}
-              currentEmbedServer={currentEmbedServer}
-              updateEmbedServer={updateEmbedServer}
-              onDownloadMedia={(media) => handleOpenMediaDownload(media)}
-              onPlayEpisode={(show, seasonNumber, episodeNumber, server) => {
-                if (server && updateEmbedServer) updateEmbedServer(server as any);
-                handlePlayTvEpisode(
-                  show.tmdbId,
-                  show.title,
-                  seasonNumber,
-                  episodeNumber
-                );
-              }}
-            />
+            <Suspense fallback={<div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-amber-400 mx-auto" /></div>}>
+              <ArenaTvShowsCatalog
+                currentEmbedServer={currentEmbedServer}
+                updateEmbedServer={updateEmbedServer}
+                onDownloadMedia={(media) => handleOpenMediaDownload(media)}
+                onPlayEpisode={(show, seasonNumber, episodeNumber, server) => {
+                  if (server && updateEmbedServer) updateEmbedServer(server as any);
+                  handlePlayTvEpisode(
+                    show.tmdbId,
+                    show.title,
+                    seasonNumber,
+                    episodeNumber
+                  );
+                }}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -14425,24 +14986,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               vidsrcMeDomainSuffix={vidsrcMeDomainSuffix}
               onCycleVidsrcMeMirror={handleCycleVidsrcMeMirror}
             />
-            <KidsTvShowCatalog 
-              network="J Kids"
-              title="J KIDS UNIVERSE (DISNEY JUNIOR, CARTOON NETWORK, DISNEY XD & BOOMERANG)"
-              subtitle="Browse and stream all iconic kids shows from Disney Junior, Cartoon Network, Disney XD, and Boomerang!"
-              shows={DISNEY_JUNIOR_SHOWS}
-              currentEmbedServer={currentEmbedServer}
-              updateEmbedServer={updateEmbedServer}
-              onDownloadMedia={(media) => handleOpenMediaDownload(media)}
-              onPlayEpisode={(show, seasonNumber, episodeNumber, server) => {
-                if (server && updateEmbedServer) updateEmbedServer(server as any);
-                handlePlayTvEpisode(
-                  show.tmdbId,
-                  show.title,
-                  seasonNumber,
-                  episodeNumber
-                );
-              }}
-            />
+            <Suspense fallback={<div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-amber-400 mx-auto" /></div>}>
+              <JKidsShowsCatalog
+                currentEmbedServer={currentEmbedServer}
+                updateEmbedServer={updateEmbedServer}
+                onDownloadMedia={(media) => handleOpenMediaDownload(media)}
+                onPlayEpisode={(show, seasonNumber, episodeNumber, server) => {
+                  if (server && updateEmbedServer) updateEmbedServer(server as any);
+                  handlePlayTvEpisode(
+                    show.tmdbId,
+                    show.title,
+                    seasonNumber,
+                    episodeNumber
+                  );
+                }}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -14548,21 +15107,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-emerald-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Cartoon")}>
-                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
-                              alt={item.title || item.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-emerald-300">
-                              {item.title || item.name || "Cartoon"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-emerald-300 pointer-events-none">
+                            {item.title || item.name || "Cartoon"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(item.poster_path || (item as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize })} 
+                            alt={item.title || item.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize, fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON CARTOON CARD */}
                           <button
@@ -14809,21 +15365,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(anime.title || anime.name || "Anime")}>
-                          {resolvePosterUrl(anime.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(anime.poster_path, tmdbPosterSize) || ""} 
-                              alt={anime.title || anime.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
-                              {anime.title || anime.name || "Anime"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300 pointer-events-none">
+                            {anime.title || anime.name || "Anime"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(anime.poster_path || (anime as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: anime.title || anime.name, mediaType: isTvShow ? "tv" : "movie", id: anime.id, size: tmdbPosterSize })} 
+                            alt={anime.title || anime.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: anime.title || anime.name, mediaType: isTvShow ? "tv" : "movie", id: anime.id, size: tmdbPosterSize, fallbackPath: (anime as any).backdrop_path || anime.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON ANIME CARD */}
                           <button
@@ -15046,21 +15599,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/30 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Drama")}>
-                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
-                              alt={item.title || item.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
-                              {item.title || item.name || "Asian Drama"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300 pointer-events-none">
+                            {item.title || item.name || "Asian Drama"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(item.poster_path || (item as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize })} 
+                            alt={item.title || item.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize, fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON CARD */}
                           <button
@@ -15223,21 +15773,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Reality")}>
-                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
-                              alt={item.title || item.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
-                              {item.title || item.name || "Reality Show"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300 pointer-events-none">
+                            {item.title || item.name || "Reality Show"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(item.poster_path || (item as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: item.title || item.name, mediaType: "tv", id: item.id, size: tmdbPosterSize })} 
+                            alt={item.title || item.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: item.title || item.name, mediaType: "tv", id: item.id, size: tmdbPosterSize, fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON REALITY TV CARD */}
                           <button
@@ -15391,21 +15938,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "Short Film")}>
-                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
-                              alt={item.title || item.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
-                              {item.title || item.name || "Short Film"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300 pointer-events-none">
+                            {item.title || item.name || "Short Film"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(item.poster_path || (item as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: item.title || item.name, mediaType: "movie", id: item.id, size: tmdbPosterSize })} 
+                            alt={item.title || item.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: item.title || item.name, mediaType: "movie", id: item.id, size: tmdbPosterSize, fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON SHORT FILM CARD */}
                           <button
@@ -15644,21 +16188,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-amber-500/35 hover:scale-[1.02] hover:shadow-xl hover:shadow-amber-500/10 active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
                         <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(item.title || item.name || "High School")}>
-                          {resolvePosterUrl(item.poster_path, tmdbPosterSize) ? (
-                            <img 
-                              src={resolvePosterUrl(item.poster_path, tmdbPosterSize) || ""} 
-                              alt={item.title || item.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300">
-                              {item.title || item.name || "High School"}
-                            </div>
-                          )}
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-amber-300 pointer-events-none">
+                            {item.title || item.name || "High School"}
+                          </div>
+                          <img 
+                            src={resolvePosterUrl(item.poster_path || (item as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize })} 
+                            alt={item.title || item.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: item.title || item.name, mediaType: isTvShow ? "tv" : "movie", id: item.id, size: tmdbPosterSize, fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                          />
 
                           {/* PIN / UNPIN TOGGLE BUTTON ON HIGH SCHOOL CARD */}
                           <button
@@ -15823,19 +16364,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         {item.media_type === "swahili" ? (item.dj || "DJ Movie") : "Live Tracking"}
                       </div>
                       <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(item.title)}>
-                        {resolvePosterUrl(item.thumbnail || item.poster_path, "w185") ? (
-                          <img 
-                            src={resolvePosterUrl(item.thumbnail || item.poster_path, "w185") || ""} 
-                            alt={item.title} 
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title}</div>
-                        )}
+                        <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200 pointer-events-none">
+                          {item.title}
+                        </div>
+                        <img 
+                          src={resolvePosterUrl(item.thumbnail || item.poster_path, "w185") || buildProxyMediaImageUrl({ title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185" })} 
+                          alt={item.title} 
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                          onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185", fallbackPath: item.poster_path })}
+                        />
                       </div>
                       <h5 className="text-[10px] text-zinc-300 font-bold truncate group-hover:text-amber-400 transition-colors leading-tight">
                         {item.title}
@@ -15854,13 +16394,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="bg-gradient-to-br from-[#0c0d14] via-[#07080c] to-[#040406] border border-amber-500/20 rounded-2xl p-5 shadow-2xl relative overflow-hidden animate-fadeIn select-none">
                 <div className="flex flex-col md:flex-row gap-6 items-start relative z-10">
                   {resolvePosterUrl(searchedActor.profile_path, "w185") ? (
-                    <img 
-                      src={resolvePosterUrl(searchedActor.profile_path, "w185") || ""} 
-                      alt={searchedActor.name} 
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-20 h-20 md:w-28 md:h-28 object-cover rounded-xl border border-white/10 shadow-lg shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                    <div className="relative w-20 h-20 md:w-28 md:h-28 rounded-xl border border-white/10 shadow-lg shrink-0 overflow-hidden bg-neutral-900 flex items-center justify-center">
+                      <span className="text-2xl pointer-events-none">👤</span>
+                      <img 
+                        src={resolvePosterUrl(searchedActor.profile_path, "w185") || ""} 
+                        alt={searchedActor.name} 
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                      />
+                    </div>
                   ) : (
                     <div className="w-20 h-20 md:w-28 md:h-28 bg-neutral-900 border border-white/5 rounded-xl flex items-center justify-center shrink-0 text-2xl">
                       👤
@@ -15885,7 +16430,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="mt-4 border-t border-white/5 pt-4">
                   <div className="flex overflow-x-auto gap-3.5 pb-2 pt-1 scrollbar-thin scrollbar-thumb-neutral-800 scrollbar-track-transparent">
                     {actorCredits.map((item) => {
-                      const creditPoster = resolvePosterUrl(item.poster_path, "w185");
+                      const creditTitle = item.title || item.name || "Series";
+                      const creditPoster = resolvePosterUrl(item.poster_path || (item as any).backdrop_path, "w185") || buildProxyMediaImageUrl({ title: creditTitle, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185" });
                       return (
                         <div 
                           key={`${item.media_type}-${item.id}`}
@@ -15898,23 +16444,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }
                           }}
                         >
-                          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-amber-400/40 transition-all duration-300" style={getPosterFallbackGradient(item.title || item.name || "Series")}>
-                            {creditPoster ? (
-                              <img 
-                                src={creditPoster} 
-                                alt={item.title || item.name} 
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{item.title || item.name}</div>
-                            )}
+                          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden border border-white/5 group-hover:border-amber-400/40 transition-all duration-300" style={getPosterFallbackGradient(creditTitle)}>
+                            <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200 pointer-events-none">
+                              {creditTitle}
+                            </div>
+                            <img 
+                              src={creditPoster} 
+                              alt={creditTitle} 
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                              onError={(e) => handleMediaImageError(e, { title: creditTitle, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185", fallbackPath: (item as any).backdrop_path || item.poster_path })}
+                            />
                           </div>
                           <h5 className="text-[9px] text-gray-300 font-bold mt-1 truncate group-hover:text-amber-400 transition-colors leading-tight">
-                            {item.title || item.name}
+                            {creditTitle}
                           </h5>
                         </div>
                       );
@@ -16073,7 +16618,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {movies.map((movie) => {
-                        const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
+                        const posterUrl = resolvePosterUrl(movie.poster_path || (movie as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize });
                         return (
                         <div
                           key={`tv-fallback-movie-${movie.id}`}
@@ -16081,22 +16626,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
                           <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
-                            {posterUrl ? (
-                              <img
-                                src={posterUrl}
-                                alt={movie.title}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                                {movie.title}
-                              </div>
-                            )}
-                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                            <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200 pointer-events-none">
+                              {movie.title}
+                            </div>
+                            <img
+                              src={posterUrl}
+                              alt={movie.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="relative z-[1] w-full h-full object-cover"
+                              onError={(e) => handleMediaImageError(e, { title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize, fallbackPath: (movie as any).backdrop_path || movie.poster_path })}
+                            />
+                            <div className="absolute top-2 right-2 z-[2] bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>MOVIE</span>
                               <span>★ {movie.vote_average ? movie.vote_average.toFixed(1) : "8.0"}</span>
                             </div>
@@ -16126,7 +16668,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {tvShows.map((show) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(show.id));
-                    const posterUrl = resolvePosterUrl(show.poster_path, tmdbPosterSize);
+                    const showTitle = show.name || show.title || "Series";
+                    const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
 
                     return (
                       <div 
@@ -16136,22 +16679,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         }}
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-red-600 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(show.name || show.title || "Series")}>
-                          {posterUrl ? (
-                            <img 
-                              src={posterUrl} 
-                              alt={show.name || show.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                              {show.name || show.title}
-                            </div>
-                          )}
+                        <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(showTitle)}>
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200 pointer-events-none">
+                            {showTitle}
+                          </div>
+                          <img 
+                            src={posterUrl} 
+                            alt={showTitle}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover"
+                            onError={(e) => handleMediaImageError(e, { title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize, fallbackPath: (show as any).backdrop_path || show.poster_path })}
+                          />
                           
                           {/* PIN / UNPIN TOGGLE BUTTON ON TV CARD */}
                           <button
@@ -16235,7 +16775,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {movies.slice(0, 10).map((movie) => {
-                        const posterUrl = resolvePosterUrl(movie.poster_path, tmdbPosterSize);
+                        const posterUrl = resolvePosterUrl(movie.poster_path || (movie as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize });
                         return (
                         <div
                           key={`search-movie-also-${movie.id}`}
@@ -16243,22 +16783,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           className="poster-card-opt group bg-neutral-950 border border-amber-500/20 hover:border-amber-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
                           <div className="relative aspect-[2/3] bg-neutral-900" style={getPosterFallbackGradient(movie.title)}>
-                            {posterUrl ? (
-                              <img
-                                src={posterUrl}
-                                alt={movie.title}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200">
-                                {movie.title}
-                              </div>
-                            )}
-                            <div className="absolute top-2 right-2 bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
+                            <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-gray-200 pointer-events-none">
+                              {movie.title}
+                            </div>
+                            <img
+                              src={posterUrl}
+                              alt={movie.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="relative z-[1] w-full h-full object-cover"
+                              onError={(e) => handleMediaImageError(e, { title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize, fallbackPath: (movie as any).backdrop_path || movie.poster_path })}
+                            />
+                            <div className="absolute top-2 right-2 z-[2] bg-black/80 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1">
                               <span>MOVIE</span>
                               <span>★ {movie.vote_average ? movie.vote_average.toFixed(1) : "8.0"}</span>
                             </div>
@@ -16324,12 +16861,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <div className="bg-gradient-to-r from-neutral-950 via-neutral-900 to-black rounded-2xl border border-amber-500/20 p-6 md:p-8 flex flex-col md:flex-row items-center gap-6 shadow-2xl relative overflow-hidden">
                 <div className="absolute -right-16 -top-16 w-48 h-48 bg-amber-500/5 rounded-full blur-2xl"></div>
                 
-                <div className="flex-shrink-0 w-36 h-36 rounded-xl overflow-hidden border border-white/10 relative shadow-2xl group">
-                  <img 
-                    src={currentSong.thumbnail} 
-                    alt={currentSong.title} 
-                    className="w-full h-full object-cover" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                  <div className="absolute inset-x-0 bottom-0 bg-black/75 px-1 py-0.5 text-center text-[10px] text-amber-400 font-mono uppercase tracking-widest">
+                <div className="flex-shrink-0 w-36 h-36 rounded-xl overflow-hidden border border-white/10 relative shadow-2xl group flex items-center justify-center" style={getPosterFallbackGradient(currentSong.title)}>
+                  <span className="text-3xl pointer-events-none">🎵</span>
+                  {currentSong.thumbnail && (
+                    <img 
+                      src={currentSong.thumbnail} 
+                      alt={currentSong.title} 
+                      className="absolute inset-0 w-full h-full object-cover"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                    />
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 z-[2] bg-black/75 px-1 py-0.5 text-center text-[10px] text-amber-400 font-mono uppercase tracking-widest">
                     Now Playing
                   </div>
                 </div>
@@ -16430,12 +16972,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       className={`flex items-center justify-between p-3.5 rounded-xl cursor-pointer border hover:border-amber-500/50 hover:bg-white/5 transition-all group ${currentSong?.id === song.id ? "bg-neutral-900/20 border-amber-500/40" : "bg-neutral-950 border-white/5"}`}
                     >
                       <div className="flex items-center space-x-4">
-                        <div className="relative w-14 h-14 rounded overflow-hidden flex-shrink-0 bg-neutral-900 border border-white/5 shadow">
-                          <img 
-                            src={song.thumbnail} 
-                            alt={song.title} 
-                            className="w-full h-full object-cover" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="relative w-14 h-14 rounded overflow-hidden flex-shrink-0 border border-white/5 shadow flex items-center justify-center" style={getPosterFallbackGradient(song.title)}>
+                          <span className="text-lg pointer-events-none">🎵</span>
+                          {song.thumbnail && (
+                            <img 
+                              src={song.thumbnail} 
+                              alt={song.title} 
+                              className="absolute inset-0 w-full h-full object-cover"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                            />
+                          )}
+                          <div className="absolute inset-0 z-[2] bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                             <Play className="w-4 h-4 text-white fill-white" />
                           </div>
                         </div>
@@ -16580,19 +17127,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       className="p-4 bg-neutral-950/95 border border-white/10 hover:border-emerald-500/60 rounded-2xl flex flex-col justify-between space-y-4 transition-all group shadow-lg"
                     >
                       <div className="flex space-x-3.5">
-                        {resolvePosterUrl(item.poster_path, "w185") ? (
+                        <div className="relative w-14 h-20 rounded-xl overflow-hidden border border-white/10 shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(item.title)}>
+                          <span className="text-xl pointer-events-none">🍿</span>
                           <img 
-                            src={resolvePosterUrl(item.poster_path, "w185") || ""} 
+                            src={resolvePosterUrl(item.poster_path, "w185") || buildProxyMediaImageUrl({ title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185" })} 
                             alt={item.title} 
                             loading="lazy"
                             decoding="async"
-                            className="w-14 h-20 object-cover rounded-xl border border-white/10 shrink-0 group-hover:scale-105 transition-transform"
-                            referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                        ) : (
-                          <div className="w-14 h-20 bg-emerald-950/40 rounded-xl flex items-center justify-center border border-emerald-500/30 shrink-0 text-xl">
-                            🍿
-                          </div>
-                        )}
+                            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: item.media_type === "tv" ? "tv" : "movie", id: item.id, size: "w185", fallbackPath: item.poster_path })}
+                          />
+                        </div>
                         <div className="space-y-1.5 min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-emerald-950 text-emerald-400 rounded border border-emerald-500/30 inline-block">
@@ -16688,23 +17234,39 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     if (downloadsSearchQuery.trim()) {
                       handleOpenMediaDownload({
                         title: downloadsSearchQuery.trim(),
-                        media_type: "movie",
+                        media_type: downloadsSearchType,
                         poster_path: ""
                       });
                     }
                   }}
-                  className="flex items-center gap-2 w-full md:w-auto"
+                  className="flex flex-wrap items-center gap-2 w-full md:w-auto"
                 >
+                  <div className="inline-flex rounded-xl bg-black/60 border border-white/10 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setDownloadsSearchType("movie")}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${downloadsSearchType === "movie" ? "bg-cyan-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+                    >
+                      Movie
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDownloadsSearchType("tv")}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${downloadsSearchType === "tv" ? "bg-cyan-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+                    >
+                      TV Series
+                    </button>
+                  </div>
                   <input
                     type="text"
-                    placeholder="e.g. Avatar, Inception, Oppenheimer..."
+                    placeholder={downloadsSearchType === "tv" ? "e.g. Ginny and Georgia, Dexter, Lupin..." : "e.g. Avatar, Inception, Oppenheimer..."}
                     value={downloadsSearchQuery}
                     onChange={(e) => setDownloadsSearchQuery(e.target.value)}
-                    className="w-full md:w-80 px-4 py-2.5 bg-black/60 border border-white/10 rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500"
+                    className="flex-1 md:w-72 px-4 py-2.5 bg-black/60 border border-white/10 rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer shrink-0"
+                    className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-extrabold transition-all cursor-pointer shrink-0"
                   >
                     Find Downloads
                   </button>
@@ -16762,8 +17324,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     className="p-4 bg-neutral-950/90 border border-white/10 hover:border-emerald-500/50 rounded-2xl flex flex-col justify-between space-y-3 transition-all group"
                   >
                     <div className="flex space-x-3">
-                      <div className="w-12 h-16 bg-emerald-950/40 rounded-lg flex items-center justify-center border border-emerald-500/20 shrink-0">
-                        <Download className="w-6 h-6 text-emerald-400 group-hover:scale-110 transition-transform" />
+                      <div className="relative w-12 h-16 rounded-lg overflow-hidden border border-emerald-500/20 shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(item.title)}>
+                        <span className="text-[9px] font-bold text-center text-emerald-200 px-1 pointer-events-none line-clamp-2">{item.title}</span>
+                        <img
+                          src={buildProxyMediaImageUrl({ title: item.title, mediaType: "movie", size: "w185", kind: "poster" })}
+                          alt={item.title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: "movie", size: "w185" })}
+                        />
                       </div>
                       <div className="space-y-1 min-w-0 flex-1">
                         <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 bg-[#131826] text-amber-400 rounded border border-amber-500/30 inline-block">
@@ -16864,7 +17435,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       src={creatorPortrait} 
                       alt="Ian Mwangangi Mutindi" 
                       referrerPolicy="no-referrer"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_logo.png"; }}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 select-none"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent flex flex-col justify-end p-4">
@@ -16886,7 +17457,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           😊
                         </span>
                       </h4>
-                      <p className="text-[10px] text-gray-400 font-mono font-bold uppercase">Software Engineer & CEO, Movie Arena Technologies</p>
+                      <p className="text-[10px] text-gray-400 font-mono font-bold uppercase">Software Engineer &amp; CEO, Josephine Technologies</p>
                     </div>
                   </div>
 
@@ -16944,7 +17515,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <span>Executive Message</span>
                     </h5>
                     <p className="text-xs text-gray-300 leading-relaxed font-normal">
-                      Welcome to <span className="font-bold text-white">Movie Arena</span>. As the Chief Executive Officer of <span className="text-amber-400 font-bold">Movie Arena Technologies</span>, my goal is to fuse elite visual architecture, cinema catalogs, and local Swahili translated DJ masterworks with flawless system speed.
+                      Welcome to <span className="font-bold text-white">Movie Arena</span>, owned and engineered by{" "}
+                      <a
+                        href="https://josephinetechnologies.myshopify.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-amber-400 font-bold underline hover:text-amber-300"
+                      >
+                        Josephine Technologies
+                      </a>
+                      . As Chief Executive Officer, my goal is to fuse elite websites, custom software, graphic design, AI automation, cinema catalogs, and Swahili DJ masterworks with flawless system speed.
                     </p>
                   </div>
 
@@ -17030,7 +17610,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <p className="border-t border-amber-500/10 pt-2 text-[11px] text-amber-300">
                       Features real-time synchronized TV room casting, adaptive audio channels, direct high-speed download nodes, and localized subtitles across thousands of titles.
                     </p>
-                    <p className="text-[10px] text-amber-400 font-bold font-mono text-right">- Movie Arena Technologies Engineering</p>
+                    <p className="text-[10px] text-amber-400 font-bold font-mono text-right">- Josephine Technologies Engineering</p>
                   </div>
                 </div>
 
@@ -18331,221 +18911,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           </div>
         )}
 
-        {/* 🍿 FULL DETECTABLE WATCH HISTORY DASHBOARD CONTROL PANEL */}
-        {activeTab === "history" && (
-          <div className="space-y-8 animate-fadeIn relative z-20">
-            {/* Tab Header */}
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-white/5 pb-4">
-              <div className="flex items-center space-x-2">
-                <div className="w-1.5 h-5 bg-amber-500 rounded-full animate-pulse"></div>
-                <h3 className="text-xl font-bold font-display uppercase tracking-wider text-white">VIP Playback History Control 🍿</h3>
-                <span className="text-[10px] uppercase font-mono bg-amber-500/10 text-amber-400 px-3 py-1 rounded-full font-black border border-amber-500/20">Saved Locally</span>
-              </div>
-              <p className="text-xs text-zinc-300 font-mono">Real-time backup playhead indexes of all your cartoon, movie, music, and tv seasons</p>
-            </div>
 
-            {/* If Empty View */}
-            {watchHistory.length === 0 ? (
-              <div className="bg-neutral-950 border-2 border-dashed border-amber-500/15 rounded-3xl p-12 text-center max-w-2xl mx-auto space-y-6 animate-fadeIn shadow-2xl">
-                <div className="w-20 h-20 bg-neutral-900 border border-amber-500/20 rounded-full flex items-center justify-center mx-auto text-3xl animate-pulse">
-                  🍿
-                </div>
-                <div className="space-y-2">
-                  <h4 className="text-lg font-bold text-white uppercase tracking-wider font-display">No Streaming Playheads Saved Yet!</h4>
-                  <p className="text-xs text-zinc-300 font-sans leading-relaxed">
-                    Movie Arena automatically detects and caches your exact playtime playhead (in seconds) in the background whenever you watch a movie, TV show, cartoon, or play an audio mix!
-                  </p>
-                </div>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 text-left">
-                  <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-amber-400 font-mono">1. Browse Catalog</div>
-                    <p className="text-[10px] text-zinc-400 leading-normal font-sans">Open Full Movies, TV shows or Cartoons catalog.</p>
-                  </div>
-                  <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-amber-400 font-mono">2. Press Play</div>
-                    <p className="text-[10px] text-zinc-400 leading-normal font-sans font-medium">Streams automatically record playhead position in real time.</p>
-                  </div>
-                  <div className="p-3 bg-white/5 border border-white/5 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-bold text-amber-400 font-mono">3. Resume Instantly</div>
-                    <p className="text-[10px] text-zinc-400 leading-normal font-sans">Resume right where you paused, with zero streaming lag!</p>
-                  </div>
-                </div>
-
-                <div className="pt-4 flex items-center justify-center gap-3">
-                  <button 
-                    onClick={() => setActiveTab("movies")}
-                    className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95"
-                  >
-                    Explore Movies
-                  </button>
-                  <button 
-                    onClick={() => setActiveTab("animations")}
-                    className="px-5 py-2.5 bg-neutral-900 border border-white/10 text-emerald-400 hover:text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer active:scale-95"
-                  >
-                    Explore Cartoons 🧸
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {/* Dashboard Stats */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-[#0d1018] border border-amber-500/10 rounded-2xl text-left shadow-md">
-                    <p className="text-[10px] uppercase font-mono font-bold text-amber-400">Total Playheads Saved</p>
-                    <p className="text-2xl font-bold text-white mt-1">{watchHistory.length} Streams</p>
-                  </div>
-                  <div className="p-5 bg-gradient-to-br from-neutral-950 to-[#0d1018] border border-amber-500/10 rounded-2xl text-left shadow-md">
-                    <p className="text-[10px] uppercase font-mono font-bold text-amber-400 font-mono">Unique Categories</p>
-                    <p className="text-2xl font-bold text-white mt-1 uppercase font-mono">
-                      {Array.from(new Set(watchHistory.map(w => w.type))).length} Active
-                    </p>
-                  </div>
-                  <div className="p-5 bg-neutral-950 border border-white/5 rounded-2xl text-left shadow-md flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] uppercase font-mono font-bold text-zinc-400">Manage History</p>
-                      <p className="text-xs text-zinc-300 mt-1">Delete all saved playtime head caches permanently</p>
-                    </div>
-                    {isConfirmingClearHistory ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            handleClearAllHistory();
-                            setIsConfirmingClearHistory(false);
-                            showToast("Watch history playheads cleared.", "info");
-                          }}
-                          className="px-2.5 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-[10px] uppercase font-mono font-bold cursor-pointer"
-                        >
-                          Confirm Clear
-                        </button>
-                        <button
-                          onClick={() => setIsConfirmingClearHistory(false)}
-                          className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-zinc-300 rounded-lg text-[10px] uppercase font-mono font-bold cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => setIsConfirmingClearHistory(true)}
-                        className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600 text-red-500 hover:text-white border border-red-500/25 rounded-lg text-[10px] uppercase font-mono font-bold transition-all cursor-pointer"
-                      >
-                        Clear All History
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Grid Layout of playhead cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                  {watchHistory.map((item) => {
-                    const isTv = item.type === "tv" || (item.type === "animations" && item.season);
-                    const isMusic = item.type === "music";
-                    const isAnim = item.type === "animations";
-                    
-                    const typeLabel = isMusic ? "Music MP3" : isAnim ? "Kenyan Cartoon" : isTv ? "TV Series Episode" : "Full Movie";
-                    const badgeColor = isMusic 
-                      ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
-                      : isAnim 
-                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                        : isTv 
-                          ? "bg-amber-500/10 border-amber-500/30 text-amber-400" 
-                          : "bg-amber-500/10 border-amber-500/30 text-amber-400";
-
-                    const imageUrl = resolvePosterUrl(item.posterPath, "w300");
-
-                    return (
-                      <div 
-                        key={item.id}
-                        className="bg-neutral-950 border-2 border-white/5 hover:border-amber-500/30 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1 flex flex-col justify-between group shadow-lg text-left"
-                      >
-                        {/* Artwork section */}
-                        <div className="relative aspect-[16/10] bg-neutral-900 overflow-hidden" style={getPosterFallbackGradient(item.title)}>
-                          {/* Delete Individual Item Button */}
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteFromHistory(item.id);
-                            }}
-                            className="absolute top-2.5 right-2.5 z-30 p-2 rounded-full bg-red-600/90 hover:bg-red-700 text-white border border-white/20 shadow-lg transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center"
-                            title="Remove this item from history"
-                          >
-                            <Trash className="w-3.5 h-3.5 text-white" />
-                          </button>
-
-                          {imageUrl ? (
-                            <img 
-                              src={imageUrl} 
-                              alt={item.title} 
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-500 opacity-80"
-                              referrerPolicy="no-referrer"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs font-bold text-zinc-200">{item.title}</div>
-                          )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent"></div>
-                          
-                          {/* Left type badge */}
-                          <span className={`absolute top-2.5 left-2.5 text-[8px] font-mono font-bold uppercase tracking-wide px-2 py-0.5 rounded border ${badgeColor}`}>
-                            {typeLabel}
-                          </span>
-
-                          {/* Quick floating action */}
-                          <button 
-                            onClick={() => handleResumeFromHistory(item)}
-                            className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/60 transition-all cursor-pointer w-full h-full"
-                          >
-                            <span className="w-12 h-12 rounded-full bg-amber-500 text-black flex items-center justify-center font-bold shadow-lg transform scale-90 group-hover:scale-100 transition-transform duration-300">
-                              <Play className="w-5 h-5 fill-black text-black ml-0.5" />
-                            </span>
-                          </button>
-                        </div>
-
-                        {/* Text detail metadata section */}
-                        <div className="p-4 space-y-3 bg-[#080a0f] flex-grow flex flex-col justify-between">
-                          <div className="space-y-1">
-                            <h5 className="font-bold text-xs text-white leading-snug tracking-tight group-hover:text-amber-400 transition-colors line-clamp-1">
-                              {item.mediaDetails?.title || item.mediaDetails?.name || item.title}
-                            </h5>
-                            {isTv && (
-                              <p className="text-[10px] text-amber-400 font-mono font-black">
-                                Season {item.season} • Episode {item.episode}
-                              </p>
-                            )}
-                            <p className="text-[10.5px] text-zinc-400 leading-normal line-clamp-2">
-                              {item.overview || "Saved continuous stream playhead state."}
-                            </p>
-                          </div>
-
-                          <div className="pt-3 border-t border-white/5 flex items-center justify-between mt-auto">
-                            <div className="text-left">
-                              <span className="text-[9px] font-mono text-zinc-400 uppercase font-medium">Timestamp</span>
-                              <p className="text-[10.5px] text-white font-mono font-bold">
-                                {item.progress && item.progress > 0 
-                                  ? `${Math.floor(item.progress / 60)}m ${item.progress % 60}s` 
-                                  : "Just Started"}
-                              </p>
-                            </div>
-
-                            <button
-                              onClick={() => handleResumeFromHistory(item)}
-                              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-[10px] uppercase tracking-wider rounded-lg shadow-md hover:shadow-amber-500/25 transition-all flex items-center scale-95 hover:scale-100 active:scale-90 cursor-pointer"
-                            >
-                              <span>RESUME ▶</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* COMING SOON CINEMA & UNRELEASED CONTENT VAULT */}
         {activeTab === "coming_soon" && (
@@ -18555,12 +18921,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="absolute top-1/2 right-10 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[120px] pointer-events-none"></div>
 
             {/* Branded Movie Arena Header Banner */}
-            <motion.div 
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, ease: "easeOut" }}
-              className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-neutral-950 via-[#12111d] to-neutral-950 border-2 border-amber-500/30 p-6 md:p-8 shadow-[0_0_60px_rgba(242,158,11,0.18)] z-20"
-            >
+            <div className="animate-fadeIn relative overflow-hidden rounded-3xl bg-gradient-to-r from-neutral-950 via-[#12111d] to-neutral-950 border-2 border-amber-500/30 p-6 md:p-8 shadow-[0_0_60px_rgba(242,158,11,0.18)] z-20">
               <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
                 <div className="space-y-3 text-left max-w-2xl">
                   <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
@@ -18584,24 +18945,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 {(() => {
                   const marqueeItems = unreleasedComingSoonList.filter(i => i.isMarquee || i.type === "movie" || i.type === "animation");
                   const currentMarquee = marqueeItems[activeHeroIndex % (marqueeItems.length || 1)] || unreleasedComingSoonList[0] || comingSoonList[0];
-                  
-                  // Calculate exact live countdown to currentMarquee release date
-                  const targetDate = currentMarquee?.releaseDateRaw 
-                    ? new Date(`${currentMarquee.releaseDateRaw}T12:00:00`)
-                    : new Date();
-                  const diffTime = Math.max(0, targetDate.getTime() - liveCurrentTime.getTime());
-                  const days = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-                  const hours = Math.floor((diffTime % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-                  const mins = Math.floor((diffTime % (1000 * 60 * 60)) / (1000 * 60));
-                  const secs = Math.floor((diffTime % (1000 * 60)) / 1000);
 
                   return (
-                    <motion.div 
+                    <div
                       key={currentMarquee.id}
-                      initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={{ duration: 0.5, ease: "easeOut" }}
-                      className="w-full lg:w-96 bg-black/90 border-2 border-amber-500/40 hover:border-amber-400/80 rounded-2xl p-4 shadow-[0_0_35px_rgba(242,158,11,0.2)] relative overflow-hidden shrink-0 space-y-3 transition-all"
+                      className="animate-fadeIn w-full lg:w-96 bg-black/90 border-2 border-amber-500/40 hover:border-amber-400/80 rounded-2xl p-4 shadow-[0_0_35px_rgba(242,158,11,0.2)] relative overflow-hidden shrink-0 space-y-3 transition-all"
                     >
                       <div className="flex items-center justify-between border-b border-white/10 pb-2">
                         <span className="text-[10px] font-mono font-black uppercase text-amber-400 tracking-wider flex items-center gap-1.5">
@@ -18620,11 +18968,16 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </div>
 
                       <div className="flex gap-3 items-center">
-                        <img 
-                          src={currentMarquee.poster} 
-                          alt={currentMarquee.title} 
-                          className="w-16 h-22 object-cover rounded-xl border border-white/10 shadow-lg shrink-0 group-hover:scale-105 transition-transform"
-                          referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                        <div className="relative w-16 h-22 rounded-xl overflow-hidden border border-white/10 shadow-lg shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(currentMarquee.title)}>
+                          <span className="text-[9px] font-bold text-amber-200 text-center px-1 pointer-events-none line-clamp-3">{currentMarquee.title}</span>
+                          <img 
+                            src={resolvePosterUrl(currentMarquee.poster, "w185") || buildProxyMediaImageUrl({ title: currentMarquee.title, mediaType: currentMarquee.type === "series" ? "tv" : "movie", size: "w185" })} 
+                            alt={currentMarquee.title} 
+                            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleMediaImageError(e, { title: currentMarquee.title, mediaType: currentMarquee.type === "series" ? "tv" : "movie", size: "w185" })}
+                          />
+                        </div>
                         <div className="space-y-1 text-left min-w-0">
                           <span className="text-[9px] font-mono font-black text-amber-400 uppercase bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded shadow">
                             🗓️ {currentMarquee.releaseDate}
@@ -18635,24 +18988,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </div>
 
                       {/* Live Ticking Countdown Clock Box */}
-                      <div className="grid grid-cols-4 gap-1.5 bg-neutral-900/90 border border-amber-500/30 p-2 rounded-xl text-center font-mono shadow-inner">
-                        <div className="bg-black p-1.5 rounded-lg border border-white/5">
-                          <span className="text-sm font-black text-amber-400 block">{String(days).padStart(2, "0")}</span>
-                          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Days</span>
-                        </div>
-                        <div className="bg-black p-1.5 rounded-lg border border-white/5">
-                          <span className="text-sm font-black text-amber-400 block">{String(hours).padStart(2, "0")}</span>
-                          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Hours</span>
-                        </div>
-                        <div className="bg-black p-1.5 rounded-lg border border-white/5">
-                          <span className="text-sm font-black text-amber-400 block">{String(mins).padStart(2, "0")}</span>
-                          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Mins</span>
-                        </div>
-                        <div className="bg-black p-1.5 rounded-lg border border-white/5">
-                          <span className="text-sm font-black text-amber-400 block animate-pulse">{String(secs).padStart(2, "0")}</span>
-                          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secs</span>
-                        </div>
-                      </div>
+                      <MarqueeCountdownClock targetDateRaw={currentMarquee?.releaseDateRaw} />
 
                       {/* Quick Hero Actions */}
                       <div className="flex gap-2 pt-0.5">
@@ -18671,11 +19007,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           <span>{pendingAlerts.includes(currentMarquee.id) ? "Alert Set!" : "Set Alarm"}</span>
                         </button>
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })()}
               </div>
-            </motion.div>
+            </div>
 
             {/* 🌟 DESIGNATED 3D SEARCH CONSOLE & BRANDED CATEGORY FILTERS */}
             <div className="space-y-5 relative z-20">
@@ -18793,75 +19129,70 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </span>
                 </div>
 
-                <AnimatePresence mode="popLayout">
-                  <motion.div key={comingSoonFilter} className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {sortComingSoonItems(
-                      (comingSoonQuery 
-                        ? comingSoonSearchResults.filter(i => !getCountdownText(i).released)
-                        : unreleasedComingSoonList.filter(i => matchesFilter(i, comingSoonFilter))
-                      ).slice(0, comingSoonLimit),
-                      comingSoonSort
-                    ).map((item) => {
-                      const isAlerted = pendingAlerts.includes(item.id);
+                <div key={comingSoonFilter} className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fadeIn">
+                  {sortComingSoonItems(
+                    (comingSoonQuery 
+                      ? comingSoonSearchResults.filter(i => !getCountdownText(i).released)
+                      : unreleasedComingSoonList.filter(i => matchesFilter(i, comingSoonFilter))
+                    ).slice(0, comingSoonLimit),
+                    comingSoonSort
+                  ).map((item) => {
+                    const isAlerted = pendingAlerts.includes(item.id);
 
-                      const countdownInfo = getCountdownText(item);
-                      const countdownText = countdownInfo.label;
-                      const isReleased = countdownInfo.released;
+                    const countdownInfo = getCountdownText(item);
+                    const countdownText = countdownInfo.label;
+                    const isReleased = countdownInfo.released;
 
-                      const getCuratedTvDetails = (it: any) => {
-                        let showId = 239;
-                        let season = 1;
-                        let episode = 1;
-                        const titleLower = (it.title || "").toLowerCase();
-                        const idLower = (it.id || "").toLowerCase();
-                        if (idLower.includes("hotd") || titleLower.includes("house of the dragon")) {
-                          showId = 94997; season = 3; episode = 1;
-                        } else if (idLower.includes("st_5") || titleLower.includes("stranger things")) {
-                          showId = 66732; season = 5; episode = 1;
-                        } else if (idLower.includes("wed_2") || titleLower.includes("wednesday")) {
-                          showId = 119051; season = 2; episode = 1;
-                        } else if (idLower.includes("tlou_2") || titleLower.includes("the last of us")) {
-                          showId = 100088; season = 2; episode = 1;
-                        }
-                        return { showId, season, episode };
-                      };
+                    const getCuratedTvDetails = (it: any) => {
+                      let showId = 239;
+                      let season = 1;
+                      let episode = 1;
+                      const titleLower = (it.title || "").toLowerCase();
+                      const idLower = (it.id || "").toLowerCase();
+                      if (idLower.includes("hotd") || titleLower.includes("house of the dragon")) {
+                        showId = 94997; season = 3; episode = 1;
+                      } else if (idLower.includes("st_5") || titleLower.includes("stranger things")) {
+                        showId = 66732; season = 5; episode = 1;
+                      } else if (idLower.includes("wed_2") || titleLower.includes("wednesday")) {
+                        showId = 119051; season = 2; episode = 1;
+                      } else if (idLower.includes("tlou_2") || titleLower.includes("the last of us")) {
+                        showId = 100088; season = 2; episode = 1;
+                      }
+                      return { showId, season, episode };
+                    };
 
-                      return (
-                        <motion.div 
-                          key={item.id}
-                          layout
-                          initial={{ opacity: 0, scale: 0.9, y: 20 }}
-                          animate={{ opacity: 1, scale: 1, y: 0 }}
-                          exit={{ opacity: 0, scale: 0.85, y: -20 }}
-                          whileHover={{ y: -8, scale: 1.02 }}
-                          transition={{ duration: 0.35, ease: "easeOut" }}
-                          className={`bg-neutral-950 border-2 rounded-2xl overflow-hidden flex flex-col justify-between group shadow-2xl relative transition-all duration-300 ${
-                            isReleased 
-                              ? "border-amber-500/60 shadow-[0_0_30px_rgba(242,158,11,0.2)] ring-1 ring-amber-500/30" 
-                              : "border-white/10 hover:border-amber-500/60 hover:shadow-[0_0_25px_rgba(242,158,11,0.2)]"
-                          }`}
-                        >
-                          {/* Fire particle burst trigger indicator */}
-                          {hypeParticleId === item.id && (
-                            <motion.div 
-                              initial={{ opacity: 1, y: 0, scale: 0.8 }}
-                              animate={{ opacity: 0, y: -50, scale: 1.6 }}
-                              transition={{ duration: 0.85, ease: "easeOut" }}
-                              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none text-2xl font-black text-amber-400 font-mono bg-black/90 px-4 py-1.5 rounded-full border-2 border-amber-500 shadow-[0_0_30px_#f59e0b] flex items-center gap-1.5"
-                            >
-                              <span>🔥 HYPED! +1</span>
-                              <span>✨</span>
-                            </motion.div>
-                          )}
+                    return (
+                      <div 
+                        key={item.id}
+                        className={`bg-neutral-950 border-2 rounded-2xl overflow-hidden flex flex-col justify-between group shadow-2xl relative transition-transform duration-300 hover:-translate-y-1 ${
+                          isReleased 
+                            ? "border-amber-500/60 shadow-[0_0_30px_rgba(242,158,11,0.2)] ring-1 ring-amber-500/30" 
+                            : "border-white/10 hover:border-amber-500/60 hover:shadow-[0_0_25px_rgba(242,158,11,0.2)]"
+                        }`}
+                      >
+                        {/* Fire particle burst trigger indicator */}
+                        {hypeParticleId === item.id && (
+                          <div 
+                            className="animate-fadeIn absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none text-2xl font-black text-amber-400 font-mono bg-black/90 px-4 py-1.5 rounded-full border-2 border-amber-500 shadow-[0_0_30px_#f59e0b] flex items-center gap-1.5"
+                          >
+                            <span>🔥 HYPED! +1</span>
+                            <span>✨</span>
+                          </div>
+                        )}
 
                           {/* Artwork & Header */}
-                          <div className="relative h-52 w-full bg-neutral-900 overflow-hidden">
+                          <div className="relative h-52 w-full bg-neutral-900 overflow-hidden" style={getPosterFallbackGradient(item.title)}>
+                            <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm font-bold text-amber-200 pointer-events-none">
+                              {item.title}
+                            </div>
                             <img 
-                              src={item.poster} 
+                              src={resolvePosterUrl(item.poster, "w500") || buildProxyMediaImageUrl({ title: item.title, mediaType: item.type === "series" ? "tv" : "movie", size: "w500" })} 
                               alt={item.title} 
-                              className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 opacity-90"
-                              referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-                            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
+                              className="relative z-[1] w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 opacity-90"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleMediaImageError(e, { title: item.title, mediaType: item.type === "series" ? "tv" : "movie", size: "w500" })}
+                            />
+                            <div className="absolute inset-0 z-[2] bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
                             
                             {/* Type Pill */}
                             <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1 z-10">
@@ -19008,11 +19339,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               </div>
                             </div>
                           </div>
-                        </motion.div>
-                      );
-                    })}
-                  </motion.div>
-                </AnimatePresence>
+                      </div>
+                    );
+                  })}
+                </div>
 
                 {/* Show More Pagination Button */}
                 {!comingSoonQuery && comingSoonList.filter(i => matchesFilter(i, comingSoonFilter)).length > comingSoonLimit && (
@@ -19036,8 +19366,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       Typing a long website link on your TV remote is slow, frustating, and prone to spelling typos. And finding and downloading highspeed APK apps on some brand-specific TVs (like Apple TV, Samsung Tizen OS, LG webOS, or Roku) is often impossible!
                     </p>
                     <p>
-                      <strong>The Smart Fix:</strong> We designed an ultra-lightweight <strong className="text-white">Web link mechanism</strong>. 
-                      You don't need any heavy TV apps! You simply open the default, packaged internet browser on whatever TV model you have, type our direct link address <span className="text-emerald-400 font-mono underline font-bold">{getSharedOrigin()}</span>, and look at the short 6-digit numeric pairing code that flashes on the TV screen. Input it inside the <strong className="text-emerald-400">"Social Watching & TV sync 👥"</strong> tab on your phone, and boom! Anything you touch or search on your phone casts immediately onto the big screen in full high definition with zero cords.
+                      <strong>The Smart Fix:</strong> Open the built-in internet browser on any Smart TV, type <span className="text-emerald-400 font-mono underline font-bold">{getSharedOrigin()}/?role=tv</span>, and either pick <strong>Watch Directly on TV</strong> or enter the 6-digit PIN shown on the TV inside your phone&apos;s <strong className="text-emerald-400">Watch on TV</strong> tab to cast movies in HD.
                     </p>
                   </div>
                 </div>
@@ -19144,13 +19473,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* SINGLE MOVIE DETAILS MODAL SCREEN */}
       {selectedMovie && (
-        <div id="movie-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
-            transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
-          >
+        <div id="movie-details-modal" className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
+          <div className="animate-scaleUp bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto">
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
             {modalTrailerUrl && (
@@ -19216,25 +19540,20 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </div>
 
             {/* Compact Header Cover Area with Aspect-Ratio */}
-            <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0">
+            <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(selectedMovie.title)}>
+              <span className="text-base sm:text-lg font-bold text-slate-200 text-center px-6 pointer-events-none">{selectedMovie.title}</span>
               <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c10] via-[#0a0c10]/40 to-transparent z-10"></div>
-              {resolveBackdropUrl(selectedMovie.backdrop_path, isDataSaver ? "w300" : "w780") ? (
-                <img 
-                  src={resolveBackdropUrl(selectedMovie.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
-                  alt={selectedMovie.title}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-              ) : resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) ? (
-                <img 
-                  src={resolvePosterUrl(selectedMovie.poster_path, tmdbPosterSize) || ""} 
-                  alt={selectedMovie.title}
-                  className="w-full h-full object-cover blur-sm opacity-50"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-500">
-                  Arena AI Movie hub
-                </div>
-              )}
+              <img 
+                src={
+                  resolveBackdropUrl(selectedMovie.backdrop_path || movieDetails?.backdrop_path, isDataSaver ? "w300" : "w780") ||
+                  resolvePosterUrl(selectedMovie.poster_path || movieDetails?.poster_path, tmdbPosterSize) ||
+                  buildProxyMediaImageUrl({ title: selectedMovie.title, mediaType: "movie", id: selectedMovie.id, size: isDataSaver ? "w300" : "w780", kind: "backdrop" })
+                } 
+                alt={selectedMovie.title}
+                className="absolute inset-0 z-[1] w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+                onError={(e) => handleMediaImageError(e, { title: selectedMovie.title, mediaType: "movie", id: selectedMovie.id, size: isDataSaver ? "w300" : "w780", kind: "backdrop", fallbackPath: selectedMovie.poster_path || movieDetails?.poster_path })}
+              />
             </div>
 
             {/* Modal Body Content */}
@@ -19590,7 +19909,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {recommendations.slice(0, 4).map((rec) => {
-                      const recPoster = resolvePosterUrl(rec.poster_path, "w185");
+                      const recTitle = rec.title || rec.name || "Movie";
+                      const recPoster = resolvePosterUrl(rec.poster_path || (rec as any).backdrop_path, "w185") || buildProxyMediaImageUrl({ title: recTitle, mediaType: "movie", id: rec.id, size: "w185" });
                       return (
                       <div 
                         key={rec.id}
@@ -19599,20 +19919,17 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           handleSelectMovie(rec as any);
                         }}
                       >
-                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(rec.title || rec.name || "Movie")}>
-                          {recPoster ? (
-                            <img 
-                              src={recPoster} 
-                              alt={rec.title} 
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.title || rec.name}</div>
-                          )}
+                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(recTitle)}>
+                          <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200 pointer-events-none">{recTitle}</div>
+                          <img 
+                            src={recPoster} 
+                            alt={recTitle} 
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
+                            onError={(e) => handleMediaImageError(e, { title: recTitle, mediaType: "movie", id: rec.id, size: "w185", fallbackPath: (rec as any).backdrop_path || rec.poster_path })}
+                          />
                         </div>
                         <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-amber-400 transition-colors">
                           {rec.title || rec.name}
@@ -19628,19 +19945,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               )}
 
             </div>
-          </motion.div>
+          </div>
         </div>
       )}
 
       {/* SINGLE TV SHOW & SEASONS/EPISODES MODAL */}
       {selectedTvShow && (
-        <div id="tv-details-modal" className="fixed inset-0 bg-black/95 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.88, y: 25, rotateX: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
-            transition={{ type: "spring", stiffness: 350, damping: 26 }}
-            className="bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto"
-          >
+        <div id="tv-details-modal" className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-2 sm:p-4 select-text overflow-y-auto overscroll-contain">
+          <div className="animate-scaleUp bg-[#0a0c10] border border-amber-500/25 rounded-2xl w-full max-w-2xl max-h-[90dvh] md:max-h-[85dvh] overflow-y-auto relative shadow-[0_20px_70px_rgba(6,182,212,0.18)] flex flex-col my-auto">
             
             {/* 🎬 HIGH-END THEATRICAL TRAILER PORT OVERLAY */}
             {modalTrailerUrl && (
@@ -19709,25 +20021,20 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </div>
 
             {/* Compact Header Cover Area with Aspect-Ratio */}
-            <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0">
+            <div className="relative h-40 sm:h-48 md:h-52 w-full bg-neutral-900 select-none overflow-hidden shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(selectedTvShow.name || selectedTvShow.title || "Series")}>
+              <span className="text-base sm:text-lg font-bold text-slate-200 text-center px-6 pointer-events-none">{selectedTvShow.name || selectedTvShow.title}</span>
               <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c10] via-[#0a0c10]/40 to-transparent z-10"></div>
-              {resolveBackdropUrl(selectedTvShow.backdrop_path, isDataSaver ? "w300" : "w780") ? (
-                <img 
-                  src={resolveBackdropUrl(selectedTvShow.backdrop_path, isDataSaver ? "w300" : "w780") || ""} 
-                  alt={selectedTvShow.name || selectedTvShow.title}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-              ) : resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) ? (
-                <img 
-                  src={resolvePosterUrl(selectedTvShow.poster_path, tmdbPosterSize) || ""} 
-                  alt={selectedTvShow.name || selectedTvShow.title}
-                  className="w-full h-full object-cover blur-sm opacity-50"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs text-gray-400">
-                  Arena Series Hub
-                </div>
-              )}
+              <img 
+                src={
+                  resolveBackdropUrl(selectedTvShow.backdrop_path || tvDetails?.backdrop_path, isDataSaver ? "w300" : "w780") ||
+                  resolvePosterUrl(selectedTvShow.poster_path || tvDetails?.poster_path, tmdbPosterSize) ||
+                  buildProxyMediaImageUrl({ title: selectedTvShow.name || selectedTvShow.title, mediaType: "tv", id: selectedTvShow.id, size: isDataSaver ? "w300" : "w780", kind: "backdrop" })
+                } 
+                alt={selectedTvShow.name || selectedTvShow.title}
+                className="absolute inset-0 z-[1] w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+                onError={(e) => handleMediaImageError(e, { title: selectedTvShow.name || selectedTvShow.title, mediaType: "tv", id: selectedTvShow.id, size: isDataSaver ? "w300" : "w780", kind: "backdrop", fallbackPath: selectedTvShow.poster_path || tvDetails?.poster_path })}
+              />
             </div>
 
             {/* Modal Body Content - Compact padding on mobile */}
@@ -19983,48 +20290,50 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
               {/* Netflix-Style Episode Explorer with Stills, Descriptions, Runtime & Cross-Device Progress */}
               <div className="pt-2">
-                <NetflixEpisodeList
-                  tvShow={selectedTvShow}
-                  tvDetails={tvDetails}
-                  selectedSeason={selectedSeason}
-                  selectedEpisode={selectedEpisode}
-                  onSelectSeason={(newSeason) => {
-                    setSelectedSeason(newSeason);
-                    setSelectedEpisode(1);
-                    setCustomSeasonInput(newSeason);
-                    setCustomEpisodeInput(1);
-                  }}
-                  onSelectEpisode={(season, episode) => {
-                    setSelectedSeason(season);
-                    setSelectedEpisode(episode);
-                    setCustomSeasonInput(season);
-                    setCustomEpisodeInput(episode);
-                  }}
-                  onPlayEpisode={(season, episode) => {
-                    handlePlayTvEpisode(selectedTvShow.id, selectedTvShow.name || selectedTvShow.title, season, episode);
-                    setPlayingTvShow(selectedTvShow);
-                    setPlayingTvDetails(tvDetails);
-                    setSelectedTvShow(null);
-                    setTvDetails(null);
-                  }}
-                  onDownloadEpisode={(season, episode) => {
-                    handleOpenMediaDownload({
-                      title: selectedTvShow.name || selectedTvShow.title,
-                      media_type: "tv",
-                      imdb_id: selectedTvShow.imdb_id || tvDetails?.external_ids?.imdb_id || tvDetails?.imdb_id,
-                      tmdb_id: selectedTvShow.id,
-                      poster_path: selectedTvShow.poster_path,
-                      season: season,
-                      episode: episode
-                    });
-                  }}
-                  watchHistory={watchHistory}
-                  customSeasonInput={customSeasonInput}
-                  setCustomSeasonInput={setCustomSeasonInput}
-                  customEpisodeInput={customEpisodeInput}
-                  setCustomEpisodeInput={setCustomEpisodeInput}
-                  isDataSaver={isDataSaver}
-                />
+                <Suspense fallback={<div className="py-8 text-center"><Loader2 className="w-6 h-6 animate-spin text-amber-400 mx-auto" /></div>}>
+                  <NetflixEpisodeList
+                    tvShow={selectedTvShow}
+                    tvDetails={tvDetails}
+                    selectedSeason={selectedSeason}
+                    selectedEpisode={selectedEpisode}
+                    onSelectSeason={(newSeason) => {
+                      setSelectedSeason(newSeason);
+                      setSelectedEpisode(1);
+                      setCustomSeasonInput(newSeason);
+                      setCustomEpisodeInput(1);
+                    }}
+                    onSelectEpisode={(season, episode) => {
+                      setSelectedSeason(season);
+                      setSelectedEpisode(episode);
+                      setCustomSeasonInput(season);
+                      setCustomEpisodeInput(episode);
+                    }}
+                    onPlayEpisode={(season, episode) => {
+                      handlePlayTvEpisode(selectedTvShow.id, selectedTvShow.name || selectedTvShow.title, season, episode);
+                      setPlayingTvShow(selectedTvShow);
+                      setPlayingTvDetails(tvDetails);
+                      setSelectedTvShow(null);
+                      setTvDetails(null);
+                    }}
+                    onDownloadEpisode={(season, episode) => {
+                      handleOpenMediaDownload({
+                        title: selectedTvShow.name || selectedTvShow.title,
+                        media_type: "tv",
+                        imdb_id: selectedTvShow.imdb_id || tvDetails?.external_ids?.imdb_id || tvDetails?.imdb_id,
+                        tmdb_id: selectedTvShow.id,
+                        poster_path: selectedTvShow.poster_path,
+                        season: season,
+                        episode: episode
+                      });
+                    }}
+                    watchHistory={watchHistory}
+                    customSeasonInput={customSeasonInput}
+                    setCustomSeasonInput={setCustomSeasonInput}
+                    customEpisodeInput={customEpisodeInput}
+                    setCustomEpisodeInput={setCustomEpisodeInput}
+                    isDataSaver={isDataSaver}
+                  />
+                </Suspense>
               </div>
 
               {/* ADVANCED MULTI-SOURCE TV SHOW DOWNLOAD CONSOLE */}
@@ -20178,13 +20487,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </h5>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {recommendations.slice(0, 4).map((rec) => {
-                      const recPoster = resolvePosterUrl(rec.poster_path, "w185");
+                      const recTitle = rec.name || rec.title || "Series";
+                      const recIsTv = isLikelyTvShow(rec);
+                      const recPoster = resolvePosterUrl(rec.poster_path || (rec as any).backdrop_path, "w185") || buildProxyMediaImageUrl({ title: recTitle, mediaType: recIsTv ? "tv" : "movie", id: rec.id, size: "w185" });
                       return (
                       <div 
                         key={rec.id}
                         className="bg-[#0b0c10] border border-white/5 hover:border-amber-400/30 rounded-xl p-2 cursor-pointer group transition-all"
                         onClick={() => {
-                          if (isLikelyTvShow(rec)) {
+                          if (recIsTv) {
                             handleSelectTvShow(rec as any);
                           } else {
                             setSelectedTvShow(null);
@@ -20193,20 +20504,17 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           }
                         }}
                       >
-                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(rec.name || rec.title || "Series")}>
-                          {recPoster ? (
-                            <img 
-                              src={recPoster} 
-                              alt={rec.name || rec.title} 
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200">{rec.name || rec.title}</div>
-                          )}
+                        <div className="aspect-[2/3] rounded-lg overflow-hidden border border-white/5 mb-1.5 relative" style={getPosterFallbackGradient(recTitle)}>
+                          <div className="absolute inset-0 flex items-center justify-center p-2 text-center text-[10px] font-bold text-zinc-200 pointer-events-none">{recTitle}</div>
+                          <img 
+                            src={recPoster} 
+                            alt={recTitle} 
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-all duration-350"
+                            onError={(e) => handleMediaImageError(e, { title: recTitle, mediaType: recIsTv ? "tv" : "movie", id: rec.id, size: "w185", fallbackPath: (rec as any).backdrop_path || rec.poster_path })}
+                          />
                         </div>
                         <h6 className="text-[10px] text-zinc-200 font-bold truncate group-hover:text-amber-400 transition-colors">
                           {rec.name || rec.title}
@@ -20222,7 +20530,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               )}
 
             </div>
-          </motion.div>
+          </div>
         </div>
       )}
 
@@ -20327,12 +20635,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Poster & Overview Summary Banner */}
             <div className="flex flex-col sm:flex-row gap-4 p-5 bg-neutral-900/30 border-b border-white/5">
-              <div className="w-20 h-28 rounded-lg overflow-hidden border border-white/10 shrink-0 mx-auto sm:mx-0">
+              <div className="relative w-20 h-28 rounded-lg overflow-hidden border border-white/10 shrink-0 mx-auto sm:mx-0 flex items-center justify-center" style={getPosterFallbackGradient(activeEpisodesScheduleItem.title)}>
+                <span className="text-[9px] font-bold text-amber-200 text-center px-1 pointer-events-none">{activeEpisodesScheduleItem.title}</span>
                 <img 
-                  src={activeEpisodesScheduleItem.poster} 
+                  src={resolvePosterUrl(activeEpisodesScheduleItem.poster, "w185") || buildProxyMediaImageUrl({ title: activeEpisodesScheduleItem.title, mediaType: "tv", size: "w185" })} 
                   alt={activeEpisodesScheduleItem.title} 
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                  className="absolute inset-0 w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleMediaImageError(e, { title: activeEpisodesScheduleItem.title, mediaType: "tv", size: "w185" })}
+                />
               </div>
               <div className="text-left space-y-2">
                 <div className="flex items-center space-x-2">
@@ -20657,7 +20968,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           },
                           "Suspense thriller": {
                             title: "The Batman Part II",
-                            poster: "https://images.unsplash.com/photo-1509248961158-e54f6934749c?auto=format&fit=crop&q=80&w=600",
+                            poster: buildProxyMediaImageUrl({ title: "The Batman Part II", mediaType: "movie", size: "w185" }),
                             desc: "A gritty suspense mystery matching your dark thriller taste! Join the Caped Crusader as he decodes Gotham's corrupt underworld."
                           },
                           "Pure Comedy of DJ Afro style": {
@@ -20667,7 +20978,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           },
                           "Romance & high fashion": {
                             title: "Challengers II: Match Point Paris",
-                            poster: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=600",
+                            poster: buildProxyMediaImageUrl({ title: "Challengers", mediaType: "movie", size: "w185" }),
                             desc: "High-society romance, designer tennis gear, and drama match. Curated for your premium fashion taste!"
                           }
                         };
@@ -20836,17 +21147,24 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       const upcomingItem = comingSoonList.find(c => c.id === alertId) || 
                         comingSoonSearchResults.find(c => c.id === alertId) || {
                           id: alertId,
-                          title: "Custom Series / Movie Entry",
+                          title: "Upcoming Premiere",
                           type: "movie",
-                          poster: "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?auto=format&fit=crop&q=80&w=600",
+                          poster: buildProxyMediaImageUrl({ title: String(alertId), mediaType: "movie", size: "w185" }),
                           releaseDate: "Late 2026"
                         };
 
                       return (
                         <div key={alertId} className="bg-neutral-900/60 p-2.5 rounded-xl border border-white/5 flex items-center justify-between text-xs gap-3">
                           <div className="flex items-center space-x-2 w-2/3">
-                            <div className="w-8 h-10 shrink-0 rounded overflow-hidden border border-white/15 bg-neutral-950">
-                              <img src={upcomingItem.poster} alt={upcomingItem.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                            <div className="relative w-8 h-10 shrink-0 rounded overflow-hidden border border-white/15 flex items-center justify-center" style={getPosterFallbackGradient(upcomingItem.title)}>
+                              <span className="text-[8px] font-bold text-amber-200 pointer-events-none">🎬</span>
+                              <img
+                                src={resolvePosterUrl(upcomingItem.poster, "w185") || buildProxyMediaImageUrl({ title: upcomingItem.title, mediaType: upcomingItem.type === "series" ? "tv" : "movie", size: "w185" })}
+                                alt={upcomingItem.title}
+                                className="absolute inset-0 w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleMediaImageError(e, { title: upcomingItem.title, mediaType: upcomingItem.type === "series" ? "tv" : "movie", size: "w185" })}
+                              />
                             </div>
                             <div className="text-left select-none overflow-hidden pr-2">
                               <h6 className="font-bold text-white truncate text-[11px]">{upcomingItem.title}</h6>
@@ -20909,10 +21227,17 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Song Card Info */}
             <div className="flex items-center space-x-4 p-3 bg-white/5 rounded-xl border border-white/5">
-              <img 
-                src={activeDownloadSong.thumbnail} 
-                alt={activeDownloadSong.title} 
-                className="w-16 h-16 object-cover rounded-lg border border-white/10" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+              <div className="relative w-16 h-16 rounded-lg border border-white/10 overflow-hidden shrink-0 flex items-center justify-center" style={getPosterFallbackGradient(activeDownloadSong.title)}>
+                <span className="text-xl pointer-events-none">🎵</span>
+                {activeDownloadSong.thumbnail && (
+                  <img 
+                    src={activeDownloadSong.thumbnail} 
+                    alt={activeDownloadSong.title} 
+                    className="absolute inset-0 w-full h-full object-cover"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                  />
+                )}
+              </div>
               <div className="space-y-1">
                 <h5 className="text-sm font-bold text-white line-clamp-1 leading-snug">{activeDownloadSong.title}</h5>
                 <p className="text-xs text-[#a1a1aa] font-medium">{activeDownloadSong.artist}</p>
@@ -21102,7 +21427,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-xl bg-black border border-amber-400/40 p-1 flex items-center justify-center shadow-md">
-                  <img src="/movie_arena_logo.png" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                  <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                 </div>
                 <div>
                   <h4 className="font-display font-black text-xs sm:text-sm text-white uppercase tracking-wider">
@@ -21126,17 +21451,16 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
             {/* Selected Media Item Preview Card */}
             <div className="flex items-center space-x-3 p-3 bg-neutral-900/90 rounded-2xl border border-white/10">
-              {resolvePosterUrl(activeDownloadMedia.poster_path, "w185") ? (
+              <div className="relative w-12 h-16 rounded-xl border border-white/10 overflow-hidden shrink-0 shadow-md flex items-center justify-center" style={getPosterFallbackGradient(activeDownloadMedia.title)}>
+                <span className="text-xl pointer-events-none">🎬</span>
                 <img
-                  src={resolvePosterUrl(activeDownloadMedia.poster_path, "w185") || ""}
+                  src={resolvePosterUrl(activeDownloadMedia.poster_path, "w185") || buildProxyMediaImageUrl({ title: activeDownloadMedia.title, mediaType: activeDownloadMedia.media_type === "tv" ? "tv" : "movie", id: activeDownloadMedia.tmdb_id || activeDownloadMedia.id, size: "w185" })}
                   alt={activeDownloadMedia.title}
-                  className="w-12 h-16 object-cover rounded-xl border border-white/10 shrink-0 shadow-md"
-                  referrerPolicy="no-referrer" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
-              ) : (
-                <div className="w-12 h-16 bg-neutral-800 border border-white/10 rounded-xl flex items-center justify-center shrink-0 text-xl">
-                  🎬
-                </div>
-              )}
+                  className="absolute inset-0 w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleMediaImageError(e, { title: activeDownloadMedia.title, mediaType: activeDownloadMedia.media_type === "tv" ? "tv" : "movie", id: activeDownloadMedia.tmdb_id || activeDownloadMedia.id, size: "w185", fallbackPath: activeDownloadMedia.poster_path })}
+                />
+              </div>
               <div className="space-y-1 min-w-0 flex-1">
                 <span className="text-[9px] uppercase font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-bold tracking-wider inline-block">
                   {activeDownloadMedia.media_type === 'tv' ? `TV Series • S${downloadModalSeason}E${downloadModalEpisode}` : activeDownloadMedia.media_type.toUpperCase()}
@@ -21150,65 +21474,131 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
             </div>
 
-            {/* TV Series Season/Episode Picker */}
+            {/* TV Series Single-Episode Selector */}
             {activeDownloadMedia.media_type === "tv" && (
-              <div className="grid grid-cols-2 gap-2.5 p-3 bg-neutral-900/60 border border-white/10 rounded-xl">
-                <label className="flex items-center justify-between gap-2 text-xs text-gray-300 font-mono">
-                  <span>Season:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={downloadModalSeason}
-                    onChange={(e) => handleSeasonEpisodeChange(Math.max(1, Number(e.target.value) || 1), downloadModalEpisode)}
-                    className="w-16 px-2 py-1 bg-black border border-white/15 rounded-lg text-white text-center"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2 text-xs text-gray-300 font-mono">
-                  <span>Episode:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={downloadModalEpisode}
-                    onChange={(e) => handleSeasonEpisodeChange(downloadModalSeason, Math.max(1, Number(e.target.value) || 1))}
-                    className="w-16 px-2 py-1 bg-black border border-white/15 rounded-lg text-white text-center"
-                  />
-                </label>
+              <div className="p-3 bg-[#101826] border border-cyan-500/25 rounded-xl space-y-2">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-300 font-mono">
+                    <span>Season:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={downloadModalSeason}
+                      onChange={(e) => handleSeasonEpisodeChange(Math.max(1, Number(e.target.value) || 1), downloadModalEpisode)}
+                      className="w-16 px-2 py-1 bg-[#0a0f18] border border-white/15 rounded-lg text-white text-center"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-300 font-mono">
+                    <span>Episode:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={downloadModalEpisode}
+                      onChange={(e) => handleSeasonEpisodeChange(downloadModalSeason, Math.max(1, Number(e.target.value) || 1))}
+                      className="w-16 px-2 py-1 bg-[#0a0f18] border border-white/15 rounded-lg text-white text-center"
+                    />
+                  </label>
+                </div>
+                <p className="text-[10px] text-cyan-300/90 leading-relaxed">
+                  Downloading a <strong>single episode</strong>? Pick a card tagged <strong>SINGLE EP (S{downloadModalSeason}E{downloadModalEpisode})</strong> below so Webtor/Seedr only fetches that 1 episode instead of the entire season.
+                </p>
               </div>
             )}
 
-            {/* Category Filter Tabs */}
+            {/* Category Filter Tabs & Webtor / Alternatives Guide Toggle */}
             {!isMediaDownloadLoading && mediaDownloadOptions.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {[
-                  { id: "all" as const, label: `All (${mediaDownloadOptions.length})` },
-                  { id: "direct" as const, label: `Direct MP4 (${mediaDownloadOptions.filter((o) => o.type === "direct_mp4").length})` },
-                  { id: "torrent" as const, label: `.Torrent & Magnet (${mediaDownloadOptions.filter((o) => o.type === "torrent_file").length})` },
-                  { id: "portal" as const, label: `Stream Capture (${mediaDownloadOptions.filter((o) => o.type === "external_link").length})` },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setDownloadActiveTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors border ${
-                      downloadActiveTab === tab.id
-                        ? "bg-emerald-500 text-black border-emerald-400"
-                        : "bg-white/5 text-gray-300 border-white/10 hover:bg-white/10"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {[
+                    { id: "all" as const, label: `All (${mediaDownloadOptions.length})` },
+                    { id: "direct" as const, label: `Direct MP4 (${mediaDownloadOptions.filter((o) => o.type === "direct_mp4").length})` },
+                    { id: "torrent" as const, label: `.Torrent & Magnet (${mediaDownloadOptions.filter((o) => o.type === "torrent_file").length})` },
+                    { id: "portal" as const, label: `Stream Capture (${mediaDownloadOptions.filter((o) => o.type === "external_link").length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDownloadActiveTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors border ${
+                        downloadActiveTab === tab.id
+                          ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                          : "bg-white/5 text-gray-300 border-white/10 hover:bg-white/10"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWebtorHelpGuide((prev) => !prev)}
+                  className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-400/35 hover:bg-amber-500/20 cursor-pointer shrink-0"
+                >
+                  {showWebtorHelpGuide ? "Hide Webtor & Cutoff Help" : "Webtor Guide & Alternatives"}
+                </button>
+              </div>
+            )}
+
+            {/* Webtor Step-by-Step Guide, Cutoff Fix & Better Alternatives */}
+            {showWebtorHelpGuide && (
+              <div className="p-3.5 rounded-2xl bg-[#101826] border border-amber-400/30 text-[11px] text-slate-300 space-y-2.5 leading-relaxed">
+                <div className="space-y-1">
+                  <p className="font-bold text-amber-300">How to Download Properly with Webtor.io:</p>
+                  <ol className="list-decimal list-inside space-y-0.5 text-slate-300">
+                    <li>Tap <strong className="text-white">Copy Magnet</strong> (or <strong className="text-white">Download .Torrent</strong>) on the film or exact <strong className="text-cyan-300">SINGLE EP</strong> card below.</li>
+                    <li>Open <strong className="text-white">Webtor.io</strong>, tap the top <strong className="text-white">Paste Magnet / Upload</strong> bar (skip Webtor&apos;s demo movie).</li>
+                    <li>Inside Webtor&apos;s file list, click <strong className="text-cyan-300">Download (↓)</strong> next to the video file itself — avoid right-clicking &ldquo;Save Video As&rdquo; on the player stream.</li>
+                  </ol>
+                </div>
+
+                <div className="pt-2 border-t border-white/10 space-y-1">
+                  <p className="font-bold text-red-400">Why Webtor files stop playing after a few minutes:</p>
+                  <p className="text-slate-400">
+                    Webtor&apos;s free browser player caches only a short buffer in memory and does <strong className="text-slate-200">not support resume</strong> if your screen sleeps or network blips — saving a partial 5-minute file. For full unbroken downloads, use <strong className="text-cyan-300">1DM</strong>, <strong className="text-cyan-300">Seedr.cc</strong>, or <strong className="text-cyan-300">qBittorrent</strong> below.
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-white/10 space-y-1.5">
+                  <p className="font-bold text-cyan-300">Best Alternatives to Webtor (Including Single TV Episodes):</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px]">
+                    <a
+                      href="https://www.seedr.cc/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 rounded-lg bg-[#0a0f18] border border-white/10 hover:border-cyan-400/50 flex items-center justify-between gap-2 text-slate-200"
+                    >
+                      <span><strong>Seedr.cc</strong> — Paste magnet → full resumable MP4</span>
+                      <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                    </a>
+                    <a
+                      href="https://bitport.io/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 rounded-lg bg-[#0a0f18] border border-white/10 hover:border-cyan-400/50 flex items-center justify-between gap-2 text-slate-200"
+                    >
+                      <span><strong>Bitport.io</strong> — Cloud torrent to MP4 downloader</span>
+                      <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                    </a>
+                    <div className="p-2 rounded-lg bg-[#0a0f18] border border-white/10 text-slate-300">
+                      <strong>1DM / Flud (Android):</strong> Picks single episodes &amp; resumes safely.
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#0a0f18] border border-white/10 text-slate-300">
+                      <strong>qBittorrent (PC/Mac):</strong> Zero cutoffs; uncheck unwanted episodes.
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
             {/* Download Options List */}
-            <div className="space-y-2.5 max-h-[45vh] overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[42vh] overflow-y-auto pr-1">
               {isMediaDownloadLoading ? (
                 <div className="py-10 flex flex-col items-center justify-center space-y-2 text-gray-400">
-                  <Loader2 className="w-7 h-7 animate-spin text-emerald-400" />
-                  <span className="text-xs font-mono">Searching direct MP4s, Webtor &amp; verified mirrors...</span>
+                  <Loader2 className="w-7 h-7 animate-spin text-cyan-400" />
+                  <span className="text-xs font-mono">Searching direct MP4s, single-episode mirrors &amp; magnets...</span>
                 </div>
               ) : (() => {
                 const visibleOptions = mediaDownloadOptions.filter((opt) => {
@@ -21228,15 +21618,21 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 }
 
                 return visibleOptions.map((opt, idx) => (
-                  <div key={idx} className="p-3 bg-neutral-900/80 border border-white/10 hover:border-emerald-500/40 rounded-2xl space-y-2 transition-all">
+                  <div key={idx} className="p-3 bg-[#101826] border border-white/10 hover:border-cyan-400/40 rounded-2xl space-y-2 transition-all">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-white truncate">{opt.name}</p>
-                        <p className="text-[10px] font-mono text-emerald-400">{opt.quality}</p>
-                        {opt.note && <p className="text-[10px] text-gray-400 mt-0.5">{opt.note}</p>}
+                        <p className="text-[10px] font-mono text-cyan-400">{opt.quality}</p>
+                        {opt.note && <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">{opt.note}</p>}
                       </div>
                       {opt.providerBadge && (
-                        <span className="text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-white/10 text-amber-300 shrink-0">
+                        <span className={`text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded shrink-0 ${
+                          opt.isSingleEpisode
+                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                            : opt.isSeasonPack
+                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                              : "bg-white/10 text-amber-300"
+                        }`}>
                           {opt.providerBadge}
                         </span>
                       )}
@@ -21258,7 +21654,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             },
                             "in_app"
                           )}
-                          className="w-full py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-md"
+                          className="w-full py-2.5 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-md"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Save Offline in App (0 Data)</span>
@@ -21279,7 +21675,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           )}
                           className="w-full py-2.5 px-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all border border-white/10"
                         >
-                          <Download className="w-3.5 h-3.5 text-emerald-400" />
+                          <Download className="w-3.5 h-3.5 text-cyan-400" />
                           <span>Save MP4 to Files</span>
                         </button>
                       </div>
@@ -21288,8 +21684,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     {opt.type === "torrent_file" && (
                       <div className="space-y-2">
                         {opt.infoHash && (
-                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10">
-                            <span className="text-[10px] font-mono text-zinc-400 truncate select-all">
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0a0f18] border border-white/10">
+                            <span className="text-[10px] font-mono text-slate-400 truncate select-all">
                               Hash: <span className="text-amber-300">{opt.infoHash}</span>
                             </span>
                             <button
@@ -21298,7 +21694,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                 const ok = await safeCopyText(opt.infoHash);
                                 if (ok) {
                                   setCopiedInfoHashIndex(idx);
-                                  showToast("InfoHash copied — paste directly into Webtor.io!", "success");
+                                  showToast("InfoHash copied — paste in Webtor.io or Seedr!", "success");
                                   setTimeout(() => setCopiedInfoHashIndex(null), 1800);
                                 } else {
                                   showToast("Select and copy the InfoHash shown above.", "info");
@@ -21311,7 +21707,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                           <button
                             type="button"
                             onClick={async () => {
@@ -21325,32 +21721,32 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                                   const blob = await res.blob();
                                   const cleanTorrentName = (activeDownloadMedia?.title || "movie_arena_video").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "movie_download";
                                   triggerInAppBlobDownload(blob, cleanTorrentName, "torrent");
-                                  showToast(`Saved ${cleanTorrentName}.torrent — upload to Webtor.io or open in 1DM/ADM!`, "success");
+                                  showToast(`Saved ${cleanTorrentName}.torrent — upload to Webtor.io or open in 1DM!`, "success");
                                   return;
                                 }
                                 const fallbackData = ct.includes("application/json") ? await res.json().catch(() => null) : null;
                                 const magnetTarget = fallbackData?.magnet || opt.magnet;
                                 if (magnetTarget) {
                                   await safeCopyText(magnetTarget);
-                                  showToast("Mirror .torrent unavailable — Magnet copied for 1DM/Webtor!", "info");
+                                  showToast("Mirror .torrent unavailable — Magnet copied for 1DM/Seedr/Webtor!", "info");
                                   return;
                                 }
                               } catch {}
                               if (opt.magnet) {
                                 await safeCopyText(opt.magnet);
-                                showToast("Magnet copied for 1DM, ADM, or Webtor.io!", "info");
+                                showToast("Magnet copied for 1DM, Seedr, or Webtor.io!", "info");
                               }
                             }}
-                            className="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-black text-center cursor-pointer transition-colors"
+                            className="py-2 px-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-[11px] font-black text-center cursor-pointer transition-colors"
                           >
-                            Download .Torrent
+                            .Torrent
                           </button>
 
                           <a
                             href={sanitizeExternalUrl(opt.magnet || opt.url, { allowMagnet: true, allowRelative: true }) || "#"}
-                            className="py-2 px-2.5 bg-amber-500 hover:bg-amber-400 text-black rounded-xl text-[11px] font-black text-center transition-colors"
+                            className="py-2 px-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-[11px] font-black text-center transition-colors"
                           >
-                            Open in 1DM / App
+                            1DM / App
                           </a>
 
                           <button
@@ -21361,32 +21757,39 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               const ok = await safeCopyText(linkVal);
                               if (ok) {
                                 setCopiedLinkIndex(idx);
-                                showToast(`Copied ${activeDownloadMedia?.title || "movie"} magnet link — paste in Webtor.io or 1DM!`, "success");
+                                showToast(`Copied ${activeDownloadMedia?.title || "video"} magnet — paste in Webtor.io, Seedr.cc, or 1DM!`, "success");
                                 setTimeout(() => setCopiedLinkIndex(null), 1800);
                               } else {
-                                showToast("Clipboard blocked — download the .Torrent file or copy the InfoHash above.", "warning");
+                                showToast("Clipboard blocked — copy the InfoHash above.", "warning");
                               }
                             }}
-                            className="py-2 px-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer transition-colors"
+                            className="py-2 px-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[11px] font-bold text-center cursor-pointer transition-colors"
                           >
-                            {copiedLinkIndex === idx ? "✓ Copied Magnet" : "Copy Magnet"}
+                            {copiedLinkIndex === idx ? "✓ Copied" : "Copy Magnet"}
                           </button>
+
+                          <a
+                            href="https://www.seedr.cc/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="py-2 px-2 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                            title="Better alternative to Webtor — paste magnet to convert into a full resumable MP4"
+                          >
+                            <span>Seedr.cc</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
 
                           <a
                             href={sanitizeExternalUrl(opt.webtorUploadUrl || "https://webtor.io/", { allowRelative: false }) || "https://webtor.io/"}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="py-2 px-2.5 bg-white/5 hover:bg-white/15 border border-white/15 text-amber-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
-                            title="Upload .torrent file or paste InfoHash/Magnet in Webtor"
+                            className="py-2 px-2 bg-white/5 hover:bg-white/15 border border-white/15 text-amber-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                            title="Copy magnet first, then paste in Webtor.io top bar"
                           >
-                            <span>Webtor.io</span>
+                            <span>Webtor</span>
                             <ExternalLink className="w-3 h-3" />
                           </a>
                         </div>
-
-                        <p className="text-[10px] text-zinc-400">
-                          Tip: Upload the saved <strong className="text-zinc-200">.torrent</strong> file or paste the copied <strong className="text-amber-300">Magnet / InfoHash</strong> into Webtor (skip Webtor&apos;s demo button).
-                        </p>
                       </div>
                     )}
 
@@ -21395,7 +21798,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         href={sanitizeExternalUrl(opt.url, { allowRelative: true })}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="block w-full py-2 bg-amber-500/80 hover:bg-amber-500 text-white rounded-xl text-[11px] font-bold text-center transition-all"
+                        className="block w-full py-2 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 rounded-xl text-[11px] font-bold text-center transition-all"
                       >
                         Open Stream Node (1DM / ADM)
                       </a>
@@ -21522,25 +21925,32 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         </div>
       )}
 
-      {/* Cinematic Status Indicator Footer bar with Play Store Compliance & Legal Links */}
-      <footer id="main-hub-footer" className="bg-black/95 border-t border-white/10 px-4 md:px-8 py-6 mt-auto text-[11px] text-gray-400 space-y-4">
+      {/* Footer */}
+      <footer id="main-hub-footer" className="bg-[#0a0f18] border-t border-white/10 px-4 md:px-8 py-6 mt-auto text-[11px] text-slate-400 space-y-4">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           
           <div className="flex items-center space-x-3 flex-wrap justify-center md:justify-start gap-y-2">
             <div className="flex items-center space-x-2">
-              <img src="/movie_arena_logo.png" alt="Movie Arena" className="w-5 h-5 rounded object-contain" />
-              <span className="font-bold text-gray-300 text-xs">© 2026 Movie Arena</span>
+              <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-5 h-5 rounded object-contain" />
+              <span className="font-bold text-slate-200 text-xs">© 2026 Movie Arena</span>
             </div>
-            <span className="w-1.5 h-1.5 bg-gray-700 rounded-full hidden sm:inline-block"></span>
-            <span className="text-amber-400 font-bold uppercase tracking-wider text-[10px]">Mutindi Technologies</span>
-            <span className="w-1.5 h-1.5 bg-gray-700 rounded-full hidden sm:inline-block"></span>
+            <span className="w-1.5 h-1.5 bg-slate-700 rounded-full hidden sm:inline-block"></span>
+            <a
+              href="https://josephinetechnologies.myshopify.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-amber-400 hover:text-amber-300 font-bold uppercase tracking-wider text-[10px] underline underline-offset-2 transition-colors"
+            >
+              Owned by Josephine Technologies ↗
+            </a>
+            <span className="w-1.5 h-1.5 bg-slate-700 rounded-full hidden sm:inline-block"></span>
             
             <div className="flex items-center space-x-1.5">
-              <span className={`w-2 h-2 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`}></span>
-              <span className="text-gray-300 font-mono text-[10px]">
+              <span className={`w-2 h-2 rounded-full ${streamHealthSummary.onlineCount > 0 || !streamHealthSummary.checkedAt ? "bg-cyan-400" : "bg-amber-400"}`}></span>
+              <span className="text-slate-300 font-mono text-[10px]">
                 {streamHealthSummary.checkedAt
-                  ? `TMDB Synced • ${streamHealthSummary.onlineCount}/${streamHealthSummary.total} Stream Nodes Online`
-                  : "TMDB Synced • 9 Stream Nodes Ready"}
+                  ? `TMDB Synced · ${streamHealthSummary.onlineCount}/${streamHealthSummary.total} Nodes Ready`
+                  : "TMDB Synced · Stream Nodes Ready"}
               </span>
             </div>
           </div>
@@ -21548,66 +21958,60 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
           <div className="flex items-center space-x-4 text-[11px] flex-wrap justify-center">
             <button 
               onClick={() => switchTabWithAnimation("movies")}
-              className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
+              className="text-slate-300 hover:text-cyan-400 font-bold transition-colors cursor-pointer"
             >
               Movies
             </button>
             <button 
               onClick={() => switchTabWithAnimation("tv")}
-              className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
+              className="text-slate-300 hover:text-cyan-400 font-bold transition-colors cursor-pointer"
             >
               TV Shows
             </button>
             <button 
-              onClick={() => switchTabWithAnimation("swahili")}
-              className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
+              onClick={() => switchTabWithAnimation("channels")}
+              className="text-slate-300 hover:text-cyan-400 font-bold transition-colors cursor-pointer"
             >
-              Swahili Dubs
+              Live TV
             </button>
             <button 
-              onClick={() => switchTabWithAnimation("cartoons")}
-              className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
+              onClick={() => switchTabWithAnimation("football_center")}
+              className="text-slate-300 hover:text-cyan-400 font-bold transition-colors cursor-pointer"
             >
-              Cartoons
+              Live Sports
             </button>
             <button 
               onClick={() => switchTabWithAnimation("music")}
-              className="text-gray-400 hover:text-amber-400 font-bold transition-colors cursor-pointer"
+              className="text-slate-300 hover:text-cyan-400 font-bold transition-colors cursor-pointer"
             >
               Music
             </button>
-            <span className="w-1 h-3 bg-gray-800 rounded hidden sm:inline-block"></span>
-            <span className="flex items-center space-x-1.5">
-              <span className="w-2 h-2 bg-red-600 rounded-full animate-ping"></span>
-              <span className="text-gray-300 font-bold uppercase tracking-wider text-[10px]">Cinema Guard Live</span>
-            </span>
           </div>
-
         </div>
 
-        {/* 📱 Play Store Compliance, Privacy, Terms, DMCA & Data Deletion Row */}
-        <div className="max-w-7xl mx-auto pt-3 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[10px]">
+        {/* Compliance, Privacy, Terms, DMCA & Data Deletion Row */}
+        <div className="max-w-7xl mx-auto pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[10px]">
           <div className="flex items-center space-x-2">
             <button
               onClick={() => {
                 setPlayStoreComplianceTab("checklist");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold uppercase tracking-wider transition-colors cursor-pointer"
+              className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-[#101826] hover:bg-cyan-500/15 border border-white/10 text-cyan-300 font-bold uppercase tracking-wider transition-colors cursor-pointer"
             >
-              <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
-              <span>Google Play Store Certified (100%)</span>
+              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>
+              <span>Google Play Store Certified</span>
             </button>
-            <span className="text-zinc-500 hidden sm:inline">Package: com.moviearena.app</span>
+            <span className="text-slate-500 hidden sm:inline">com.moviearena.app</span>
           </div>
 
-          <div className="flex items-center space-x-3 text-zinc-400 flex-wrap justify-center">
+          <div className="flex items-center space-x-3 text-slate-400 flex-wrap justify-center">
             <button
               onClick={() => {
                 setPlayStoreComplianceTab("privacy");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-amber-400 underline transition-colors cursor-pointer"
+              className="hover:text-cyan-400 underline transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
@@ -21617,7 +22021,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 setPlayStoreComplianceTab("terms");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-amber-400 underline transition-colors cursor-pointer"
+              className="hover:text-cyan-400 underline transition-colors cursor-pointer"
             >
               Terms of Service
             </button>
@@ -21627,7 +22031,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 setPlayStoreComplianceTab("dmca");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-amber-400 underline transition-colors cursor-pointer"
+              className="hover:text-cyan-400 underline transition-colors cursor-pointer"
             >
               DMCA Notice
             </button>
@@ -21647,7 +22051,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 setPlayStoreComplianceTab("rating");
                 setIsPlayStoreComplianceModalOpen(true);
               }}
-              className="hover:text-emerald-400 transition-colors cursor-pointer font-mono"
+              className="hover:text-cyan-400 transition-colors cursor-pointer font-mono"
             >
               IARC 13+
             </button>
@@ -21664,56 +22068,79 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         </div>
       </footer>
 
-      {/* Clean 4-Tab Mobile Bottom Navigation Dock */}
+      {/* 5-Tab Mobile Bottom Navigation Dock (Home · Live · Search · Downloads · My Arena) */}
       <nav 
         id="movie-arena-mobile-bottom-nav" 
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#090b12]/98 border-t border-white/10 grid grid-cols-4 pb-safe shadow-[0_-8px_20px_rgba(0,0,0,0.85)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0a0f18]/98 border-t border-white/10 grid grid-cols-5 pb-safe shadow-[0_-8px_20px_rgba(0,0,0,0.85)]"
         aria-label="Mobile Navigation"
       >
         <button
           type="button"
           onClick={() => { switchTabWithAnimation("movies"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeMainHub === "watch" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeTab === "movies" && !isExploreDrawerOpen && !showMobileSearch ? "text-cyan-400 font-bold" : "text-slate-400 hover:text-white"
           }`}
         >
-          <Film className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Watch</span>
+          <Home className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Home</span>
         </button>
 
         <button
           type="button"
-          onClick={() => { switchTabWithAnimation(activeMainHub === "live" && activeTab === "football_center" ? "channels" : "football_center"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          onClick={() => {
+            if (activeTab !== "channels" && activeTab !== "football_center" && activeTab !== "wildlife") {
+              switchTabWithAnimation("channels");
+            }
+            setSearchQuery("");
+            setIsExploreDrawerOpen(false);
+          }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeMainHub === "live" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeMainHub === "live" && !isExploreDrawerOpen ? "text-cyan-400 font-bold" : "text-slate-400 hover:text-white"
           }`}
         >
-          <Tv className="w-5 h-5" />
+          <Radio className="w-5 h-5" />
           <span className="text-[11px] leading-none">Live</span>
         </button>
 
         <button
           type="button"
-          onClick={() => { switchTabWithAnimation("music"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          onClick={() => {
+            setIsExploreDrawerOpen(false);
+            setShowMobileSearch((prev) => !prev);
+            if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeMainHub === "music" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            showMobileSearch ? "text-cyan-400 font-bold" : "text-slate-400 hover:text-white"
           }`}
         >
-          <Music className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Music</span>
+          <Search className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Search</span>
         </button>
 
         <button
           type="button"
-          onClick={() => { switchTabWithAnimation("history"); setSearchQuery(""); setIsExploreDrawerOpen(false); }}
+          onClick={() => { switchTabWithAnimation("downloads"); setIsExploreDrawerOpen(false); }}
           className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-            activeMainHub === "library" && !isExploreDrawerOpen ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-white"
+            activeTab === "downloads" && !isExploreDrawerOpen ? "text-cyan-400 font-bold" : "text-slate-400 hover:text-white"
           }`}
         >
-          <Bookmark className="w-5 h-5" />
-          <span className="text-[11px] leading-none">Library</span>
+          <Download className="w-5 h-5" />
+          <span className="text-[11px] leading-none">Downloads</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsExploreDrawerOpen(true)}
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+            isExploreDrawerOpen || (activeMainHub === "library" && activeTab !== "downloads") ? "text-cyan-400 font-bold" : "text-slate-400 hover:text-white"
+          }`}
+        >
+          <User className="w-5 h-5" />
+          <span className="text-[11px] leading-none">My Arena</span>
         </button>
       </nav>
+        </>
+      )}
 
       {/* Slide-Up Explore All Hubs Drawer */}
       {isExploreDrawerOpen && (
@@ -21723,19 +22150,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-2xl max-h-[85vh] bg-[#0b0e17] border-t md:border border-white/15 rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col shadow-2xl min-h-0"
+            className="w-full md:max-w-2xl max-h-[85vh] bg-[#101826] border-t md:border border-white/15 rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col shadow-2xl min-h-0"
           >
             <div className="pt-3 pb-3 px-5 border-b border-white/10 flex flex-col items-center gap-2 shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-white/20 md:hidden" />
               <div className="w-full flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-black text-white uppercase tracking-wide font-display">All Hubs & Channels</h3>
-                  <p className="text-xs text-zinc-400">Organized into Watch, Live, Music, and Library</p>
+                  <h3 className="text-base font-black text-white uppercase tracking-wide font-display">All Hubs &amp; Channels</h3>
+                  <p className="text-xs text-slate-400">Browse Watch, Live TV, Music, and Offline Library</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsExploreDrawerOpen(false)}
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
                   aria-label="Close explore drawer"
                 >
                   <X className="w-5 h-5" />
@@ -21784,7 +22211,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 }
               ].map((section) => (
                 <div key={section.group} className="space-y-2">
-                  <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">{section.group}</p>
+                  <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">{section.group}</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {section.items.map((hub) => {
                       const isCurrent = activeTab === hub.id;
@@ -21799,8 +22226,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           }}
                           className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 text-xs font-bold cursor-pointer transition-colors ${
                             isCurrent
-                              ? "bg-amber-500 text-black border-amber-400"
-                              : "bg-[#121622] hover:bg-[#1a1f30] text-zinc-200 border-white/10"
+                              ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                              : "bg-[#0a0f18] hover:bg-[#152033] text-slate-200 border-white/10"
                           }`}
                         >
                           <span className="text-base shrink-0">{hub.icon}</span>
@@ -21816,15 +22243,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <button
                   type="button"
                   onClick={() => { setIsExploreDrawerOpen(false); setIsVoiceCallOpen(true); }}
-                  className="min-h-[48px] px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-2 cursor-pointer"
                 >
-                  <Mic className="w-4 h-4 text-amber-400" />
-                  <span>Arena AI Voice</span>
+                  <Mic className="w-4 h-4 text-cyan-400" />
+                  <span>Arena Voice</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => { setIsExploreDrawerOpen(false); setIsSettingsModalOpen(true); }}
-                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
                 >
                   <Settings className="w-4 h-4 text-amber-400" />
                   <span>Settings</span>
@@ -21832,9 +22259,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <button
                   type="button"
                   onClick={() => { setIsExploreDrawerOpen(false); setShowShareModal(true); }}
-                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  className="min-h-[48px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
                 >
-                  <Share2 className="w-4 h-4 text-emerald-400" />
+                  <Share2 className="w-4 h-4 text-cyan-400" />
                   <span>Share App</span>
                 </button>
               </div>
@@ -21913,11 +22340,19 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </p>
                 </div>
               ) : (
-                <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs text-amber-100 space-y-1.5 text-left">
-                  <div className="font-bold text-amber-300">📱 Add to Home Screen / Desktop:</div>
-                  <p className="text-zinc-300 leading-relaxed">
-                    • Tap your browser&apos;s top-right menu (<strong>⋮</strong>) or address-bar <strong>⊕ Install</strong> icon and select <strong>Install Movie Arena</strong> (no page refresh needed).
-                  </p>
+                <div className="space-y-2.5">
+                  <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs text-amber-100 space-y-1.5 text-left">
+                    <div className="font-bold text-amber-300">Add to Home Screen / Desktop:</div>
+                    <p className="text-zinc-300 leading-relaxed">
+                      Tap your browser&apos;s top-right menu (<strong>⋮</strong>) or address-bar <strong>⊕ Install</strong> icon and select <strong>Install Movie Arena</strong>.
+                    </p>
+                  </div>
+                  <div className="p-3.5 bg-white/5 border border-white/10 rounded-2xl text-xs text-slate-200 space-y-1 text-left">
+                    <div className="font-bold text-white">On Smart TVs (Samsung / LG / Hisense / Android TV):</div>
+                    <p className="text-slate-300 leading-relaxed">
+                      TV browsers do not support 1-tap PWA install. Open <strong className="text-amber-300 font-mono">{getSharedOrigin()}/?role=tv</strong> in your TV browser and choose <strong>Bookmark / Pin to TV Home</strong> for 1-click access.
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -22038,7 +22473,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=050505&bgcolor=ffffff&data=${encodeURIComponent(getSharedOrigin())}`} 
                     alt="Scan Movie Arena QR Code" 
                     referrerPolicy="no-referrer"
-                    className="w-[180px] h-[180px] object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_logo.png"; } }} />
+                    className="w-[180px] h-[180px] object-contain" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
                 </div>
 
                 <span className="text-[9px] text-gray-500 font-mono tracking-wider">

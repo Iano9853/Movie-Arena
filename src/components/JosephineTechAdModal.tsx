@@ -63,7 +63,7 @@ export default function JosephineTechAdModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="josephine-ad-title"
-      className="fixed inset-0 z-[10060] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[10060] bg-black/85 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
     >
       <div className="relative w-full max-w-2xl bg-[#0d1018] border border-amber-500/35 rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden my-auto text-left">
         {/* Top Gold Accent Rule */}

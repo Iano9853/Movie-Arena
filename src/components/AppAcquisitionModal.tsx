@@ -118,7 +118,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
         <div className="bg-gradient-to-r from-amber-950/50 via-neutral-950 to-neutral-950 p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center space-x-3.5">
             <div className="w-11 h-11 rounded-xl bg-black border border-amber-500/40 p-1 flex items-center justify-center shadow-lg">
-              <img src="/movie_arena_logo.png" alt="Movie Arena" className="w-full h-full object-contain" />
+              <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" />
             </div>
             <div>
               <div className="flex items-center gap-2">

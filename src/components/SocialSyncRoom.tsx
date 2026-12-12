@@ -80,6 +80,8 @@ interface SyncRoomProps {
   onPlayMovie: (movie: any) => void;
   moviesList: any[];
   initialRoomId?: string;
+  onConnectTvCode?: (code: string) => void;
+  onOpenTvGuide?: () => void;
 }
 
 const CINEMATIC_ADJECTIVES = [
@@ -181,7 +183,7 @@ const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }
   );
 };
 
-export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, initialRoomId }: SyncRoomProps) {
+export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, initialRoomId, onConnectTvCode, onOpenTvGuide }: SyncRoomProps) {
   const insideIframe = isInsideIframe();
 
   const [mode, setMode] = useState<"hub" | "room" | "tv-receiver" | "remote-controller">("hub");
@@ -886,14 +888,32 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
   const handleConnectRemote = async (raw: string) => {
     const clean = raw.trim().toUpperCase();
     if (!clean) return;
+
+    // First check unified Express TV receiver sync room (used by /?role=tv and Watch on TV)
+    try {
+      const syncRes = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`);
+      if (syncRes.ok) {
+        const syncJson = await syncRes.json();
+        if (syncJson?.state?.tvActive && onConnectTvCode) {
+          await fetch("/api/sync/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ room: clean, pair: true, deviceName: hostName || "Phone Remote" })
+          }).catch(() => {});
+          onConnectTvCode(clean);
+          return;
+        }
+      }
+    } catch {}
+
     if (!auth.currentUser) {
-      showNotice("Sign in with your account to connect a Phone Remote.", "error");
+      showNotice("TV screen not detected with that code. Check your TV screen or sign in first.", "error");
       return;
     }
     try {
       const snap = await getDoc(doc(db, "rooms", clean));
       if (!snap.exists()) {
-        showNotice(`TV Screen #${clean} not found. Check the code on your TV.`, "error");
+        showNotice(`TV Screen #${clean} not found. Make sure your TV is open on the pairing screen.`, "error");
         return;
       }
       setActiveRoomId(clean);
@@ -1106,10 +1126,10 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     <img
                       src={
                         resolvePosterUrl(selectedMovie.poster_path || null, "w185") ||
-                        "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=200&q=70"
+                        "/movie_arena_icon.webp"
                       }
                       alt={selectedMovie.title || selectedMovie.name || "Selected"}
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=200&q=70"; }}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
                       className="w-12 h-16 rounded-lg object-cover shrink-0 bg-zinc-900"
                     />
                     <div className="min-w-0 flex-1">
@@ -1236,52 +1256,69 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
             </div>
           ) : (
             /* Smart TV Cast & Remote Tab */
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                  <Tv className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-base font-bold text-white">TV Screen Receiver</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Open Movie Arena on your Smart TV or large monitor and generate a pairing code to cast directly from your phone.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleStartTvReceiver}
-                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs cursor-pointer transition-colors"
-                >
-                  Open TV Receiver Screen
-                </button>
-              </div>
-
-              <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                  <Smartphone className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-base font-bold text-white">Phone Remote Controller</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Enter the 6-digit code shown on your TV Receiver screen to search films, switch servers, and control playback.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={remoteCodeInput}
-                    onChange={(e) => setRemoteCodeInput(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleConnectRemote(remoteCodeInput)}
-                    placeholder="TV code"
-                    className="flex-1 min-h-[44px] bg-[#07090e] border border-white/15 rounded-xl px-3.5 text-sm font-mono font-bold text-white focus:outline-none uppercase"
-                  />
+            <div className="space-y-4">
+              {onOpenTvGuide && (
+                <div className="bg-[#0d1018] border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-white">Looking for Simple Smart TV Setup?</h4>
+                    <p className="text-xs text-zinc-400">Open the step-by-step Watch on TV guide (works with or without a phone).</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => handleConnectRemote(remoteCodeInput)}
-                    className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs cursor-pointer"
+                    onClick={onOpenTvGuide}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
                   >
-                    Connect
+                    Open Watch on TV Guide
                   </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+                    <Tv className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-white">TV Screen Receiver</h3>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Turn this screen into a TV Receiver and show a 6-digit pairing code for your phone.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleStartTvReceiver}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs cursor-pointer transition-colors"
+                  >
+                    Open TV Receiver Screen
+                  </button>
+                </div>
+
+                <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-white">Phone Remote Controller</h3>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Enter the 6-digit code shown on your TV Receiver screen to cast and control playback.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={remoteCodeInput}
+                      onChange={(e) => setRemoteCodeInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleConnectRemote(remoteCodeInput)}
+                      placeholder="Enter 6-digit TV code"
+                      className="flex-1 min-h-[44px] bg-[#07090e] border border-white/15 rounded-xl px-3.5 text-sm font-mono font-bold text-white focus:outline-none uppercase"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleConnectRemote(remoteCodeInput)}
+                      className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs cursor-pointer"
+                    >
+                      Connect
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

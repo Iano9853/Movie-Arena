@@ -1,5 +1,6 @@
-const CACHE_NAME = 'movie-arena-pwa-v6-20261127';
+const CACHE_NAME = 'movie-arena-pwa-v7-20261211';
 const STATIC_ICONS = [
+  '/movie_arena_icon.webp',
   '/movie_arena_192.png?v=5',
   '/movie_arena_512.png?v=5',
   '/movie_arena_maskable.png?v=5',

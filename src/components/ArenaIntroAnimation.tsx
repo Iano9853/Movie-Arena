@@ -148,7 +148,7 @@ export default function ArenaIntroAnimation({
           className="relative w-24 h-24 rounded-2xl bg-black/80 border border-amber-500/40 p-2.5 flex items-center justify-center shadow-2xl shadow-amber-500/10"
         >
           <img 
-            src="/movie_arena_logo.png" 
+            src="/movie_arena_icon.webp" 
             alt="Movie Arena Logo" 
             className="w-full h-full object-contain drop-shadow-[0_2px_14px_rgba(245,158,11,0.6)]" 
             referrerPolicy="no-referrer" 
