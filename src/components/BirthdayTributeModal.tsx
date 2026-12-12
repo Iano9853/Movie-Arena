@@ -30,14 +30,14 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-6xl max-h-[92dvh] my-auto overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-amber-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
+        className="relative w-full max-w-6xl max-h-[92dvh] my-auto overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-sky-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top-Right Close Button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-30 min-w-[40px] min-h-[40px] rounded-xl bg-[#181124] hover:bg-[#241a35] border border-white/15 text-zinc-200 hover:text-white flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="absolute top-4 right-4 z-30 min-w-[40px] min-h-[40px] rounded-xl bg-[#181124] hover:bg-[#241a35] border border-white/15 text-zinc-200 hover:text-white flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           aria-label="Close birthday tribute"
           title="Close"
         >
@@ -45,7 +45,7 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
         </button>
 
         {/* Left Stage: Interactive Photorealistic 3D Birthday Cake & Celebration */}
-        <div className="lg:col-span-7 relative min-h-[400px] lg:min-h-[600px] border-b lg:border-b-0 lg:border-r border-amber-400/15">
+        <div className="lg:col-span-7 relative min-h-[400px] lg:min-h-[600px] border-b lg:border-b-0 lg:border-r border-sky-400/15">
           <BirthdayCake3D recipientName="Alphonsa Nthenya" />
         </div>
 
@@ -53,7 +53,7 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
         <div className="lg:col-span-5 p-6 sm:p-8 lg:p-9 lg:overflow-y-auto lg:max-h-[600px] flex flex-col justify-between bg-[#0e0a16]">
           <div className="space-y-6 pr-2">
             {/* Clean Unboxed Kicker */}
-            <div className="flex items-center gap-2 text-xs text-amber-300/90 font-medium tracking-wide">
+            <div className="flex items-center gap-2 text-xs text-sky-300/90 font-medium tracking-wide">
               <span>November 25</span>
               <span aria-hidden="true">·</span>
               <span>Special Birthday Shoutout</span>
@@ -67,7 +67,7 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
                 style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
               >
                 Happy Birthday,{' '}
-                <span className="text-amber-300">Alphonsa Nthenya</span>
+                <span className="text-sky-300">Alphonsa Nthenya</span>
               </h2>
               <p className="text-sm text-rose-200/85 italic" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
                 Celebrating a remarkable soul whose warmth never fades.
@@ -89,9 +89,9 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
             </div>
 
             {/* Section 2: Strengthening Message for What Is Yet to Come */}
-            <div className="pt-5 border-t border-amber-400/20 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-amber-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <div className="pt-5 border-t border-sky-400/20 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-sky-300">
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
                 <span>For Everything Still Ahead</span>
               </div>
               <p className="text-[15px] leading-relaxed text-zinc-200">
@@ -109,7 +109,7 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Close Celebration
             </button>

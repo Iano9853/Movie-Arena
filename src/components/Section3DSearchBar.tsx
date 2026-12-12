@@ -110,15 +110,15 @@ export const Section3DSearchBar: React.FC<Section3DSearchBarProps> = ({
       case "highschool":
         return <GraduationCap className={cls} />;
       case "reality":
-        return <Trophy className="w-4 h-4 text-amber-400" />;
+        return <Trophy className="w-4 h-4 text-sky-400" />;
       case "downloads":
         return <Download className={cls} />;
       case "history":
         return <History className={cls} />;
       case "coming_soon":
-        return <Clock className="w-4 h-4 text-amber-400" />;
+        return <Clock className="w-4 h-4 text-sky-400" />;
       case "swahili":
-        return <Disc className="w-4 h-4 text-amber-400" />;
+        return <Disc className="w-4 h-4 text-sky-400" />;
       default:
         return <Film className={cls} />;
     }
@@ -139,7 +139,7 @@ export const Section3DSearchBar: React.FC<Section3DSearchBarProps> = ({
                   {title}
                 </h4>
                 {badgeLabel && (
-                  <span className="text-[11px] text-amber-400 font-medium whitespace-nowrap">
+                  <span className="text-[11px] text-sky-400 font-medium whitespace-nowrap">
                     · {badgeLabel}
                   </span>
                 )}

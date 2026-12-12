@@ -65,12 +65,12 @@ interface UserAccountModalProps {
 }
 
 const AVATARS = [
-  { id: "cinema_vip", emoji: "👑", label: "VIP Master", bg: "from-amber-600 to-yellow-500" },
-  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-amber-500 to-amber-500" },
-  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-amber-500 to-amber-500" },
-  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-amber-500" },
-  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-amber-500 to-amber-500" },
-  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-amber-500 to-amber-500" },
+  { id: "cinema_vip", emoji: "👑", label: "VIP Master", bg: "from-sky-600 to-sky-500" },
+  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-sky-500 to-sky-500" },
+  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-sky-500 to-sky-500" },
+  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-sky-500" },
+  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-sky-500 to-sky-500" },
+  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-sky-500 to-sky-500" },
 ];
 
 export default function UserAccountModal({
@@ -475,7 +475,7 @@ export default function UserAccountModal({
             <div>
               <h3 className="text-base sm:text-lg font-black tracking-tight flex items-center gap-1.5">
                 <span>{appProfile?.fullName || "User Account Hub"}</span>
-                <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 uppercase font-mono font-bold">
+                <span className="text-[10px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full border border-sky-500/30 uppercase font-mono font-bold">
                   VIP {appProfile?.role === "admin" ? "Controller" : "Pass"}
                 </span>
               </h3>
@@ -508,7 +508,7 @@ export default function UserAccountModal({
                 onClick={() => setActiveSubTab(tab.id as any)}
                 className={`px-3.5 py-2.5 text-xs font-bold whitespace-nowrap transition-all border-b-2 flex items-center space-x-1.5 cursor-pointer ${
                   isActive
-                    ? "border-amber-400/40 text-amber-300 bg-neutral-900/20"
+                    ? "border-sky-400/40 text-sky-300 bg-neutral-900/20"
                     : "border-transparent text-gray-400 hover:text-gray-200 hover:bg-white/5"
                 }`}
               >
@@ -527,8 +527,8 @@ export default function UserAccountModal({
           </div>
         )}
         {authError && (
-          <div className="mx-4 mt-3 p-3 bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs rounded-xl flex items-center space-x-2 animate-fadeIn">
-            <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" />
+          <div className="mx-4 mt-3 p-3 bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs rounded-xl flex items-center space-x-2 animate-fadeIn">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-sky-400" />
             <span className="font-medium">{authError}</span>
           </div>
         )}
@@ -560,14 +560,14 @@ export default function UserAccountModal({
                               type="button"
                               onClick={handleResendEmailVerification}
                               disabled={isResendingVerification}
-                              className="text-[10px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/40 font-bold font-mono cursor-pointer transition-colors"
+                              className="text-[10px] bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 px-2 py-0.5 rounded-full border border-sky-500/40 font-bold font-mono cursor-pointer transition-colors"
                               title="Click to resend verification link"
                             >
                               {isResendingVerification ? "Sending..." : "Verify Email 📧"}
                             </button>
                           )}
                         </div>
-                        <p className="text-[11px] text-amber-400 mt-1">{appProfile?.bio}</p>
+                        <p className="text-[11px] text-sky-400 mt-1">{appProfile?.bio}</p>
                       </div>
                     </div>
 
@@ -592,7 +592,7 @@ export default function UserAccountModal({
                               onClick={() => setSelectedAvatar(av.id)}
                               className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
                                 selectedAvatar === av.id
-                                  ? "bg-neutral-900/60 border-amber-400/40 shadow-md shadow-amber-500/20 scale-105"
+                                  ? "bg-neutral-900/60 border-sky-400/40 shadow-md shadow-sky-500/20 scale-105"
                                   : "bg-neutral-950 border-white/5 hover:border-white/20"
                               }`}
                             >
@@ -609,7 +609,7 @@ export default function UserAccountModal({
                           type="text"
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/40"
                           placeholder="Your stream handle..."
                         />
                       </div>
@@ -620,14 +620,14 @@ export default function UserAccountModal({
                           type="text"
                           value={editBio}
                           onChange={(e) => setEditBio(e.target.value)}
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/40"
                           placeholder="What kind of movies do you love?"
                         />
                       </div>
 
                       <button
                         onClick={handleSaveProfile}
-                        className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow cursor-pointer"
+                        className="w-full py-2.5 bg-gradient-to-r from-sky-500 to-sky-500 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow cursor-pointer"
                       >
                         Save Profile Changes ✨
                       </button>
@@ -638,7 +638,7 @@ export default function UserAccountModal({
                   <div className="pt-3 border-t border-white/10 flex justify-end">
                     <button
                       onClick={handleSignOut}
-                      className="px-4 py-2 bg-amber-500/25 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 hover:text-amber-300 text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
+                      className="px-4 py-2 bg-sky-500/25 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 hover:text-sky-300 text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span>Sign Out</span>
@@ -650,7 +650,7 @@ export default function UserAccountModal({
                 <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-5 space-y-5">
                   <div className="flex items-center justify-between border-b border-white/10 pb-3">
                     <div className="flex items-center space-x-2">
-                      <Lock className="w-4 h-4 text-amber-400" />
+                      <Lock className="w-4 h-4 text-sky-400" />
                       <h4 className="text-sm font-extrabold uppercase tracking-wide text-white">
                         {authMode === "login" ? "Sign In to Your Account" : authMode === "signup" ? "Create Free VIP Account" : "Reset Password"}
                       </h4>
@@ -660,7 +660,7 @@ export default function UserAccountModal({
                       <button
                         onClick={() => setAuthMode("login")}
                         className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                          authMode === "login" ? "bg-amber-500 text-black" : "text-gray-400 hover:text-black"
+                          authMode === "login" ? "bg-sky-500 text-black" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Login
@@ -668,7 +668,7 @@ export default function UserAccountModal({
                       <button
                         onClick={() => setAuthMode("signup")}
                         className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                          authMode === "signup" ? "bg-amber-500 text-black" : "text-gray-400 hover:text-black"
+                          authMode === "signup" ? "bg-sky-500 text-black" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Register
@@ -710,7 +710,7 @@ export default function UserAccountModal({
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
                             placeholder="e.g. Cinema Boss"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-sky-400/40"
                           />
                           <UserIcon className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                         </div>
@@ -726,7 +726,7 @@ export default function UserAccountModal({
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@domain.com"
-                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                          className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 text-xs text-white focus:outline-none focus:border-sky-400/40"
                         />
                         <Mail className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                       </div>
@@ -740,7 +740,7 @@ export default function UserAccountModal({
                             <button
                               type="button"
                               onClick={() => setAuthMode("forgot")}
-                              className="text-[10px] text-amber-400 hover:underline cursor-pointer"
+                              className="text-[10px] text-sky-400 hover:underline cursor-pointer"
                             >
                               Forgot Password?
                             </button>
@@ -753,7 +753,7 @@ export default function UserAccountModal({
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-sky-400/40"
                           />
                           <Lock className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                           <button
@@ -777,7 +777,7 @@ export default function UserAccountModal({
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-amber-400/40"
+                            className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-sky-400/40"
                           />
                           <Lock className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                           <button
@@ -794,7 +794,7 @@ export default function UserAccountModal({
                     <button
                       type="submit"
                       disabled={loading}
-                      className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-lg cursor-pointer flex items-center justify-center space-x-1.5"
+                      className="w-full py-2.5 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-lg cursor-pointer flex items-center justify-center space-x-1.5"
                     >
                       {loading ? (
                         <RefreshCw className="w-4 h-4 animate-spin text-black" />
@@ -813,7 +813,7 @@ export default function UserAccountModal({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black uppercase text-gray-300 flex items-center gap-1.5">
-                  <Bookmark className="w-4 h-4 text-amber-400" />
+                  <Bookmark className="w-4 h-4 text-sky-400" />
                   <span>Saved Titles in Your Watchlist ({trackedProgrammes.length})</span>
                 </h4>
               </div>
@@ -839,7 +839,7 @@ export default function UserAccountModal({
                         }
                         onClose();
                       }}
-                      className="bg-neutral-950 border border-white/5 hover:border-amber-500/60 rounded-xl overflow-hidden cursor-pointer group transition-all"
+                      className="bg-neutral-950 border border-white/5 hover:border-sky-500/60 rounded-xl overflow-hidden cursor-pointer group transition-all"
                     >
                       <div className="relative aspect-[16/9] bg-neutral-900">
                         {resolvePosterUrl(item.poster_path, "w300") ? (
@@ -858,14 +858,14 @@ export default function UserAccountModal({
                           </div>
                         )}
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                          <div className="w-8 h-8 rounded-full bg-amber-500 flex items-center justify-center text-black shadow">
+                          <div className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center text-black shadow">
                             <Play className="w-4 h-4 fill-black" />
                           </div>
                         </div>
                       </div>
                       <div className="p-2.5">
                         <p className="text-xs font-bold text-white truncate">{item.title}</p>
-                        <span className="text-[9px] uppercase font-mono text-amber-400 font-bold">
+                        <span className="text-[9px] uppercase font-mono text-sky-400 font-bold">
                           {item.media_type === "tv" ? "TV Series 📺" : "Movie 🎬"}
                         </span>
                       </div>
@@ -881,7 +881,7 @@ export default function UserAccountModal({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black uppercase text-gray-300 flex items-center gap-1.5">
-                  <History className="w-4 h-4 text-amber-400" />
+                  <History className="w-4 h-4 text-sky-400" />
                   <span>Recent Watch History ({watchHistory.length})</span>
                 </h4>
               </div>
@@ -907,7 +907,7 @@ export default function UserAccountModal({
                         }
                         onClose();
                       }}
-                      className="p-3 bg-neutral-950 hover:bg-neutral-900 border border-white/5 hover:border-amber-500/40 rounded-xl flex items-center justify-between cursor-pointer transition-all group"
+                      className="p-3 bg-neutral-950 hover:bg-neutral-900 border border-white/5 hover:border-sky-500/40 rounded-xl flex items-center justify-between cursor-pointer transition-all group"
                     >
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="w-10 h-10 rounded-lg bg-neutral-900 overflow-hidden shrink-0 border border-white/10">
@@ -928,17 +928,17 @@ export default function UserAccountModal({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white group-hover:text-amber-300 truncate transition-colors">{item.title}</p>
+                          <p className="text-xs font-bold text-white group-hover:text-sky-300 truncate transition-colors">{item.title}</p>
                           <div className="flex items-center space-x-2 text-[10px] text-gray-400 font-mono">
                             <span>{item.type?.toUpperCase()}</span>
                             {item.season && item.episode && (
-                              <span className="text-amber-400 font-bold">S{item.season} Ep{item.episode}</span>
+                              <span className="text-sky-400 font-bold">S{item.season} Ep{item.episode}</span>
                             )}
                           </div>
                         </div>
                       </div>
 
-                      <div className="w-7 h-7 rounded-full bg-neutral-900 group-hover:bg-amber-500 group-hover:text-black flex items-center justify-center transition-colors">
+                      <div className="w-7 h-7 rounded-full bg-neutral-900 group-hover:bg-sky-500 group-hover:text-black flex items-center justify-center transition-colors">
                         <Play className="w-3 h-3 fill-current" />
                       </div>
                     </div>
@@ -951,13 +951,13 @@ export default function UserAccountModal({
           {/* TAB 4: VIP MEMBERSHIP & REWARDS */}
           {activeSubTab === "vip" && (
             <div className="space-y-4">
-              <div className="p-5 bg-gradient-to-br from-amber-950/40 via-neutral-900 to-yellow-950/20 border border-amber-500/30 rounded-2xl space-y-4 shadow-lg">
+              <div className="p-5 bg-gradient-to-br from-sky-950/40 via-neutral-900 to-sky-950/20 border border-sky-500/30 rounded-2xl space-y-4 shadow-lg">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Crown className="w-5 h-5 text-amber-400" />
-                    <h4 className="text-sm font-black uppercase tracking-wider text-amber-300">Continuous VIP Membership</h4>
+                    <Crown className="w-5 h-5 text-sky-400" />
+                    <h4 className="text-sm font-black uppercase tracking-wider text-sky-300">Continuous VIP Membership</h4>
                   </div>
-                  <span className="text-xs font-mono font-black text-amber-400 bg-amber-500/20 border border-amber-500/30 px-2.5 py-1 rounded-full">
+                  <span className="text-xs font-mono font-black text-sky-400 bg-sky-500/20 border border-sky-500/30 px-2.5 py-1 rounded-full">
                     {appProfile?.points || 1500} PTS
                   </span>
                 </div>
@@ -973,7 +973,7 @@ export default function UserAccountModal({
                   </div>
                   <div className="p-3 bg-neutral-950/70 border border-white/5 rounded-xl space-y-1">
                     <span className="text-[9px] uppercase font-bold text-gray-400">Expiration</span>
-                    <p className="text-xs font-bold text-amber-300">Continuous Lifetime VIP 🌟</p>
+                    <p className="text-xs font-bold text-sky-300">Continuous Lifetime VIP 🌟</p>
                   </div>
                 </div>
               </div>
@@ -995,16 +995,16 @@ export default function UserAccountModal({
                         onClick={() => onChangeEmbedServer(srv.id)}
                         className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
                           isActive
-                            ? "bg-neutral-900/60 border-amber-400/40 text-white"
+                            ? "bg-neutral-900/60 border-sky-400/40 text-white"
                             : "bg-neutral-950 border-white/5 text-gray-400 hover:text-white hover:border-white/20"
                         }`}
                       >
                         <div>
                           <p className="text-xs font-bold">{srv.label}: {srv.name}</p>
-                          <span className="text-[9px] text-amber-400 font-mono">{srv.slot === 1 ? "Default ⭐" : srv.description}</span>
+                          <span className="text-[9px] text-sky-400 font-mono">{srv.slot === 1 ? "Default ⭐" : srv.description}</span>
                         </div>
                         {isActive && (
-                          <CheckCircle className="w-4 h-4 text-amber-400" />
+                          <CheckCircle className="w-4 h-4 text-sky-400" />
                         )}
                       </button>
                     );
@@ -1013,10 +1013,10 @@ export default function UserAccountModal({
               </div>
 
               {/* ⚡ DATA SAVER & SLOW INTERNET TURBO MODE */}
-              <div className="p-4 bg-gradient-to-br from-amber-950/20 via-neutral-900 to-neutral-950 border border-amber-500/20 rounded-2xl space-y-4">
+              <div className="p-4 bg-gradient-to-br from-sky-950/20 via-neutral-900 to-neutral-950 border border-sky-500/20 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Zap className="w-4 h-4 text-amber-400" />
+                    <Zap className="w-4 h-4 text-sky-400" />
                     <div>
                       <h4 className="text-xs font-black uppercase text-white tracking-wider">
                         Data Saver &amp; Low-Bandwidth Turbo
@@ -1028,7 +1028,7 @@ export default function UserAccountModal({
                     type="button"
                     onClick={handleToggleDataSaver}
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      isDataSaver ? "bg-amber-500" : "bg-neutral-800"
+                      isDataSaver ? "bg-sky-500" : "bg-neutral-800"
                     }`}
                   >
                     <span
@@ -1040,9 +1040,9 @@ export default function UserAccountModal({
                 </div>
 
                 {isDataSaver && (
-                  <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-2 text-[11px] text-amber-200">
+                  <div className="p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl space-y-2 text-[11px] text-sky-200">
                     <div className="flex items-center space-x-2 font-bold">
-                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                      <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
                       <span>Turbo Data Saver Active</span>
                     </div>
                     <ul className="list-disc list-inside space-y-1 text-[10px] text-zinc-300">
@@ -1056,10 +1056,10 @@ export default function UserAccountModal({
                 {/* Network Speed & Latency Test */}
                 <div className="pt-2 border-t border-white/5 flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <Gauge className="w-4 h-4 text-amber-400" />
+                    <Gauge className="w-4 h-4 text-sky-400" />
                     <span className="text-xs font-bold text-zinc-300">Network Latency:</span>
                     {pingSpeed !== null ? (
-                      <span className={`text-xs font-mono font-bold ${pingSpeed < 100 ? "text-emerald-400" : pingSpeed < 300 ? "text-amber-400" : "text-red-400"}`}>
+                      <span className={`text-xs font-mono font-bold ${pingSpeed < 100 ? "text-emerald-400" : pingSpeed < 300 ? "text-sky-400" : "text-red-400"}`}>
                         {pingSpeed} ms {pingSpeed < 100 ? "(Excellent)" : pingSpeed < 300 ? "(Good)" : "(High Latency - Use VidLink / 360p)"}
                       </span>
                     ) : (
@@ -1070,7 +1070,7 @@ export default function UserAccountModal({
                     type="button"
                     onClick={handleTestLatency}
                     disabled={isTestingSpeed}
-                    className="px-3 py-1.5 bg-neutral-950 border border-white/10 hover:border-amber-500/40 text-amber-300 rounded-lg text-[10px] font-bold uppercase transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1.5 bg-neutral-950 border border-white/10 hover:border-sky-500/40 text-sky-300 rounded-lg text-[10px] font-bold uppercase transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Activity className={`w-3 h-3 ${isTestingSpeed ? "animate-spin" : ""}`} />
                     <span>{isTestingSpeed ? "Testing..." : "Test Speed"}</span>
@@ -1114,9 +1114,9 @@ export default function UserAccountModal({
                       setPlayStoreInitialTab("privacy");
                       setIsPlayStoreModalOpen(true);
                     }}
-                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-amber-500/50 rounded-xl text-center transition-all cursor-pointer group"
+                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-sky-500/50 rounded-xl text-center transition-all cursor-pointer group"
                   >
-                    <Lock className="w-4 h-4 text-amber-400 mx-auto group-hover:scale-110 transition-transform" />
+                    <Lock className="w-4 h-4 text-sky-400 mx-auto group-hover:scale-110 transition-transform" />
                     <span className="text-[10px] font-bold text-zinc-300 block mt-1.5">Privacy Policy</span>
                   </button>
 
@@ -1126,9 +1126,9 @@ export default function UserAccountModal({
                       setPlayStoreInitialTab("terms");
                       setIsPlayStoreModalOpen(true);
                     }}
-                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-amber-500/50 rounded-xl text-center transition-all cursor-pointer group"
+                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-sky-500/50 rounded-xl text-center transition-all cursor-pointer group"
                   >
-                    <FileText className="w-4 h-4 text-amber-400 mx-auto group-hover:scale-110 transition-transform" />
+                    <FileText className="w-4 h-4 text-sky-400 mx-auto group-hover:scale-110 transition-transform" />
                     <span className="text-[10px] font-bold text-zinc-300 block mt-1.5">Terms of Service</span>
                   </button>
 
@@ -1138,9 +1138,9 @@ export default function UserAccountModal({
                       setPlayStoreInitialTab("dmca");
                       setIsPlayStoreModalOpen(true);
                     }}
-                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-amber-500/50 rounded-xl text-center transition-all cursor-pointer group"
+                    className="p-2.5 bg-neutral-950 border border-white/10 hover:border-sky-500/50 rounded-xl text-center transition-all cursor-pointer group"
                   >
-                    <Eye className="w-4 h-4 text-amber-400 mx-auto group-hover:scale-110 transition-transform" />
+                    <Eye className="w-4 h-4 text-sky-400 mx-auto group-hover:scale-110 transition-transform" />
                     <span className="text-[10px] font-bold text-zinc-300 block mt-1.5">DMCA Notice</span>
                   </button>
                 </div>

@@ -98,20 +98,20 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
         // Unified Obsidian & Amber Gold + semantic status mapping
         const typeConfig = {
           premiere: {
-            bg: "bg-[#0d1018]/95 border-amber-500/40 shadow-black/60",
-            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            bg: "bg-[#0d1018]/95 border-sky-500/40 shadow-black/60",
+            badgeBg: "bg-sky-500/15 text-sky-300 border-sky-500/30",
             icon: "🚨",
             label: "Premiere Release"
           },
           recommendation: {
-            bg: "bg-[#0d1018]/95 border-amber-500/35 shadow-black/60",
-            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            bg: "bg-[#0d1018]/95 border-sky-500/35 shadow-black/60",
+            badgeBg: "bg-sky-500/15 text-sky-300 border-sky-500/30",
             icon: "🍿",
             label: "Taste Match"
           },
           favorite: {
-            bg: "bg-[#0d1018]/95 border-amber-500/35 shadow-black/60",
-            badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            bg: "bg-[#0d1018]/95 border-sky-500/35 shadow-black/60",
+            badgeBg: "bg-sky-500/15 text-sky-300 border-sky-500/30",
             icon: "★",
             label: "Watchlist"
           },
@@ -202,7 +202,7 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
                     toast.onAction?.();
                     handleLocalDismiss(toast.id);
                   }}
-                  className="bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-black px-3.5 py-1.5 rounded-lg shrink-0 cursor-pointer shadow-md active:scale-95 transition-all flex items-center space-x-1 uppercase tracking-wider"
+                  className="bg-sky-500 hover:bg-sky-400 text-black text-[10px] font-black px-3.5 py-1.5 rounded-lg shrink-0 cursor-pointer shadow-md active:scale-95 transition-all flex items-center space-x-1 uppercase tracking-wider"
                 >
                   <span>{toast.actionLabel || "Open Now"}</span>
                   <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -215,7 +215,7 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
             {/* Animated Countdown Progress Bar */}
             <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-neutral-950/40 rounded-b-2xl overflow-hidden">
               <div
-                className={`h-full ${toast.type === "success" ? "bg-emerald-500" : "bg-amber-500"} animate-[toast-progress_8s_linear_forwards]`}
+                className={`h-full ${toast.type === "success" ? "bg-emerald-500" : "bg-sky-500"} animate-[toast-progress_8s_linear_forwards]`}
                 style={{
                   animationName: "toastProgress",
                   animationDuration: "8000ms",

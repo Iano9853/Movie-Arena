@@ -153,13 +153,13 @@ export default function AppSettingsModal({
             {/* Header */}
             <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-amber-500/25">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-600 to-sky-600 flex items-center justify-center text-white shadow-lg shadow-sky-500/25">
                   <Sliders className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <h3 className="text-white text-base font-display font-black tracking-tight flex items-center gap-2">
                     <span>{t("settings_title", "App Preferences & Settings")}</span>
-                    <span className="text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full uppercase">
+                    <span className="text-[10px] font-mono font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20 px-2 py-0.5 rounded-full uppercase">
                       VIP System v3.0
                     </span>
                   </h3>
@@ -184,7 +184,7 @@ export default function AppSettingsModal({
                 onClick={() => setActiveTab("appearance")}
                 className={`px-3 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border-b-2 shrink-0 ${
                   activeTab === "appearance"
-                    ? "text-amber-400 border-amber-400/40 bg-neutral-900/20"
+                    ? "text-sky-400 border-sky-400/40 bg-neutral-900/20"
                     : "text-gray-400 border-transparent hover:text-white"
                 }`}
               >
@@ -196,7 +196,7 @@ export default function AppSettingsModal({
                 onClick={() => setActiveTab("language")}
                 className={`px-3 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border-b-2 shrink-0 ${
                   activeTab === "language"
-                    ? "text-amber-400 border-amber-400/40 bg-neutral-900/20"
+                    ? "text-sky-400 border-sky-400/40 bg-neutral-900/20"
                     : "text-gray-400 border-transparent hover:text-white"
                 }`}
               >
@@ -211,7 +211,7 @@ export default function AppSettingsModal({
                 onClick={() => setActiveTab("playback")}
                 className={`px-3 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border-b-2 shrink-0 ${
                   activeTab === "playback"
-                    ? "text-amber-400 border-amber-400 bg-amber-950/20"
+                    ? "text-sky-400 border-sky-400 bg-sky-950/20"
                     : "text-gray-400 border-transparent hover:text-white"
                 }`}
               >
@@ -223,7 +223,7 @@ export default function AppSettingsModal({
                 onClick={() => setActiveTab("audio")}
                 className={`px-3 py-2 rounded-t-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border-b-2 shrink-0 ${
                   activeTab === "audio"
-                    ? "text-amber-400 border-amber-400/40 bg-neutral-900/20"
+                    ? "text-sky-400 border-sky-400/40 bg-neutral-900/20"
                     : "text-gray-400 border-transparent hover:text-white"
                 }`}
               >
@@ -262,15 +262,15 @@ export default function AppSettingsModal({
               
               {/* Commercial Asset & Sale Banner */}
               {onOpenAcquisitionModal && (
-                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 via-neutral-900 to-black border border-amber-500/30 flex items-center justify-between gap-3 shadow-md">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/40 via-neutral-900 to-black border border-sky-500/30 flex items-center justify-between gap-3 shadow-md">
                   <div className="flex items-center space-x-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
-                      <Briefcase className="w-4 h-4 text-amber-400" />
+                    <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
+                      <Briefcase className="w-4 h-4 text-sky-400" />
                     </div>
                     <div>
                       <span className="text-[11px] font-bold text-white flex items-center gap-1.5 font-sans">
                         <span>Movie Arena Commercial Asset Portal</span>
-                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono">For Sale</span>
+                        <span className="px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[9px] font-mono">For Sale</span>
                       </span>
                       <p className="text-[10px] text-zinc-400">Valuation calculator, marketplace listing guides &amp; turnkey transfer checklist.</p>
                     </div>
@@ -280,7 +280,7 @@ export default function AppSettingsModal({
                       onClose();
                       onOpenAcquisitionModal();
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-extrabold uppercase tracking-wider shrink-0 transition-all cursor-pointer shadow-md shadow-amber-500/10"
+                    className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-[10px] font-extrabold uppercase tracking-wider shrink-0 transition-all cursor-pointer shadow-md shadow-sky-500/10"
                   >
                     Open Kit
                   </button>
@@ -294,12 +294,12 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2">
-                        <Sun className="w-4 h-4 text-amber-400" />
+                        <Sun className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold uppercase tracking-wider font-mono">
                           Color Scheme & Cinema Theme
                         </h4>
                       </div>
-                      <span className="text-[10px] text-amber-400 font-mono font-bold">Live Theme Switcher</span>
+                      <span className="text-[10px] text-sky-400 font-mono font-bold">Live Theme Switcher</span>
                     </div>
                     <p className="text-[11px] text-gray-400">
                       Switch between pitch OLED dark, midnight navy, and crisp light mode.
@@ -307,10 +307,10 @@ export default function AppSettingsModal({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                       {[
-                        { id: "dark", label: "Cinema Dark", desc: "OLED Midnight (Default)", icon: <Moon className="w-4 h-4 text-amber-400" />, border: "border-amber-500/40" },
-                        { id: "light", label: "Studio Light", desc: "Crisp High Contrast", icon: <Sun className="w-4 h-4 text-amber-400" />, border: "border-amber-400" },
-                        { id: "midnight", label: "Midnight Navy", desc: "Deep Sapphire Blue", icon: <Film className="w-4 h-4 text-amber-400" />, border: "border-amber-400/40" },
-                        { id: "amoled", label: "True AMOLED", desc: "#000000 Zero Black", icon: <Eye className="w-4 h-4 text-amber-400" />, border: "border-amber-400/40" }
+                        { id: "dark", label: "Cinema Dark", desc: "OLED Midnight (Default)", icon: <Moon className="w-4 h-4 text-sky-400" />, border: "border-sky-500/40" },
+                        { id: "light", label: "Studio Light", desc: "Crisp High Contrast", icon: <Sun className="w-4 h-4 text-sky-400" />, border: "border-sky-400" },
+                        { id: "midnight", label: "Midnight Navy", desc: "Deep Sapphire Blue", icon: <Film className="w-4 h-4 text-sky-400" />, border: "border-sky-400/40" },
+                        { id: "amoled", label: "True AMOLED", desc: "#000000 Zero Black", icon: <Eye className="w-4 h-4 text-sky-400" />, border: "border-sky-400/40" }
                       ].map(thm => {
                         const isCur = appTheme === thm.id;
                         return (
@@ -326,7 +326,7 @@ export default function AppSettingsModal({
                           >
                             <div className="flex items-center justify-between mb-1.5">
                               {thm.icon}
-                              {isCur && <Check className="w-3.5 h-3.5 text-amber-400" />}
+                              {isCur && <Check className="w-3.5 h-3.5 text-sky-400" />}
                             </div>
                             <div>
                               <span className="text-xs font-bold text-white block">{thm.label}</span>
@@ -342,7 +342,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Sparkles className="w-4 h-4 text-amber-400" />
+                        <Sparkles className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Ambient Backlight Cinema Ambilight
                         </h4>
@@ -359,7 +359,7 @@ export default function AppSettingsModal({
                         safeSetStorage("arena_ambient_glow", next ? "true" : "false");
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        isAmbientGlowActive ? "bg-amber-500" : "bg-neutral-800"
+                        isAmbientGlowActive ? "bg-sky-500" : "bg-neutral-800"
                       }`}
                     >
                       <div className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
@@ -372,7 +372,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <LayoutGrid className="w-4 h-4 text-amber-400" />
+                        <LayoutGrid className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Card Layout Density
                         </h4>
@@ -390,7 +390,7 @@ export default function AppSettingsModal({
                           showNotify("Comfortable layout selected");
                         }}
                         className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                          layoutDensity === "comfortable" ? "bg-amber-500 text-black font-extrabold" : "text-gray-400 hover:text-black"
+                          layoutDensity === "comfortable" ? "bg-sky-500 text-black font-extrabold" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Comfort
@@ -403,7 +403,7 @@ export default function AppSettingsModal({
                           showNotify("Compact high-density grid selected");
                         }}
                         className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                          layoutDensity === "compact" ? "bg-amber-500 text-black font-extrabold" : "text-gray-400 hover:text-black"
+                          layoutDensity === "compact" ? "bg-sky-500 text-black font-extrabold" : "text-gray-400 hover:text-black"
                         }`}
                       >
                         Compact
@@ -415,7 +415,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Film className="w-4 h-4 text-amber-400" />
+                        <Film className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           {t("settings_intro_animation", "Movie Arena Studio Intro")}
                         </h4>
@@ -432,7 +432,7 @@ export default function AppSettingsModal({
                         safeSetStorage("arena_intro_enabled", next ? "true" : "false");
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        isIntroEnabled ? "bg-amber-500" : "bg-neutral-800"
+                        isIntroEnabled ? "bg-sky-500" : "bg-neutral-800"
                       }`}
                     >
                       <div className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
@@ -455,7 +455,7 @@ export default function AppSettingsModal({
                         Choose your language. Headers, tabs, search, and controls update instantly across the entire app.
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono text-amber-400 bg-[#131826] px-2.5 py-1 rounded-full border border-amber-500/35">
+                    <span className="text-[10px] font-mono text-sky-400 bg-[#131826] px-2.5 py-1 rounded-full border border-sky-500/35">
                       10 Languages Active
                     </span>
                   </div>
@@ -471,7 +471,7 @@ export default function AppSettingsModal({
                           onClick={() => handleSelectLanguage(lang.code)}
                           className={`flex items-center justify-between p-3 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
                             isSelected
-                              ? "bg-neutral-900/60 border-amber-500/35 text-white shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/50 scale-[1.01]"
+                              ? "bg-neutral-900/60 border-sky-500/35 text-white shadow-lg shadow-sky-500/10 ring-1 ring-sky-500/50 scale-[1.01]"
                               : "bg-neutral-900/60 hover:bg-neutral-800 border-white/5 hover:border-white/20 text-gray-300 hover:text-white"
                           }`}
                         >
@@ -481,7 +481,7 @@ export default function AppSettingsModal({
                               <div className="flex items-center space-x-1.5">
                                 <span className="font-bold text-xs truncate text-white">{lang.nativeName}</span>
                                 {lang.direction === "rtl" && (
-                                  <span className="text-[8px] bg-amber-500/20 text-amber-300 px-1 py-0.2 rounded font-mono">RTL</span>
+                                  <span className="text-[8px] bg-sky-500/20 text-sky-300 px-1 py-0.2 rounded font-mono">RTL</span>
                                 )}
                               </div>
                               <span className="text-[10px] text-gray-400 font-mono block truncate">
@@ -492,7 +492,7 @@ export default function AppSettingsModal({
 
                           <div className="shrink-0 ml-2">
                             {isSelected ? (
-                              <div className="w-5 h-5 rounded-full bg-amber-500 text-black flex items-center justify-center shadow-md">
+                              <div className="w-5 h-5 rounded-full bg-sky-500 text-black flex items-center justify-center shadow-md">
                                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                               </div>
                             ) : (
@@ -513,7 +513,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-2">
-                        <Server className="w-4 h-4 text-amber-400" />
+                        <Server className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold uppercase tracking-wider font-mono">
                           {t("settings_default_server", "Default Streaming Server")}
                         </h4>
@@ -534,13 +534,13 @@ export default function AppSettingsModal({
                             onClick={() => handleServerSelect(srv.id)}
                             className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                               isCur
-                                ? "bg-amber-500/20 border-amber-400 text-white shadow-md shadow-amber-500/10"
+                                ? "bg-sky-500/20 border-sky-400 text-white shadow-md shadow-sky-500/10"
                                 : "bg-neutral-950 border-white/5 hover:border-white/15 text-gray-300"
                             }`}
                           >
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold text-white truncate">{srv.label}: {srv.name}</span>
-                              {isCur && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>}
+                              {isCur && <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping"></span>}
                             </div>
                             <span className="text-[9px] text-gray-400 font-mono block mt-0.5 truncate">{srv.description}</span>
                           </button>
@@ -553,7 +553,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Tv className="w-4 h-4 text-amber-400" />
+                        <Tv className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Preferred Streaming Quality
                         </h4>
@@ -613,7 +613,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Shield className="w-4 h-4 text-amber-400" />
+                        <Shield className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Auto Server Failover Guard
                         </h4>
@@ -648,7 +648,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Subtitles className="w-4 h-4 text-amber-400" />
+                        <Subtitles className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Default Subtitle Track
                         </h4>
@@ -681,7 +681,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Sparkles className="w-4 h-4 text-amber-400 animate-spin" />
+                        <Sparkles className="w-4 h-4 text-sky-400 animate-spin" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Popcorn AI Live Speech-to-Subtitles
                         </h4>
@@ -698,7 +698,7 @@ export default function AppSettingsModal({
                         safeSetStorage("arena_popcorn_default", next ? "true" : "false");
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        popcornAiDefault ? "bg-amber-500" : "bg-neutral-800"
+                        popcornAiDefault ? "bg-sky-500" : "bg-neutral-800"
                       }`}
                     >
                       <div className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
@@ -711,7 +711,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Globe className="w-4 h-4 text-amber-400" />
+                        <Globe className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Popcorn AI Target Language
                         </h4>
@@ -744,7 +744,7 @@ export default function AppSettingsModal({
                   <div className="bg-neutral-900/70 border border-white/10 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Volume2 className="w-4 h-4 text-amber-400" />
+                        <Volume2 className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans">
                           Audio Chimes & Sound Effects
                         </h4>
@@ -761,7 +761,7 @@ export default function AppSettingsModal({
                         safeSetStorage("arena_sound_effects", next ? "true" : "false");
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        soundEffectsEnabled ? "bg-amber-500" : "bg-neutral-800"
+                        soundEffectsEnabled ? "bg-sky-500" : "bg-neutral-800"
                       }`}
                     >
                       <div className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
@@ -776,13 +776,13 @@ export default function AppSettingsModal({
               {activeTab === "performance" && (
                 <div className="space-y-4">
                   {/* Setting: High Data Saver Mode */}
-                  <div className="bg-neutral-900/70 border border-amber-500/30 rounded-2xl p-4 flex items-center justify-between">
+                  <div className="bg-neutral-900/70 border border-sky-500/30 rounded-2xl p-4 flex items-center justify-between">
                     <div className="space-y-0.5 pr-3">
                       <div className="flex items-center space-x-2">
-                        <Wifi className="w-4 h-4 text-amber-400" />
+                        <Wifi className="w-4 h-4 text-sky-400" />
                         <h4 className="text-white text-xs font-bold font-sans flex items-center gap-2">
                           <span>Data Saver & Mobile Bundle Shield</span>
-                          <span className="text-[9px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 font-bold">
+                          <span className="text-[9px] font-mono bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full border border-sky-500/30 font-bold">
                             Saves ~75% Data
                           </span>
                         </h4>
@@ -800,7 +800,7 @@ export default function AppSettingsModal({
                         showNotify(next ? "Data Saver activated (~75% bundle savings)" : "Data Saver deactivated");
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        isDataSaver ? "bg-amber-500" : "bg-neutral-800"
+                        isDataSaver ? "bg-sky-500" : "bg-neutral-800"
                       }`}
                     >
                       <div className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-0.5 ${
@@ -896,7 +896,7 @@ export default function AppSettingsModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow-lg shadow-amber-500/20 active:scale-95 cursor-pointer"
+                className="px-5 py-2 bg-gradient-to-r from-sky-500 to-sky-500 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold text-xs uppercase rounded-xl transition-all shadow-lg shadow-sky-500/20 active:scale-95 cursor-pointer"
               >
                 {t("settings_close", "Save & Close")}
               </button>

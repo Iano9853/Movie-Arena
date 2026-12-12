@@ -1387,23 +1387,23 @@ export const BirthdayCake3D: React.FC<BirthdayCake3DProps> = ({ recipientName = 
       {/* WebGL Recovery Overlay */}
       {webglLost && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0b0712] text-center p-6 z-20">
-          <Sparkles className="w-10 h-10 text-amber-400 mb-3" />
-          <p className="text-sm font-semibold text-amber-200">Celebration stage paused</p>
+          <Sparkles className="w-10 h-10 text-sky-400 mb-3" />
+          <p className="text-sm font-semibold text-sky-200">Celebration stage paused</p>
           <p className="text-xs text-zinc-400 mt-1">Your browser paused 3D graphics. Reload or click below to resume.</p>
         </div>
       )}
 
       {/* Subtle Top-Left Stage Caption (Non-obstructive, zero pill clutter) */}
       <div className="absolute top-4 left-5 z-10 pointer-events-none">
-        <p className="text-[11px] font-medium tracking-[0.18em] uppercase text-amber-300/90">
+        <p className="text-[11px] font-medium tracking-[0.18em] uppercase text-sky-300/90">
           Interactive 3D Celebration · Drag to Rotate
         </p>
       </div>
 
       {/* Wish Granted Banner on Candle Blow-Out */}
       {wishRevealed && !candlesLit && (
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-5 py-2 rounded-xl bg-[#161020]/90 border border-amber-400/35 text-center shadow-lg">
-          <p className="text-xs sm:text-sm font-medium text-amber-200 whitespace-nowrap">
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-5 py-2 rounded-xl bg-[#161020]/90 border border-sky-400/35 text-center shadow-lg">
+          <p className="text-xs sm:text-sm font-medium text-sky-200 whitespace-nowrap">
             ✨ Make a wish, Alphonsa Nthenya — may every dream unfold in peace ✨
           </p>
         </div>
@@ -1411,11 +1411,11 @@ export const BirthdayCake3D: React.FC<BirthdayCake3DProps> = ({ recipientName = 
 
       {/* Unified Compact Bottom Control Dock (Zero backdrop-filter over WebGL) */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 w-[94%] max-w-[540px]">
-        <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-[#120d1d]/92 border border-amber-500/25 shadow-2xl">
+        <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-[#120d1d]/92 border border-sky-500/25 shadow-2xl">
           <button
             type="button"
             onClick={handleToggleCandles}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold transition-transform duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-gradient-to-r from-amber-500 to-rose-400 text-black hover:brightness-110"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold transition-transform duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-gradient-to-r from-sky-500 to-rose-400 text-black hover:brightness-110"
           >
             {candlesLit ? (
               <>
@@ -1433,9 +1433,9 @@ export const BirthdayCake3D: React.FC<BirthdayCake3DProps> = ({ recipientName = 
           <button
             type="button"
             onClick={handleLaunchBurst}
-            className="px-3 py-2 rounded-xl text-xs font-medium transition-colors duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-[#1f172e] hover:bg-[#2a203e] text-amber-200 border border-amber-400/25"
+            className="px-3 py-2 rounded-xl text-xs font-medium transition-colors duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-[#1f172e] hover:bg-[#2a203e] text-sky-200 border border-sky-400/25"
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <Sparkles className="w-3.5 h-3.5 text-sky-400" />
             <span>Launch Burst</span>
           </button>
 

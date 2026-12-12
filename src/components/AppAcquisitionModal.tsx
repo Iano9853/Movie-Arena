@@ -111,25 +111,25 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
         initial={{ scale: 0.94, opacity: 0, y: 15 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.94, opacity: 0, y: 15 }}
-        className="bg-neutral-950 border border-amber-500/30 w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] my-auto overflow-hidden relative"
+        className="bg-neutral-950 border border-sky-500/30 w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] my-auto overflow-hidden relative"
       >
         {/* Top Header Bar */}
-        <div className="bg-gradient-to-r from-amber-950/50 via-neutral-950 to-neutral-950 p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-sky-950/50 via-neutral-950 to-neutral-950 p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center space-x-3.5">
-            <div className="w-11 h-11 rounded-xl bg-black border border-amber-500/40 p-1 flex items-center justify-center shadow-lg">
+            <div className="w-11 h-11 rounded-xl bg-black border border-sky-500/40 p-1 flex items-center justify-center shadow-lg">
               <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black font-display text-white uppercase tracking-tight flex items-center">
-                  MOVIE<span className="text-amber-400 ml-1">ARENA</span>
+                  MOVIE<span className="text-sky-400 ml-1">ARENA</span>
                 </h3>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-[9px] font-mono font-bold text-amber-300 uppercase">
+                <span className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-500/40 text-[9px] font-mono font-bold text-sky-300 uppercase">
                   Commercial Asset Portal
                 </span>
               </div>
               <p className="text-xs text-zinc-400">
-                Turnkey Sale, Valuation &amp; Ownership Transfer Kit • Owner: <span className="text-amber-400 font-mono">{ownerEmail}</span>
+                Turnkey Sale, Valuation &amp; Ownership Transfer Kit • Owner: <span className="text-sky-400 font-mono">{ownerEmail}</span>
               </p>
             </div>
           </div>
@@ -161,11 +161,11 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`px-3.5 py-2.5 text-xs font-bold font-sans transition-all flex items-center space-x-2 border-b-2 shrink-0 cursor-pointer ${
                   isActive 
-                    ? "border-amber-400 text-amber-300 bg-amber-500/10 rounded-t-lg" 
+                    ? "border-sky-400 text-sky-300 bg-sky-500/10 rounded-t-lg" 
                     : "border-transparent text-zinc-400 hover:text-white hover:bg-white/5 rounded-t-lg"
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? "text-amber-400" : "text-zinc-500"}`} />
+                <Icon className={`w-3.5 h-3.5 ${isActive ? "text-sky-400" : "text-zinc-500"}`} />
                 <span>{tab.label}</span>
               </button>
             );
@@ -179,10 +179,10 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
           {activeTab === "overview" && (
             <div className="space-y-6">
               {/* Asset Teaser Banner */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-amber-950/40 via-neutral-900 to-black border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-sky-950/40 via-neutral-900 to-black border border-sky-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-extrabold flex items-center gap-1.5">
-                    <Award className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-sky-400 font-extrabold flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 text-sky-400" />
                     Turnkey Digital Entertainment Asset
                   </span>
                   <h4 className="text-xl font-black text-white font-display">
@@ -195,11 +195,11 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 <div className="shrink-0 flex flex-col items-center sm:items-end gap-2 w-full sm:w-auto">
                   <div className="text-right">
                     <span className="text-[10px] text-zinc-400 font-mono block">Estimated Asset Value</span>
-                    <span className="text-2xl font-black text-amber-400 font-mono">$6,500 - $15,000+</span>
+                    <span className="text-2xl font-black text-sky-400 font-mono">$6,500 - $15,000+</span>
                   </div>
                   <button
                     onClick={() => setActiveTab("contact")}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-sky-500/20 transition-all cursor-pointer"
                   >
                     Inquire / Buy Now
                   </button>
@@ -209,7 +209,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
               {/* Core Features Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 <div className="p-3.5 rounded-xl bg-neutral-900/70 border border-white/5 space-y-2">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
+                  <div className="w-8 h-8 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-400">
                     <Layers className="w-4 h-4" />
                   </div>
                   <h5 className="text-xs font-bold text-white uppercase font-sans">9 Resilient Video Nodes</h5>
@@ -229,7 +229,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-neutral-900/70 border border-white/5 space-y-2">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
+                  <div className="w-8 h-8 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-400">
                     <Smartphone className="w-4 h-4" />
                   </div>
                   <h5 className="text-xs font-bold text-white uppercase font-sans">100% PWA Native App</h5>
@@ -281,7 +281,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* 1. Acquire.com */}
-                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
+                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-sky-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">1. Acquire.com (MicroAcquire)</span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Top Choice ⭐</span>
@@ -298,7 +298,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                     href="https://acquire.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1.5 text-xs text-amber-400 hover:text-amber-300 font-bold underline pt-1"
+                    className="inline-flex items-center space-x-1.5 text-xs text-sky-400 hover:text-sky-300 font-bold underline pt-1"
                   >
                     <span>Visit Acquire.com</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -306,10 +306,10 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 </div>
 
                 {/* 2. Flippa.com */}
-                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
+                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-sky-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">2. Flippa.com</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">High Traffic</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">High Traffic</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     The highest-volume public marketplace for turnkey websites, entertainment apps, and online media businesses.
@@ -323,7 +323,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                     href="https://flippa.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1.5 text-xs text-amber-400 hover:text-amber-300 font-bold underline pt-1"
+                    className="inline-flex items-center space-x-1.5 text-xs text-sky-400 hover:text-sky-300 font-bold underline pt-1"
                   >
                     <span>Visit Flippa.com</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -331,10 +331,10 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 </div>
 
                 {/* 3. CodeCanyon / Envato Market */}
-                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
+                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-sky-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">3. CodeCanyon (License Model)</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Recurring Sales</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Recurring Sales</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     Instead of selling the app just once, sell commercial developer licenses repeatedly! Charge $49 - $99 per license, earning $1,000s monthly.
@@ -347,7 +347,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                     href="https://codecanyon.net"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1.5 text-xs text-amber-400 hover:text-amber-300 font-bold underline pt-1"
+                    className="inline-flex items-center space-x-1.5 text-xs text-sky-400 hover:text-sky-300 font-bold underline pt-1"
                   >
                     <span>Visit CodeCanyon</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -355,10 +355,10 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 </div>
 
                 {/* 4. Private Direct Sale & Escrow.com */}
-                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-amber-400/40 transition-all space-y-2">
+                <div className="p-4 rounded-xl bg-neutral-900/80 border border-white/10 hover:border-sky-400/40 transition-all space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-extrabold text-white">4. Private Sale via Escrow.com</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">100% Safe</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">100% Safe</span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     When negotiating directly with a private buyer, always use Escrow.com. The buyer deposits funds into neutral escrow; you transfer code; funds are released.
@@ -371,7 +371,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                     href="https://escrow.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center space-x-1.5 text-xs text-amber-400 hover:text-amber-300 font-bold underline pt-1"
+                    className="inline-flex items-center space-x-1.5 text-xs text-sky-400 hover:text-sky-300 font-bold underline pt-1"
                   >
                     <span>Visit Escrow.com</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -394,7 +394,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                     <select
                       value={monetizationModel}
                       onChange={(e) => setMonetizationModel(e.target.value as any)}
-                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
                     >
                       <option value="turnkey_asset">Turnkey Tech &amp; IP Asset (Ready to Launch)</option>
                       <option value="subscription">Subscription / Membership Model (3.8x ARR)</option>
@@ -410,23 +410,23 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                         type="number"
                         value={monthlyRevenue}
                         onChange={(e) => setMonthlyRevenue(Math.max(0, Number(e.target.value)))}
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-mono"
+                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400 font-mono"
                       />
                     </div>
                   )}
                 </div>
 
                 {/* Valuation Results Display */}
-                <div className="p-5 rounded-2xl bg-black border border-amber-500/40 text-center space-y-3">
+                <div className="p-5 rounded-2xl bg-black border border-sky-500/40 text-center space-y-3">
                   <span className="text-xs text-zinc-400 uppercase tracking-widest font-mono">Calculated Listing Price</span>
                   <div className="flex items-center justify-center gap-4">
                     <div>
                       <span className="text-[10px] text-zinc-500 font-mono block">Conservative</span>
                       <span className="text-lg font-bold text-zinc-300 font-mono">${valuation.low.toLocaleString()}</span>
                     </div>
-                    <div className="px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40">
-                      <span className="text-[10px] text-amber-400 font-mono font-bold block uppercase">Recommended Asking Price</span>
-                      <span className="text-3xl font-black text-amber-400 font-mono">${valuation.expected.toLocaleString()}</span>
+                    <div className="px-4 py-2 rounded-xl bg-sky-500/15 border border-sky-500/40">
+                      <span className="text-[10px] text-sky-400 font-mono font-bold block uppercase">Recommended Asking Price</span>
+                      <span className="text-3xl font-black text-sky-400 font-mono">${valuation.expected.toLocaleString()}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-zinc-500 font-mono block">Upper Ceiling</span>
@@ -458,7 +458,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                   { step: "Step 6", title: "Inspection Period & Funds Release", desc: "Buyer gets 3–5 days inspection to verify that all 9 streaming servers and sports scraper work. Buyer approves, and escrow releases payment to your bank!" }
                 ].map((item, idx) => (
                   <div key={idx} className="p-3.5 rounded-xl bg-neutral-900 border border-white/5 flex items-start space-x-3">
-                    <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-mono font-bold text-[10px] shrink-0 mt-0.5">
+                    <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-400 font-mono font-bold text-[10px] shrink-0 mt-0.5">
                       {item.step}
                     </span>
                     <div>
@@ -478,7 +478,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                 <span className="text-xs text-zinc-400 font-mono">Commercial Summary One-Pager:</span>
                 <button
                   onClick={handleCopyPitchDeck}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedLink ? "Copied Pitch Deck!" : "Copy Pitch Deck"}</span>
@@ -522,7 +522,7 @@ PROPOSED ACQUISITION VALUE:
           {activeTab === "contact" && (
             <div className="space-y-4">
               <p className="text-xs text-zinc-300 leading-relaxed">
-                Interested in purchasing <strong>Movie Arena</strong> or making an acquisition offer? Submit your details below to contact the owner directly at <span className="text-amber-400 font-mono font-bold">{ownerEmail}</span>:
+                Interested in purchasing <strong>Movie Arena</strong> or making an acquisition offer? Submit your details below to contact the owner directly at <span className="text-sky-400 font-mono font-bold">{ownerEmail}</span>:
               </p>
 
               {offerSent ? (
@@ -550,7 +550,7 @@ PROPOSED ACQUISITION VALUE:
                         value={buyerName}
                         onChange={(e) => setBuyerName(e.target.value)}
                         placeholder="e.g. John Doe / Apex Media Ltd."
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-sans"
+                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400 font-sans"
                       />
                     </div>
 
@@ -562,7 +562,7 @@ PROPOSED ACQUISITION VALUE:
                         value={buyerEmail}
                         onChange={(e) => setBuyerEmail(e.target.value)}
                         placeholder="e.g. buyer@domain.com"
-                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-sans"
+                        className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400 font-sans"
                       />
                     </div>
                   </div>
@@ -575,7 +575,7 @@ PROPOSED ACQUISITION VALUE:
                       value={offerAmount}
                       onChange={(e) => setOfferAmount(e.target.value)}
                       placeholder="e.g. $7,500 USD"
-                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-400 font-mono font-bold focus:outline-none focus:border-amber-400"
+                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-sky-400 font-mono font-bold focus:outline-none focus:border-sky-400"
                     />
                   </div>
 
@@ -585,13 +585,13 @@ PROPOSED ACQUISITION VALUE:
                       rows={3}
                       value={buyerMessage}
                       onChange={(e) => setBuyerMessage(e.target.value)}
-                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-sans resize-none"
+                      className="w-full bg-black border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400 font-sans resize-none"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 transition-all cursor-pointer flex items-center justify-center space-x-2"
+                    className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-sky-500/20 transition-all cursor-pointer flex items-center justify-center space-x-2"
                   >
                     <Mail className="w-4 h-4 fill-black" />
                     <span>Send Acquisition Offer to Owner</span>
@@ -612,7 +612,7 @@ PROPOSED ACQUISITION VALUE:
           <div className="flex items-center space-x-3">
             <button
               onClick={handleCopyPitchDeck}
-              className="text-amber-400 hover:underline font-mono cursor-pointer"
+              className="text-sky-400 hover:underline font-mono cursor-pointer"
             >
               Copy Summary
             </button>

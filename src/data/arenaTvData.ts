@@ -80,7 +80,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Game Shakers",
     description: "Babe and Kenzie's 7th-grade science project turns into a multi-million-dollar gaming company, partnering with rap superstar Double G.",
     category: "Arena TV",
-    thumbnail: makeShowCover("Game Shakers", "ARENA TV HD", "#f59e0b"),
+    thumbnail: makeShowCover("Game Shakers", "ARENA TV HD", "#0ea5e9"),
     tmdbId: 64264,
     episodes: [
       {
@@ -89,7 +89,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Babe and Kenzie create a mobile game called Sky Whale that becomes a viral mega-hit overnight.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: makeShowCover("Game Shakers · Ep 1", "NICKELODEON", "#f59e0b"),
+        thumbnail: makeShowCover("Game Shakers · Ep 1", "NICKELODEON", "#0ea5e9"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 64264
@@ -143,7 +143,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Sam & Cat",
     description: "Feisty Sam Puckett and eccentric Cat Valentine become roommates and start an adventurous babysitting business together.",
     category: "Arena TV",
-    thumbnail: makeShowCover("Sam & Cat", "ARENA TV HD", "#f59e0b"),
+    thumbnail: makeShowCover("Sam & Cat", "ARENA TV HD", "#0ea5e9"),
     tmdbId: 45666,
     episodes: [
       {
@@ -152,7 +152,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Sam and Cat meet unexpectedly and form a hilarious babysitting agency in Los Angeles.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: makeShowCover("Sam & Cat · #Pilot", "COMEDY", "#f59e0b"),
+        thumbnail: makeShowCover("Sam & Cat · #Pilot", "COMEDY", "#0ea5e9"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 45666
@@ -185,7 +185,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Knight Squad",
     description: "At a magical school for knights in training, two mismatched students form an alliance to keep each other's secrets while aiming for knighthood.",
     category: "Arena TV",
-    thumbnail: makeShowCover("Knight Squad", "ARENA TV HD", "#f59e0b"),
+    thumbnail: makeShowCover("Knight Squad", "ARENA TV HD", "#0ea5e9"),
     tmdbId: 75419,
     episodes: [
       {
@@ -194,7 +194,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Arc and Ciara join forces at Knight School in Astoria to battle rival squads and protect the kingdom.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: makeShowCover("Knight Squad · Ep 1", "FANTASY", "#f59e0b"),
+        thumbnail: makeShowCover("Knight Squad · Ep 1", "FANTASY", "#0ea5e9"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 75419
@@ -248,7 +248,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Sanjay and Craig",
     description: "12-year-old Sanjay and his talking pet snake Craig embark on hilarious suburban misadventures in Lundgren.",
     category: "Arena Kids",
-    thumbnail: makeShowCover("Sanjay and Craig", "ARENA KIDS", "#f59e0b"),
+    thumbnail: makeShowCover("Sanjay and Craig", "ARENA KIDS", "#0ea5e9"),
     tmdbId: 61520,
     episodes: [
       {
@@ -257,7 +257,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Sanjay and Craig sneak into a hospital to watch the world's first live human heart transplant.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: makeShowCover("Sanjay and Craig · Ep 1", "ARENA KIDS", "#f59e0b"),
+        thumbnail: makeShowCover("Sanjay and Craig · Ep 1", "ARENA KIDS", "#0ea5e9"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 61520
@@ -290,7 +290,7 @@ export const ARENA_SHOWS: Show[] = [
     title: "Bella and the Bulldogs",
     description: "Cheerleader Bella Dawson's life takes an unexpected turn when she becomes the new quarterback for her middle school football team.",
     category: "Arena TV",
-    thumbnail: makeShowCover("Bella & the Bulldogs", "ARENA TV HD", "#f59e0b"),
+    thumbnail: makeShowCover("Bella & the Bulldogs", "ARENA TV HD", "#0ea5e9"),
     tmdbId: 62725,
     episodes: [
       {
@@ -299,7 +299,7 @@ export const ARENA_SHOWS: Show[] = [
         description: "Bella proves her arm strength and earns the starting quarterback spot on the Silverado Bulldogs.",
         videoUrl: "",
         durationSeconds: 1380,
-        thumbnail: makeShowCover("Bella & the Bulldogs", "SPORTS", "#f59e0b"),
+        thumbnail: makeShowCover("Bella & the Bulldogs", "SPORTS", "#0ea5e9"),
         season: 1,
         episodeNumber: 1,
         tmdbId: 62725
@@ -339,7 +339,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Game Shakers",
     description: "Babe and Kenzie build a viral mobile gaming empire.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Game Shakers", "24/7 BROADCAST", "#f59e0b"),
+    thumbnail: makeShowCover("Game Shakers", "24/7 BROADCAST", "#0ea5e9"),
     showTitle: "Game Shakers",
     season: 1,
     episodeNumber: 1,
@@ -375,7 +375,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Sam & Cat",
     description: "Sam and Cat team up for a wild babysitting business in LA.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Sam & Cat", "24/7 BROADCAST", "#f59e0b"),
+    thumbnail: makeShowCover("Sam & Cat", "24/7 BROADCAST", "#0ea5e9"),
     showTitle: "Sam & Cat",
     season: 1,
     episodeNumber: 1,
@@ -399,7 +399,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Knight Squad",
     description: "Arc and Ciara team up at Knight School in Astoria.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Knight Squad", "24/7 BROADCAST", "#f59e0b"),
+    thumbnail: makeShowCover("Knight Squad", "24/7 BROADCAST", "#0ea5e9"),
     showTitle: "Knight Squad",
     season: 1,
     episodeNumber: 1,
@@ -435,7 +435,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Bella and the Bulldogs",
     description: "Cheerleader Bella Dawson becomes the starting quarterback.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Bella & the Bulldogs", "24/7 BROADCAST", "#f59e0b"),
+    thumbnail: makeShowCover("Bella & the Bulldogs", "24/7 BROADCAST", "#0ea5e9"),
     showTitle: "Bella and the Bulldogs",
     season: 1,
     episodeNumber: 1,
@@ -447,7 +447,7 @@ export const PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "SpongeBob SquarePants",
     description: "SpongeBob lands his dream fry cook job at the Krusty Krab.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("SpongeBob SquarePants", "24/7 BROADCAST", "#f59e0b"),
+    thumbnail: makeShowCover("SpongeBob SquarePants", "24/7 BROADCAST", "#0ea5e9"),
     showTitle: "SpongeBob SquarePants",
     season: 1,
     episodeNumber: 1,
@@ -572,7 +572,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "SpongeBob SquarePants",
     description: "SpongeBob applies for his dream job as a fry cook at the Krusty Krab in Bikini Bottom.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("SpongeBob SquarePants", "ARENA KIDS", "#f59e0b"),
+    thumbnail: makeShowCover("SpongeBob SquarePants", "ARENA KIDS", "#0ea5e9"),
     showTitle: "SpongeBob SquarePants",
     season: 1,
     episodeNumber: 1,
@@ -608,7 +608,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Sofia the First",
     description: "Young Sofia adjusts to royal life in Enchancia with help from friendly woodland creatures.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Sofia the First", "ARENA KIDS", "#f59e0b"),
+    thumbnail: makeShowCover("Sofia the First", "ARENA KIDS", "#0ea5e9"),
     showTitle: "Sofia the First",
     season: 1,
     episodeNumber: 1,
@@ -656,7 +656,7 @@ export const ARENA_KIDS_PLAYLIST_CYCLE: PlaylistItem[] = [
     title: "Mickey Mouse Clubhouse",
     description: "Mickey and friends team up to solve puzzles around the Clubhouse.",
     durationSeconds: 1380,
-    thumbnail: makeShowCover("Mickey Mouse Clubhouse", "ARENA KIDS", "#f59e0b"),
+    thumbnail: makeShowCover("Mickey Mouse Clubhouse", "ARENA KIDS", "#0ea5e9"),
     showTitle: "Mickey Mouse Clubhouse",
     season: 1,
     episodeNumber: 1,

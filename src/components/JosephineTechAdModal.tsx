@@ -65,15 +65,15 @@ export default function JosephineTechAdModal({
       aria-labelledby="josephine-ad-title"
       className="fixed inset-0 z-[10060] bg-black/85 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
     >
-      <div className="relative w-full max-w-2xl bg-[#0d1018] border border-amber-500/35 rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden my-auto text-left">
+      <div className="relative w-full max-w-2xl bg-[#0d1018] border border-sky-500/35 rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden my-auto text-left">
         {/* Top Gold Accent Rule */}
-        <div className="h-1 w-full bg-gradient-to-r from-amber-600 via-amber-400 to-amber-600" />
+        <div className="h-1 w-full bg-gradient-to-r from-sky-600 via-sky-400 to-sky-600" />
 
         <div className="p-5 sm:p-8 space-y-6">
           {/* Header Row with Occasion Kicker + X Dismiss Button */}
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-amber-400 font-medium">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-sky-400 font-medium">
                 <span>Featured Partner Announcement</span>
                 <span aria-hidden="true" className="text-zinc-600">·</span>
                 <span className="text-zinc-400">{occasionLine}</span>
@@ -92,7 +92,7 @@ export default function JosephineTechAdModal({
               onClick={onClose}
               aria-label="Close advertisement"
               title="Close"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               <X className="w-5 h-5" />
             </button>
@@ -111,7 +111,7 @@ export default function JosephineTechAdModal({
                 className="p-3.5 rounded-xl bg-[#131826] border border-white/10 space-y-1"
               >
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-xs text-amber-400 font-semibold tabular-nums shrink-0">
+                  <span className="font-mono text-xs text-sky-400 font-semibold tabular-nums shrink-0">
                     {cap.num}.
                   </span>
                   <h3 className="text-xs sm:text-sm font-semibold text-white leading-snug">
@@ -127,7 +127,7 @@ export default function JosephineTechAdModal({
 
           {/* Global Tailoring & Quotation Promise */}
           <div className="flex items-start gap-2.5 pt-2 border-t border-white/10 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-            <Globe className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <Globe className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
             <span>
               We work with clients worldwide, tailoring each project to their needs and providing a personalised quotation.
             </span>
@@ -139,7 +139,7 @@ export default function JosephineTechAdModal({
               href={JOSEPHINE_SITE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              className="min-h-[44px] px-6 py-2.5 bg-sky-500 hover:bg-sky-400 text-black font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
             >
               <span>Visit Josephine Technologies</span>
               <ArrowUpRight className="w-4 h-4 shrink-0" />
@@ -150,7 +150,7 @@ export default function JosephineTechAdModal({
                 href={JOSEPHINE_SITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-zinc-400 hover:text-amber-300 underline underline-offset-4 truncate max-w-[230px] sm:max-w-[260px] transition-colors"
+                className="text-zinc-400 hover:text-sky-300 underline underline-offset-4 truncate max-w-[230px] sm:max-w-[260px] transition-colors"
               >
                 josephinetechnologies.myshopify.com
               </a>

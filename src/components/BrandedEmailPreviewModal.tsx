@@ -50,23 +50,23 @@ export default function BrandedEmailPreviewModal({
           initial={{ opacity: 0, scale: 0.94 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.94 }}
-          className="relative w-full max-w-4xl bg-[#090a12] border border-amber-500/30 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+          className="relative w-full max-w-4xl bg-[#090a12] border border-sky-500/30 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
         >
           {/* Modal Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#0e101c]">
             <div className="flex items-center space-x-3">
-              <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+              <div className="p-2 bg-sky-500/20 text-sky-400 rounded-xl border border-sky-500/30">
                 <Mail className="w-4 h-4" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <span>Official Branded Verification Email</span>
-                  <span className="text-[10px] font-mono font-bold bg-[#131826] text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-mono font-bold bg-[#131826] text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full">
                     Movie Arena Design
                   </span>
                 </h3>
                 <p className="text-[11px] text-zinc-400">
-                  Recipient: <span className="text-amber-300 font-mono">{userEmail}</span>
+                  Recipient: <span className="text-sky-300 font-mono">{userEmail}</span>
                 </p>
               </div>
             </div>
@@ -76,7 +76,7 @@ export default function BrandedEmailPreviewModal({
                 <button
                   onClick={() => setViewMode("rendered")}
                   className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                    viewMode === "rendered" ? "bg-amber-500 text-black font-black" : "text-zinc-400 hover:text-black"
+                    viewMode === "rendered" ? "bg-sky-500 text-black font-black" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   Live Preview
@@ -84,7 +84,7 @@ export default function BrandedEmailPreviewModal({
                 <button
                   onClick={() => setViewMode("code")}
                   className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                    viewMode === "code" ? "bg-amber-500 text-black font-black" : "text-zinc-400 hover:text-black"
+                    viewMode === "code" ? "bg-sky-500 text-black font-black" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   HTML Template
@@ -110,7 +110,7 @@ export default function BrandedEmailPreviewModal({
             <div className="flex items-center space-x-2">
               <button
                 onClick={handleCopyLink}
-                className="px-3 py-1 bg-white/5 hover:bg-white/10 text-amber-300 rounded-lg border border-amber-500/20 text-[11px] font-mono flex items-center space-x-1 cursor-pointer"
+                className="px-3 py-1 bg-white/5 hover:bg-white/10 text-sky-300 rounded-lg border border-sky-500/20 text-[11px] font-mono flex items-center space-x-1 cursor-pointer"
               >
                 {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                 <span>{copied ? "Copied Link!" : "Copy Sample URL"}</span>
@@ -131,7 +131,7 @@ export default function BrandedEmailPreviewModal({
               </div>
             ) : (
               <div className="max-w-3xl mx-auto">
-                <pre className="p-4 bg-black/80 border border-white/10 rounded-2xl text-[11px] font-mono text-zinc-300 overflow-x-auto whitespace-pre-wrap selection:bg-amber-500 selection:text-black">
+                <pre className="p-4 bg-black/80 border border-white/10 rounded-2xl text-[11px] font-mono text-zinc-300 overflow-x-auto whitespace-pre-wrap selection:bg-sky-500 selection:text-black">
                   {emailHtml}
                 </pre>
               </div>
@@ -141,7 +141,7 @@ export default function BrandedEmailPreviewModal({
           {/* Modal Footer */}
           <div className="px-6 py-3.5 border-t border-white/10 bg-[#0e101c] flex items-center justify-between text-xs text-zinc-400">
             <span className="font-mono text-[11px]">
-              Theme: <strong className="text-amber-400">Movie Arena Dark Cinema</strong>
+              Theme: <strong className="text-sky-400">Movie Arena Dark Cinema</strong>
             </span>
             <button
               onClick={onClose}

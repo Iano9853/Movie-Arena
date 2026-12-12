@@ -149,7 +149,7 @@ function createGoldenSavannahTexture(): HTMLCanvasElement {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Soft Golden Savannah Landmasses
-  ctx.fillStyle = "#d97706";
+  ctx.fillStyle = "#0284c7";
   const drawLand = (cx: number, cy: number, rx: number, ry: number) => {
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0.2, 0, Math.PI * 2);
@@ -233,7 +233,7 @@ export default function Cinematic3DStartupIntro({
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
 
-    const starColorA = new THREE.Color("#fbbf24"); // Soft Gold
+    const starColorA = new THREE.Color("#38bdf8"); // Soft Gold
     const starColorB = new THREE.Color("#ffffff"); // Starlight White
 
     for (let i = 0; i < starCount; i++) {
@@ -560,7 +560,7 @@ export default function Cinematic3DStartupIntro({
   };
 
   return (
-    <div className={`fixed inset-0 z-[99999] bg-[#050508] bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.16),_rgba(5,5,8,0.98)_65%)] flex flex-col justify-between p-4 sm:p-6 md:p-8 select-none transition-opacity duration-300 ${isDismissing ? "opacity-0 pointer-events-none" : "opacity-100"}`}>
+    <div className={`fixed inset-0 z-[99999] bg-[#050508] bg-[radial-gradient(ellipse_at_top,_rgba(14, 165, 233,0.16),_rgba(5,5,8,0.98)_65%)] flex flex-col justify-between p-4 sm:p-6 md:p-8 select-none transition-opacity duration-300 ${isDismissing ? "opacity-0 pointer-events-none" : "opacity-100"}`}>
       {/* 3D WebGL Canvas Layer */}
       <div 
         ref={mountRef} 
@@ -570,11 +570,11 @@ export default function Cinematic3DStartupIntro({
       {/* Top Header: Clean Branding & Skip */}
       <div className="relative z-10 w-full flex items-center justify-between pointer-events-none">
         <div className="flex items-center space-x-3 pointer-events-auto">
-          <div className="w-10 h-10 rounded-xl bg-black/80 border border-amber-500/30 p-1 flex items-center justify-center shadow-lg backdrop-blur-md">
+          <div className="w-10 h-10 rounded-xl bg-black/80 border border-sky-500/30 p-1 flex items-center justify-center shadow-lg backdrop-blur-md">
             <img src="/movie_arena_icon.webp" alt="Movie Arena Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
           </div>
           <div>
-            <span className="text-[12px] font-mono tracking-widest text-amber-400 font-bold uppercase block">Movie Arena</span>
+            <span className="text-[12px] font-mono tracking-widest text-sky-400 font-bold uppercase block">Movie Arena</span>
             <span className="text-[10px] text-zinc-400 tracking-wide font-sans">Cinema • Football • Wildlife</span>
           </div>
         </div>
@@ -592,7 +592,7 @@ export default function Cinematic3DStartupIntro({
       {/* Center Cinematic Title: Restrained, Sophisticated Gold */}
       <div className="relative z-10 my-auto text-center space-y-2 max-w-xl mx-auto pointer-events-none">
         <h1 className="text-3xl sm:text-5xl md:text-6xl font-display font-extrabold tracking-tight text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)]">
-          MOVIE <span className="text-amber-400">ARENA</span>
+          MOVIE <span className="text-sky-400">ARENA</span>
         </h1>
         <p className="text-xs sm:text-sm text-zinc-400 max-w-md mx-auto leading-relaxed font-sans">
           Blockbuster Cinema, Live Football Stadium Scores & Acclaimed Wildlife Sanctuary.
@@ -610,16 +610,16 @@ export default function Cinematic3DStartupIntro({
             onMouseLeave={() => setActivePillar("all")}
             className={`p-3 rounded-xl border transition-all cursor-pointer text-left backdrop-blur-md active:scale-95 ${
               activePillar === "movie"
-                ? "bg-amber-500/10 border-amber-400/80 shadow-md shadow-amber-500/5"
-                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-amber-400/40"
+                ? "bg-sky-500/10 border-sky-400/80 shadow-md shadow-sky-500/5"
+                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-sky-400/40"
             }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-white flex items-center gap-1.5 font-sans">
-                <Film className="w-3.5 h-3.5 text-amber-400" />
+                <Film className="w-3.5 h-3.5 text-sky-400" />
                 <span>Movies &amp; Series</span>
               </span>
-              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-amber-300 font-semibold">4K</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-sky-300 font-semibold">4K</span>
             </div>
             <p className="text-[11px] text-zinc-400">Full Blockbuster Cinema</p>
           </button>
@@ -631,16 +631,16 @@ export default function Cinematic3DStartupIntro({
             onMouseLeave={() => setActivePillar("all")}
             className={`p-3 rounded-xl border transition-all cursor-pointer text-left backdrop-blur-md active:scale-95 ${
               activePillar === "football"
-                ? "bg-amber-500/10 border-amber-400/80 shadow-md shadow-amber-500/5"
-                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-amber-400/40"
+                ? "bg-sky-500/10 border-sky-400/80 shadow-md shadow-sky-500/5"
+                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-sky-400/40"
             }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-white flex items-center gap-1.5 font-sans">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                <Trophy className="w-3.5 h-3.5 text-sky-400" />
                 <span>Football Center</span>
               </span>
-              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-amber-300 font-semibold">LIVE</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-sky-300 font-semibold">LIVE</span>
             </div>
             <p className="text-[11px] text-zinc-400">Real-Time Match Scores</p>
           </button>
@@ -652,16 +652,16 @@ export default function Cinematic3DStartupIntro({
             onMouseLeave={() => setActivePillar("all")}
             className={`p-3 rounded-xl border transition-all cursor-pointer text-left backdrop-blur-md active:scale-95 ${
               activePillar === "wildlife"
-                ? "bg-amber-500/10 border-amber-400/80 shadow-md shadow-amber-500/5"
-                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-amber-400/40"
+                ? "bg-sky-500/10 border-sky-400/80 shadow-md shadow-sky-500/5"
+                : "bg-black/60 hover:bg-white/5 border-white/10 hover:border-sky-400/40"
             }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-white flex items-center gap-1.5 font-sans">
-                <Compass className="w-3.5 h-3.5 text-amber-400" />
+                <Compass className="w-3.5 h-3.5 text-sky-400" />
                 <span>Wildlife Sanctuary</span>
               </span>
-              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-amber-300 font-semibold">DOCS</span>
+              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/5 text-sky-300 font-semibold">DOCS</span>
             </div>
             <p className="text-[11px] text-zinc-400">Nature &amp; Safari Feeds</p>
           </button>
@@ -671,11 +671,11 @@ export default function Cinematic3DStartupIntro({
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[10px] font-mono">
             <span className="text-zinc-500">Movie Arena Streaming Engine</span>
-            <span className="text-amber-400 font-semibold">{progress}%</span>
+            <span className="text-sky-400 font-semibold">{progress}%</span>
           </div>
           <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
             <div
-              className="h-full bg-amber-400 rounded-full transition-all duration-300"
+              className="h-full bg-sky-400 rounded-full transition-all duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -684,7 +684,7 @@ export default function Cinematic3DStartupIntro({
         {/* Enter Button */}
         <button
           onClick={handleEnterCinema}
-          className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold font-sans text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-95"
+          className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold font-sans text-xs uppercase tracking-wider shadow-lg shadow-sky-500/20 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-95"
         >
           <Play className="w-3.5 h-3.5 fill-black" />
           <span>ENTER STREAMING 🍿</span>

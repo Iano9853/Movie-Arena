@@ -66,7 +66,7 @@ if (rootElement) {
 
     const card = document.createElement('div');
     const heading = document.createElement('h2');
-    heading.className = 'text-amber-500 font-bold text-lg mb-2';
+    heading.className = 'text-sky-500 font-bold text-lg mb-2';
     heading.textContent = 'Movie Arena Recovery';
 
     const msg = document.createElement('p');
@@ -75,7 +75,7 @@ if (rootElement) {
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'bg-amber-500 text-black font-bold px-5 py-2.5 rounded-xl cursor-pointer';
+    btn.className = 'bg-sky-500 text-black font-bold px-5 py-2.5 rounded-xl cursor-pointer';
     btn.textContent = 'Reset Cache & Reload';
     btn.addEventListener('click', () => {
       try {

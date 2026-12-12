@@ -362,14 +362,14 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
           className="absolute top-3 right-3 z-20 bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
           title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? "bg-emerald-500" : "bg-amber-500"}`}></span>
+          <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? "bg-emerald-500" : "bg-sky-500"}`}></span>
           <span>MODE: {useProxy ? "CLOUD RELAY" : "DIRECT FAST"}</span>
         </button>
       )}
 
       {isBuffering && !loadError && (
-        <div className="pointer-events-none absolute top-3 left-3 z-20 bg-black/85 px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 text-[11px] font-mono flex items-center gap-2">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+        <div className="pointer-events-none absolute top-3 left-3 z-20 bg-black/85 px-3 py-1.5 rounded-xl border border-sky-500/30 text-sky-300 text-[11px] font-mono flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
           <span>Connecting stream...</span>
         </div>
       )}
@@ -390,7 +390,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
                     setLoadError(null);
                     setUseProxy((prev) => !prev);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer transition-colors"
+                  className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold cursor-pointer transition-colors"
                 >
                   {useProxy ? "Try Direct Fast Mode" : "Retry via Cloud Relay"}
                 </button>

@@ -88,7 +88,7 @@ self.addEventListener('fetch', (event) => {
         const cachedShell = await caches.match('/') || await caches.match('/index.html');
         if (cachedShell) return cachedShell;
         return new Response(
-          '<!doctype html><html><body style="margin:0;background:#07080d;color:#f4f4f5;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px;"><div><h2 style="color:#f59e0b;margin:0 0 8px">Movie Arena</h2><p style="color:#a1a1aa;font-size:14px;margin:0 0 16px">You appear to be offline. Reconnect to load live cinema & sports.</p><button onclick="location.reload()" style="background:#f59e0b;color:#000;border:none;padding:10px 20px;border-radius:10px;font-weight:700;cursor:pointer;">Retry Connection</button></div></body></html>',
+          '<!doctype html><html><body style="margin:0;background:#07080d;color:#f4f4f5;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px;"><div><h2 style="color:#38bdf8;margin:0 0 8px">Movie Arena</h2><p style="color:#a1a1aa;font-size:14px;margin:0 0 16px">You appear to be offline. Reconnect to load live cinema & sports.</p><button onclick="location.reload()" style="background:#38bdf8;color:#082f49;border:none;padding:10px 20px;border-radius:10px;font-weight:700;cursor:pointer;">Retry Connection</button></div></body></html>',
           {
             status: 200,
             headers: { 'Content-Type': 'text/html; charset=utf-8' }

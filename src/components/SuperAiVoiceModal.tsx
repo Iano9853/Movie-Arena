@@ -556,14 +556,14 @@ export default function SuperAiVoiceModal({
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className={`absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[450px] sm:w-[650px] h-[450px] sm:h-[650px] rounded-full blur-[140px] opacity-40 transition-all duration-1000 ${
           conversationState === "listening"
-            ? "bg-gradient-to-r from-amber-500 to-amber-500 scale-110"
+            ? "bg-gradient-to-r from-sky-500 to-sky-500 scale-110"
             : conversationState === "thinking"
-            ? "bg-gradient-to-r from-amber-500 to-amber-500 scale-95 animate-pulse"
+            ? "bg-gradient-to-r from-sky-500 to-sky-500 scale-95 animate-pulse"
             : conversationState === "speaking"
-            ? "bg-gradient-to-r from-amber-500 via-amber-500 to-amber-500 scale-125"
+            ? "bg-gradient-to-r from-sky-500 via-sky-500 to-sky-500 scale-125"
             : (isSuperAiMode || isCeo)
-            ? "bg-gradient-to-r from-amber-500 to-yellow-600 scale-100"
-            : "bg-gradient-to-r from-amber-500 to-amber-500 scale-100"
+            ? "bg-gradient-to-r from-sky-500 to-sky-600 scale-100"
+            : "bg-gradient-to-r from-sky-500 to-sky-500 scale-100"
         }`} />
       </div>
 
@@ -575,8 +575,8 @@ export default function SuperAiVoiceModal({
           <div className="flex items-center space-x-2.5">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center shadow-lg transition-all ${
               (isSuperAiMode || isCeo)
-                ? "bg-gradient-to-tr from-amber-500 to-yellow-600 border border-amber-400/40 text-black font-black" 
-                : "bg-gradient-to-tr from-amber-500 to-amber-500 border border-amber-400/40 text-white"
+                ? "bg-gradient-to-tr from-sky-500 to-sky-600 border border-sky-400/40 text-black font-black" 
+                : "bg-gradient-to-tr from-sky-600 to-sky-600 border border-sky-400/40 text-white"
             }`}>
               {(isSuperAiMode || isCeo) ? <Crown className="w-4 h-4 fill-black" /> : <Sparkles className="w-4 h-4 fill-white" />}
             </div>
@@ -586,7 +586,7 @@ export default function SuperAiVoiceModal({
                   {(isSuperAiMode || isCeo) ? "Arena AI Master Brain (Executive Line)" : "Arena AI Live Voice"}
                 </h3>
                 {(isSuperAiMode || isCeo) && (
-                  <span className="text-[8px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black font-mono uppercase tracking-wider">
+                  <span className="text-[8px] bg-sky-500 text-black px-1.5 py-0.5 rounded font-black font-mono uppercase tracking-wider">
                     👑 CHIEF IAN
                   </span>
                 )}
@@ -607,8 +607,8 @@ export default function SuperAiVoiceModal({
                 onClick={() => setShowMasterControlDrawer(!showMasterControlDrawer)}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-bold font-mono transition-all border cursor-pointer flex items-center space-x-1 ${
                   showMasterControlDrawer
-                    ? "bg-amber-500 text-black border-amber-400"
-                    : "bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30"
+                    ? "bg-sky-500 text-black border-sky-400"
+                    : "bg-sky-500/20 text-sky-300 border-sky-500/40 hover:bg-sky-500/30"
                 }`}
                 title="Open Master Site Controller & Diagnostics"
               >
@@ -629,7 +629,7 @@ export default function SuperAiVoiceModal({
               }}
               className={`px-2.5 py-1 rounded-lg text-[10px] font-bold font-mono transition-all border cursor-pointer ${
                 (isSuperAiMode || isCeo)
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                  ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
                   : "bg-white/5 text-zinc-400 hover:text-white border-white/10"
               }`}
               title={isCeo ? "Toggle Master AI Mode" : "Unlock Master Mode (Founder & CEO Passcode)"}
@@ -650,8 +650,8 @@ export default function SuperAiVoiceModal({
         {/* Passcode Unlock Modal Overlay if non-CEO attempts to unlock Super AI */}
         {showPasscodeGate && (
           <div className="absolute inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
-            <div className="max-w-sm w-full bg-neutral-900 border border-amber-500/30 rounded-2xl p-5 space-y-4 shadow-2xl">
-              <div className="w-12 h-12 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mx-auto text-amber-300">
+            <div className="max-w-sm w-full bg-neutral-900 border border-sky-500/30 rounded-2xl p-5 space-y-4 shadow-2xl">
+              <div className="w-12 h-12 rounded-full bg-sky-500/20 border border-sky-400/40 flex items-center justify-center mx-auto text-sky-300">
                 <Crown className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -679,7 +679,7 @@ export default function SuperAiVoiceModal({
                     }
                   }}
                   placeholder="Enter CEO Passcode..."
-                  className="w-full bg-black border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white text-center font-mono focus:border-amber-400 focus:outline-none"
+                  className="w-full bg-black border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white text-center font-mono focus:border-sky-400 focus:outline-none"
                   autoFocus
                 />
                 {passcodeError && (
@@ -711,7 +711,7 @@ export default function SuperAiVoiceModal({
                       setPasscodeError(result.error || "Invalid CEO Passcode. Access restricted to authorized Admin.");
                     }
                   }}
-                  className="flex-1 py-2 bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-black font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-amber-500/20"
+                  className="flex-1 py-2 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-sky-500/20"
                 >
                   Unlock 👑
                 </button>
@@ -722,10 +722,10 @@ export default function SuperAiVoiceModal({
 
         {/* Master Control Drawer: Debug, Add, Edit, Remove Features on the Fly */}
         {showMasterControlDrawer && (
-          <div className="border-b border-amber-500/30 bg-amber-950/20 p-4 space-y-3 text-left max-h-60 overflow-y-auto animate-fadeIn">
+          <div className="border-b border-sky-500/30 bg-sky-950/20 p-4 space-y-3 text-left max-h-60 overflow-y-auto animate-fadeIn">
             <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-amber-300 font-bold text-xs font-mono">
-                <Sliders className="w-4 h-4 text-amber-400" />
+              <div className="flex items-center space-x-2 text-sky-300 font-bold text-xs font-mono">
+                <Sliders className="w-4 h-4 text-sky-400" />
                 <span>ARENA AI MASTER FEATURE & DEBUG CONSOLE</span>
               </div>
               <button
@@ -743,9 +743,9 @@ export default function SuperAiVoiceModal({
                   setDiagnosticStatus("Pinged all 9 servers. Real-time failover verified.");
                   speakText("Diagnostics complete, Chief! All nine servers are live.");
                 }}
-                className="p-2 bg-black/60 hover:bg-amber-500/20 border border-amber-500/30 rounded-xl text-amber-200 font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
+                className="p-2 bg-black/60 hover:bg-sky-500/20 border border-sky-500/30 rounded-xl text-sky-200 font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
               >
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
+                <Activity className="w-3.5 h-3.5 text-sky-400" />
                 <span>⚡ Debug Servers</span>
               </button>
 
@@ -767,11 +767,11 @@ export default function SuperAiVoiceModal({
                 }}
                 className={`p-2 rounded-xl font-bold flex items-center space-x-1.5 border transition-all cursor-pointer ${
                   siteFeatures?.vip4kMode
-                    ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                    ? "bg-sky-500/25 border-sky-400 text-sky-200"
                     : "bg-black/60 border-white/10 text-zinc-400"
                 }`}
               >
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <Zap className="w-3.5 h-3.5 text-sky-400" />
                 <span>4K VIP Mode: {siteFeatures?.vip4kMode ? "ON" : "OFF"}</span>
               </button>
 
@@ -782,11 +782,11 @@ export default function SuperAiVoiceModal({
                 }}
                 className={`p-2 rounded-xl font-bold flex items-center space-x-1.5 border transition-all cursor-pointer ${
                   siteFeatures?.ambientLighting
-                    ? "bg-amber-500/25 border-amber-400/40 text-amber-300"
+                    ? "bg-sky-500/25 border-sky-400/40 text-sky-300"
                     : "bg-black/60 border-white/10 text-zinc-400"
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
                 <span>Ambient Glow: {siteFeatures?.ambientLighting ? "ON" : "OFF"}</span>
               </button>
 
@@ -797,11 +797,11 @@ export default function SuperAiVoiceModal({
                 }}
                 className={`p-2 rounded-xl font-bold flex items-center space-x-1.5 border transition-all cursor-pointer ${
                   siteFeatures?.swahiliHub !== false
-                    ? "bg-amber-500/25 border-amber-400/40 text-amber-300"
+                    ? "bg-sky-500/25 border-sky-400/40 text-sky-300"
                     : "bg-black/60 border-white/10 text-zinc-400"
                 }`}
               >
-                <Radio className="w-3.5 h-3.5 text-amber-400" />
+                <Radio className="w-3.5 h-3.5 text-sky-400" />
                 <span>Swahili Hub: {siteFeatures?.swahiliHub !== false ? "SHOWN" : "HIDDEN"}</span>
               </button>
 
@@ -818,20 +818,20 @@ export default function SuperAiVoiceModal({
             </div>
 
             {/* Quick Channel Injector */}
-            <div className="pt-2 border-t border-amber-500/20 flex flex-col sm:flex-row gap-2">
+            <div className="pt-2 border-t border-sky-500/20 flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 placeholder="New Channel Name (e.g., ESPN HD)"
                 value={newChannelName}
                 onChange={(e) => setNewChannelName(e.target.value)}
-                className="bg-black/80 border border-white/10 rounded-lg px-2.5 py-1 text-[10px] text-white flex-1 focus:outline-none focus:border-amber-400 font-mono"
+                className="bg-black/80 border border-white/10 rounded-lg px-2.5 py-1 text-[10px] text-white flex-1 focus:outline-none focus:border-sky-400 font-mono"
               />
               <input
                 type="text"
                 placeholder="Live Stream M3U8 / URL..."
                 value={newChannelUrl}
                 onChange={(e) => setNewChannelUrl(e.target.value)}
-                className="bg-black/80 border border-white/10 rounded-lg px-2.5 py-1 text-[10px] text-white flex-2 focus:outline-none focus:border-amber-400 font-mono"
+                className="bg-black/80 border border-white/10 rounded-lg px-2.5 py-1 text-[10px] text-white flex-2 focus:outline-none focus:border-sky-400 font-mono"
               />
               <button
                 onClick={() => {
@@ -842,7 +842,7 @@ export default function SuperAiVoiceModal({
                     setNewChannelUrl("");
                   }
                 }}
-                className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-lg text-[10px] flex items-center justify-center space-x-1 shrink-0 cursor-pointer"
+                className="px-3 py-1 bg-sky-500 hover:bg-sky-400 text-black font-extrabold rounded-lg text-[10px] flex items-center justify-center space-x-1 shrink-0 cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 <span>Inject Channel</span>
@@ -863,36 +863,36 @@ export default function SuperAiVoiceModal({
             {/* Outer Rippling Pulsing Rings */}
             <div className={`absolute w-44 sm:w-56 h-44 sm:h-56 rounded-full border transition-all duration-700 pointer-events-none ${
               conversationState === "listening"
-                ? "border-amber-400/40 animate-ping scale-125"
+                ? "border-sky-400/40 animate-ping scale-125"
                 : conversationState === "speaking"
-                ? "border-amber-500/40 animate-ping scale-125"
+                ? "border-sky-500/40 animate-ping scale-125"
                 : conversationState === "thinking"
-                ? "border-amber-400/30 animate-pulse scale-105"
+                ? "border-sky-400/30 animate-pulse scale-105"
                 : "border-white/10 scale-100"
             }`} />
 
             <div className={`absolute w-36 sm:w-44 h-36 sm:h-44 rounded-full blur-xl transition-all duration-500 ${
               conversationState === "listening"
-                ? "bg-amber-500/30 scale-110"
+                ? "bg-sky-500/30 scale-110"
                 : conversationState === "speaking"
-                ? "bg-amber-500/40 scale-115"
+                ? "bg-sky-500/40 scale-115"
                 : conversationState === "thinking"
-                ? "bg-amber-500/30 scale-95"
+                ? "bg-sky-500/30 scale-95"
                 : (isSuperAiMode || isCeo)
-                ? "bg-amber-500/25 scale-100"
+                ? "bg-sky-500/25 scale-100"
                 : "bg-white/5 scale-90"
             }`} />
 
             {/* Core Organic Orb */}
             <div className={`w-28 sm:w-36 h-28 sm:h-36 rounded-full flex flex-col items-center justify-center shadow-2xl transition-all duration-300 transform group-hover:scale-105 active:scale-95 ${
               conversationState === "listening"
-                ? "bg-gradient-to-br from-amber-400 via-amber-500 to-amber-500 shadow-amber-500/40 ring-4 ring-amber-400/30"
+                ? "bg-gradient-to-br from-sky-400 via-sky-500 to-sky-500 shadow-sky-500/40 ring-4 ring-sky-400/30"
                 : conversationState === "speaking"
-                ? "bg-gradient-to-br from-amber-500 via-amber-500 to-amber-500 shadow-amber-500/40 ring-4 ring-amber-400/30"
+                ? "bg-gradient-to-br from-sky-500 via-sky-500 to-sky-500 shadow-sky-500/40 ring-4 ring-sky-400/30"
                 : conversationState === "thinking"
-                ? "bg-gradient-to-br from-amber-500 via-amber-500 to-amber-500 shadow-amber-500/40 animate-pulse"
+                ? "bg-gradient-to-br from-sky-500 via-sky-500 to-sky-500 shadow-sky-500/40 animate-pulse"
                 : (isSuperAiMode || isCeo)
-                ? "bg-gradient-to-br from-amber-500 via-amber-600 to-yellow-600 text-black border border-amber-300/40 shadow-amber-500/30 ring-2 ring-amber-400/30"
+                ? "bg-gradient-to-br from-sky-500 via-sky-600 to-sky-600 text-black border border-sky-300/40 shadow-sky-500/30 ring-2 ring-sky-400/30"
                 : "bg-gradient-to-br from-neutral-800 to-neutral-900 border border-white/20 shadow-black/80"
             }`}>
               {conversationState === "listening" ? (
@@ -926,12 +926,12 @@ export default function SuperAiVoiceModal({
               }}
               className={`px-5 py-2 rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-xl cursor-pointer flex items-center space-x-2 active:scale-95 ${
                 conversationState === "listening"
-                  ? "bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/30 animate-pulse"
+                  ? "bg-sky-500 hover:bg-sky-400 text-black shadow-sky-500/30 animate-pulse"
                   : conversationState === "speaking"
-                  ? "bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/30"
+                  ? "bg-sky-500 hover:bg-sky-400 text-black shadow-sky-500/30"
                   : (isSuperAiMode || isCeo)
-                  ? "bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-black shadow-amber-500/30 font-black"
-                  : "bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white shadow-amber-500/30"
+                  ? "bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-black shadow-sky-500/30 font-black"
+                  : "bg-gradient-to-r from-sky-600 to-sky-600 hover:from-sky-600 hover:to-sky-600 text-white shadow-sky-500/30"
               }`}
             >
               <Mic className="w-4 h-4" />
@@ -967,11 +967,11 @@ export default function SuperAiVoiceModal({
                   style={{ height: `${activeHeight}px` }}
                   className={`w-1 rounded-full transition-all duration-150 ${
                     conversationState === "listening"
-                      ? "bg-amber-400"
+                      ? "bg-sky-400"
                       : conversationState === "speaking"
-                      ? "bg-amber-400"
+                      ? "bg-sky-400"
                       : conversationState === "thinking"
-                      ? "bg-amber-400"
+                      ? "bg-sky-400"
                       : "bg-zinc-700"
                   }`}
                 />
@@ -983,8 +983,8 @@ export default function SuperAiVoiceModal({
           <div className="w-full max-w-lg space-y-3 min-h-[90px] flex flex-col justify-center">
             {/* Live user transcript while speaking */}
             {userTranscript && (
-              <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3 text-amber-300 text-xs sm:text-sm font-medium animate-fadeIn">
-                <span className="text-[9px] uppercase font-mono font-bold text-amber-400 block mb-0.5">
+              <div className="bg-sky-500/10 border border-sky-500/20 rounded-2xl p-3 text-sky-300 text-xs sm:text-sm font-medium animate-fadeIn">
+                <span className="text-[9px] uppercase font-mono font-bold text-sky-400 block mb-0.5">
                   You Said:
                 </span>
                 "{userTranscript}"
@@ -995,7 +995,7 @@ export default function SuperAiVoiceModal({
             {aiSpokenText && (
               <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 text-white text-sm sm:text-base font-sans font-medium leading-relaxed shadow-lg">
                 <span className={`text-[9px] uppercase font-mono font-black tracking-wider block mb-1 ${
-                  (isSuperAiMode || isCeo) ? "text-amber-400" : "text-amber-400"
+                  (isSuperAiMode || isCeo) ? "text-sky-400" : "text-sky-400"
                 }`}>
                   {(isSuperAiMode || isCeo) ? "👑 Master Brain Response:" : "🍿 Arena AI Response:"}
                 </span>
@@ -1012,7 +1012,7 @@ export default function SuperAiVoiceModal({
 
             {/* Recognition error banner */}
             {recognitionError && (
-              <div className="flex items-center space-x-2 bg-amber-500/15 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-300 text-left">
+              <div className="flex items-center space-x-2 bg-sky-500/15 border border-sky-500/30 rounded-xl p-2.5 text-[11px] text-sky-300 text-left">
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
                 <span>{recognitionError}</span>
               </div>
@@ -1042,7 +1042,7 @@ export default function SuperAiVoiceModal({
                 }}
                 className={`px-2.5 py-1 rounded-full text-[10px] transition-all cursor-pointer font-sans border ${
                   (isSuperAiMode || isCeo)
-                    ? "bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 border-amber-500/30"
+                    ? "bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 border-sky-500/30"
                     : "bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border-white/10"
                 }`}
               >
@@ -1068,7 +1068,7 @@ export default function SuperAiVoiceModal({
               <p className="text-[10px] text-zinc-500 italic">No turns yet in this voice session.</p>
             ) : (
               turns.map((turn, i) => (
-                <div key={`${turn.role}-${turn.time}-${i}`} className={`p-2 rounded-xl text-xs ${turn.role === "user" ? "bg-amber-500/10 text-amber-200 border border-amber-500/20 text-right" : "bg-white/5 text-white border border-white/5 text-left"}`}>
+                <div key={`${turn.role}-${turn.time}-${i}`} className={`p-2 rounded-xl text-xs ${turn.role === "user" ? "bg-sky-500/10 text-sky-200 border border-sky-500/20 text-right" : "bg-white/5 text-white border border-white/5 text-left"}`}>
                   <span className="text-[8px] font-mono text-zinc-400 block mb-0.5">
                     {turn.role === "user" ? "You" : (isSuperAiMode || isCeo) ? "Master Brain" : "Arena AI"} • {turn.time}
                   </span>
@@ -1090,8 +1090,8 @@ export default function SuperAiVoiceModal({
               placeholder={(isSuperAiMode || isCeo) ? "Command Master Brain: 'debug servers', 'fix stream', 'enable 4k'..." : "Or type your voice query here..."}
               className={`flex-grow border rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-1 font-sans ${
                 (isSuperAiMode || isCeo)
-                  ? "bg-amber-950/20 border-amber-500/40 focus:ring-amber-500 text-amber-100"
-                  : "bg-white/5 border-white/10 focus:ring-amber-500"
+                  ? "bg-sky-950/20 border-sky-500/40 focus:ring-sky-500 text-sky-100"
+                  : "bg-white/5 border-white/10 focus:ring-sky-500"
               }`}
             />
             <button
@@ -1099,8 +1099,8 @@ export default function SuperAiVoiceModal({
               disabled={!manualInput.trim()}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all disabled:opacity-40 cursor-pointer ${
                 (isSuperAiMode || isCeo)
-                  ? "bg-amber-500 text-black font-extrabold hover:bg-amber-400"
-                  : "bg-gradient-to-r from-amber-500 to-amber-500 text-white hover:from-amber-500 hover:to-amber-500"
+                  ? "bg-sky-500 text-black font-extrabold hover:bg-sky-400"
+                  : "bg-gradient-to-r from-sky-600 to-sky-600 text-white hover:from-sky-600 hover:to-sky-600"
               }`}
             >
               Send
@@ -1123,7 +1123,7 @@ export default function SuperAiVoiceModal({
               }}
               className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
                 isMicMuted 
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40" 
+                  ? "bg-sky-500/20 text-sky-300 border-sky-500/40" 
                   : "bg-white/5 text-zinc-300 hover:text-white border-white/10"
               }`}
             >
@@ -1136,7 +1136,7 @@ export default function SuperAiVoiceModal({
               onClick={() => setIsHandsFree(!isHandsFree)}
               className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center space-x-1 transition-all cursor-pointer ${
                 isHandsFree 
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40" 
+                  ? "bg-sky-500/20 text-sky-300 border-sky-500/40" 
                   : "bg-white/5 text-zinc-400 hover:text-white border-white/10"
               }`}
               title="Continuous conversation mode"
@@ -1157,7 +1157,7 @@ export default function SuperAiVoiceModal({
               }}
               className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
                 isSpeakerMuted 
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40" 
+                  ? "bg-sky-500/20 text-sky-300 border-sky-500/40" 
                   : "bg-white/5 text-zinc-300 hover:text-white border-white/10"
               }`}
             >
@@ -1178,7 +1178,7 @@ export default function SuperAiVoiceModal({
             {/* End Call Button */}
             <button
               onClick={onClose}
-              className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 shadow-lg shadow-amber-500/30 transition-all cursor-pointer active:scale-95"
+              className="px-4 py-1.5 bg-sky-600 hover:bg-sky-600 text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 shadow-lg shadow-sky-500/30 transition-all cursor-pointer active:scale-95"
             >
               <PhoneOff className="w-3.5 h-3.5" />
               <span>End Call</span>

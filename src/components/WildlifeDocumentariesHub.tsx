@@ -441,7 +441,7 @@ export default function WildlifeDocumentariesHub({
             )}
             <button
               onClick={handleMaxAudio}
-              className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
             >
               <Zap className="w-3.5 h-3.5" />
               <span>⚡ Nature Audio (300%)</span>
@@ -457,7 +457,7 @@ export default function WildlifeDocumentariesHub({
               onClick={() => setSelectedStudio(st.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                 selectedStudio === st.id
-                  ? "bg-amber-500/15 text-amber-300 border border-amber-500/40"
+                  ? "bg-sky-500/15 text-sky-300 border border-sky-500/40"
                   : "bg-[#131622] hover:bg-[#181d2e] text-zinc-400 hover:text-zinc-200 border border-white/5"
               }`}
             >
@@ -476,7 +476,7 @@ export default function WildlifeDocumentariesHub({
           {/* Top Broadcaster Status Bar */}
           <div className="bg-[#101422] border-b border-white/10 p-3.5 px-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center space-x-3">
-              <span className="px-2.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-mono text-[10px] font-bold uppercase tracking-wider border border-amber-500/30">
+              <span className="px-2.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-mono text-[10px] font-bold uppercase tracking-wider border border-sky-500/30">
                 {activeDoc.studio}
               </span>
               <h3 className="text-sm md:text-base font-extrabold text-white truncate max-w-lg">
@@ -493,7 +493,7 @@ export default function WildlifeDocumentariesHub({
                   onClick={() => setActiveServer(srv)}
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer ${
                     activeServer === srv
-                      ? "bg-amber-500 text-black font-extrabold shadow-sm"
+                      ? "bg-sky-500 text-black font-extrabold shadow-sm"
                       : "bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white"
                   }`}
                 >
@@ -520,7 +520,7 @@ export default function WildlifeDocumentariesHub({
                 <h4 className="text-base md:text-xl font-bold text-white max-w-lg">{activeDoc.title}</h4>
                 <button
                   onClick={() => setShouldAutoPlay(true)}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg"
+                  className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg"
                 >
                   <Play className="w-4 h-4 fill-black" />
                   <span>Watch Live Wildlife Stream</span>
@@ -548,8 +548,8 @@ export default function WildlifeDocumentariesHub({
               />
             )}
             {isBuffering && shouldAutoPlay && !isEmbed && !streamError && (
-              <div className="pointer-events-none absolute top-4 right-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 text-[11px] font-mono flex items-center gap-2">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+              <div className="pointer-events-none absolute top-4 right-4 z-20 bg-black/80 px-3 py-1.5 rounded-xl border border-sky-500/30 text-sky-300 text-[11px] font-mono flex items-center gap-2">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400" />
                 <span>Connecting wildlife stream...</span>
               </div>
             )}
@@ -564,7 +564,7 @@ export default function WildlifeDocumentariesHub({
                     setStreamError(null);
                     setActiveServer((prev) => prev === "server1" ? "server2" : (prev === "server2" ? "server3" : "server1"));
                   }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs uppercase cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-sky-500 text-black font-bold text-xs uppercase cursor-pointer"
                 >
                   Try Backup Server
                 </button>
@@ -576,8 +576,8 @@ export default function WildlifeDocumentariesHub({
           <div className="bg-[#0e111a] p-4 md:p-5 border-t border-white/10 space-y-4">
             {/* Audio boost notification toast */}
             {volumeFeedback && (
-              <div className="p-2.5 px-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-xs flex items-center space-x-2 animate-fadeIn">
-                <Sparkles className="w-4 h-4 animate-spin text-amber-400" />
+              <div className="p-2.5 px-4 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono text-xs flex items-center space-x-2 animate-fadeIn">
+                <Sparkles className="w-4 h-4 animate-spin text-sky-400" />
                 <span>{volumeFeedback}</span>
               </div>
             )}
@@ -586,7 +586,7 @@ export default function WildlifeDocumentariesHub({
               {/* Document details */}
               <div className="space-y-1 max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                  <span className="bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded font-mono font-bold text-[10px]">
+                  <span className="bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded font-mono font-bold text-[10px]">
                     ⭐ {activeDoc.rating} / 10
                   </span>
                   <span>•</span>
@@ -596,7 +596,7 @@ export default function WildlifeDocumentariesHub({
                   {activeDoc.narrator && (
                     <>
                       <span>•</span>
-                      <span className="text-amber-400 font-semibold">Narrated by {activeDoc.narrator}</span>
+                      <span className="text-sky-400 font-semibold">Narrated by {activeDoc.narrator}</span>
                     </>
                   )}
                 </div>
@@ -609,10 +609,10 @@ export default function WildlifeDocumentariesHub({
               <div className="flex flex-wrap items-center gap-2 p-2 px-3 rounded-2xl bg-[#141824] border border-white/10">
                 <button
                   onClick={() => setIsMuted(!isMuted)}
-                  className="text-amber-400 hover:text-white cursor-pointer"
+                  className="text-sky-400 hover:text-white cursor-pointer"
                   title="Mute / Unmute"
                 >
-                  {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
+                  {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-sky-400" />}
                 </button>
                 <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Audio Gain:</span>
                 <input
@@ -622,9 +622,9 @@ export default function WildlifeDocumentariesHub({
                   step="10"
                   value={audioGain}
                   onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                  className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-zinc-700 accent-amber-500"
+                  className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-zinc-700 accent-sky-500"
                 />
-                <span className="font-mono text-amber-300 text-xs font-bold min-w-[32px]">{audioGain}%</span>
+                <span className="font-mono text-sky-300 text-xs font-bold min-w-[32px]">{audioGain}%</span>
 
                 {/* Preset buttons */}
                 <div className="flex items-center space-x-1">
@@ -669,7 +669,7 @@ export default function WildlifeDocumentariesHub({
             onKeyDown={(e) => {
               if (e.key === "Enter") fetchDocumentaries();
             }}
-            className="w-full bg-[#101422] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50"
+            className="w-full bg-[#101422] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-500/50"
           />
         </div>
 
@@ -681,7 +681,7 @@ export default function WildlifeDocumentariesHub({
               onClick={() => setSelectedCategory(cat.id)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                 selectedCategory === cat.id
-                  ? "bg-amber-500 text-black shadow-md shadow-amber-500/15"
+                  ? "bg-sky-500 text-black shadow-md shadow-sky-500/15"
                   : "bg-[#131622] hover:bg-[#181d2e] text-zinc-400 hover:text-zinc-200 border border-white/5"
               }`}
             >
@@ -701,7 +701,7 @@ export default function WildlifeDocumentariesHub({
       {/* 📚 DOCUMENTARIES GRID */}
       {loading ? (
         <div className="py-20 text-center space-y-4">
-          <RefreshCw className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
+          <RefreshCw className="w-8 h-8 text-sky-400 animate-spin mx-auto" />
           <p className="text-xs font-mono text-zinc-400">Loading Wildlife & Nature Documentaries Catalog...</p>
         </div>
       ) : documentaries.length === 0 ? (
@@ -717,7 +717,7 @@ export default function WildlifeDocumentariesHub({
               setSelectedCategory("all");
               setSearchQuery("");
             }}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold uppercase transition-all cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold uppercase transition-all cursor-pointer"
           >
             Reset Filters
           </button>
@@ -733,8 +733,8 @@ export default function WildlifeDocumentariesHub({
                 onClick={() => handleSelectDoc(doc)}
                 className={`poster-card-opt group relative rounded-2xl overflow-hidden bg-[#0e111a] border transition-colors cursor-pointer flex flex-col justify-between hover:shadow-2xl ${
                   isCurrentActive
-                    ? "border-amber-500 shadow-xl shadow-amber-500/10 ring-1 ring-amber-500/40"
-                    : "border-white/10 hover:border-amber-500/40"
+                    ? "border-sky-500 shadow-xl shadow-sky-500/10 ring-1 ring-sky-500/40"
+                    : "border-white/10 hover:border-sky-500/40"
                 }`}
               >
                 {/* Thumbnail container */}
@@ -752,7 +752,7 @@ export default function WildlifeDocumentariesHub({
 
                   {/* Studio Badge */}
                   <div className="absolute top-2.5 left-2.5">
-                    <span className="px-2 py-0.5 rounded-md bg-black/80 text-amber-400 border border-amber-400/30 text-[9px] font-mono font-bold uppercase tracking-wider">
+                    <span className="px-2 py-0.5 rounded-md bg-black/80 text-sky-400 border border-sky-400/30 text-[9px] font-mono font-bold uppercase tracking-wider">
                       {doc.studio}
                     </span>
                   </div>
@@ -766,7 +766,7 @@ export default function WildlifeDocumentariesHub({
 
                   {/* Play hover overlay */}
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40">
-                    <div className="w-12 h-12 rounded-full bg-amber-500 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform">
+                    <div className="w-12 h-12 rounded-full bg-sky-500 text-black flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform">
                       <Play className="w-5 h-5 ml-0.5 fill-black" />
                     </div>
                   </div>
@@ -776,10 +776,10 @@ export default function WildlifeDocumentariesHub({
                 <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between text-[10px] text-zinc-400 mb-1">
-                      <span className="text-amber-400 font-semibold">{doc.category}</span>
+                      <span className="text-sky-400 font-semibold">{doc.category}</span>
                       <span>⭐ {doc.rating}</span>
                     </div>
-                    <h4 className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-2 leading-snug">
+                    <h4 className="text-sm font-bold text-white group-hover:text-sky-300 transition-colors line-clamp-2 leading-snug">
                       {doc.title}
                     </h4>
                     <p className="text-[11px] text-zinc-400 line-clamp-2 mt-1 leading-relaxed">
@@ -792,8 +792,8 @@ export default function WildlifeDocumentariesHub({
                     <button
                       className={`px-3 py-1 rounded-lg font-bold uppercase transition-all flex items-center gap-1 ${
                         isCurrentActive
-                          ? "bg-amber-500 text-black font-extrabold"
-                          : "bg-white/10 group-hover:bg-amber-500 group-hover:text-black text-zinc-200"
+                          ? "bg-sky-500 text-black font-extrabold"
+                          : "bg-white/10 group-hover:bg-sky-500 group-hover:text-black text-zinc-200"
                       }`}
                     >
                       <Play className="w-3 h-3 fill-current" />
@@ -810,7 +810,7 @@ export default function WildlifeDocumentariesHub({
             <button
               type="button"
               onClick={() => setVisibleDocsLimit((prev) => prev + (isMobileTouch ? 12 : 24))}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-amber-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-sky-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
             >
               Show More Documentaries ({documentaries.length - visibleDocsLimit} remaining)
             </button>

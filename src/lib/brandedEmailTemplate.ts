@@ -1,7 +1,7 @@
 /**
  * Movie Arena - Official Branded Email Template Engine
  * Generates ultra-responsive, dark-mode cinematic HTML emails with brand colors:
- * Neon Cyan (#06b6d4), Electric Blue (#3b82f6), Amber Gold (#f59e0b), Obsidian Cinema (#07070c).
+ * Neon Cyan (#06b6d4), Electric Blue (#3b82f6), Amber Gold (#0ea5e9), Obsidian Cinema (#07070c).
  */
 
 export interface BrandedEmailOptions {
@@ -76,7 +76,7 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
 
               <!-- Main App Title -->
               <h1 style="margin: 16px 0 6px 0; font-size: 28px; font-weight: 900; letter-spacing: -0.5px; color: #ffffff; text-transform: uppercase;">
-                MOVIE <span style="color: #f59e0b;">ARENA</span>
+                MOVIE <span style="color: #38bdf8;">ARENA</span>
               </h1>
 
               <p style="margin: 0; font-size: 13px; color: #94a3b8; letter-spacing: 1px; text-transform: uppercase; font-family: monospace;">
@@ -138,14 +138,14 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
           <!-- VIP Perks Highlight Box -->
           <tr>
             <td class="fluid-padding" style="padding: 0 28px 24px 28px;">
-              <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(6, 182, 212, 0.1) 100%); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 14px; padding: 18px 20px;">
+              <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(6, 182, 212, 0.1) 100%); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 14px; padding: 18px 20px;">
                 <tr>
                   <td>
                     <table border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
                         <td width="36" valign="top" style="font-size: 24px; line-height: 1;">👑</td>
                         <td style="padding-left: 12px;">
-                          <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 800; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">
+                          <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 800; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.5px;">
                             VIP Welcome Gift Included
                           </h4>
                           <p style="margin: 0; font-size: 12.5px; color: #e2e8f0; line-height: 1.5;">
@@ -229,7 +229,7 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
                       <tr>
                         <td width="34" valign="top" style="font-size: 20px;">📥</td>
                         <td style="padding-left: 10px;">
-                          <strong style="color: #f59e0b; font-size: 14px; display: block; margin-bottom: 2px;">Universal Video Downloader Engine</strong>
+                          <strong style="color: #38bdf8; font-size: 14px; display: block; margin-bottom: 2px;">Universal Video Downloader Engine</strong>
                           <span style="color: #94a3b8; font-size: 12.5px; line-height: 1.4;">Extract high-speed direct MP4 & MKV video links (Wootly, Luluvdo, AV1) to save movies directly to your phone or computer for offline travel.</span>
                         </td>
                       </tr>

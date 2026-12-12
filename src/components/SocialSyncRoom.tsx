@@ -159,7 +159,7 @@ const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }
       <button
         type="button"
         onClick={togglePlay}
-        className="w-9 h-9 rounded-full bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
+        className="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 text-black flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
         aria-label={isPlaying ? "Pause voice note" : "Play voice note"}
       >
         {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current translate-x-0.5" />}
@@ -167,7 +167,7 @@ const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }
       <div className="flex-1 min-w-0">
         <div className="h-1.5 bg-white/15 rounded-full overflow-hidden">
           <div
-            className="h-full bg-amber-400 transition-all"
+            className="h-full bg-sky-400 transition-all"
             style={{ width: duration ? `${Math.min(100, (currentTime / duration) * 100)}%` : isPlaying ? "60%" : "0%" }}
           />
         </div>
@@ -1002,7 +1002,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
           {/* Top Lounge Bar */}
           <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
+              <div className="flex items-center gap-2 text-xs font-semibold text-sky-400">
                 <Users className="w-4 h-4 shrink-0" />
                 <span>Social Watching Lounge</span>
               </div>
@@ -1030,7 +1030,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   <button
                     type="button"
                     onClick={handleSaveNickname}
-                    className="px-2.5 py-1 rounded-lg bg-amber-500 text-black text-xs font-bold cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-sky-500 text-black text-xs font-bold cursor-pointer"
                   >
                     Save
                   </button>
@@ -1055,7 +1055,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   type="button"
                   onClick={() => setHubTab("party")}
                   className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    hubTab === "party" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-black"
+                    hubTab === "party" ? "bg-sky-500 text-black font-bold" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -1065,7 +1065,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   type="button"
                   onClick={() => setHubTab("cast")}
                   className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    hubTab === "cast" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-black"
+                    hubTab === "cast" ? "bg-sky-500 text-black font-bold" : "text-zinc-400 hover:text-black"
                   }`}
                 >
                   <Tv className="w-3.5 h-3.5" />
@@ -1089,7 +1089,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       type="button"
                       disabled={isCreatingRoom}
                       onClick={() => handleCreateRoom(selectedMovie)}
-                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg shrink-0"
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-black font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-lg shrink-0"
                     >
                       {isCreatingRoom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
                       <span>Start Watch Party</span>
@@ -1105,7 +1105,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search any movie or TV series..."
-                    className="w-full min-h-[44px] bg-[#07090e] border border-white/10 focus:border-amber-500/60 rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
+                    className="w-full min-h-[44px] bg-[#07090e] border border-white/10 focus:border-sky-500/60 rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
                   />
                   {searchQuery && (
                     <button
@@ -1120,7 +1120,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
 
                 {/* Selected Preview Card */}
                 {selectedMovie && (
-                  <div className="flex items-center gap-3.5 p-3 rounded-xl bg-[#131826] border border-amber-500/35">
+                  <div className="flex items-center gap-3.5 p-3 rounded-xl bg-[#131826] border border-sky-500/35">
                     <img
                       src={
                         resolvePosterUrl(selectedMovie.poster_path || null, "w185") ||
@@ -1131,7 +1131,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       className="w-12 h-16 rounded-lg object-cover shrink-0 bg-zinc-900"
                     />
                     <div className="min-w-0 flex-1">
-                      <span className="text-[11px] font-semibold text-amber-400 block">Selected Title</span>
+                      <span className="text-[11px] font-semibold text-sky-400 block">Selected Title</span>
                       <p className="text-sm font-bold text-white truncate">
                         {selectedMovie.title || selectedMovie.name}
                       </p>
@@ -1168,7 +1168,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                           onClick={() => setSelectedMovie(m)}
                           className={`group text-left rounded-xl overflow-hidden border transition-all cursor-pointer bg-[#080a10] ${
                             isSel
-                              ? "border-amber-400 ring-2 ring-amber-400/30"
+                              ? "border-sky-400 ring-2 ring-sky-400/30"
                               : "border-white/10 hover:border-white/30"
                           }`}
                         >
@@ -1187,7 +1187,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                               </div>
                             )}
                             {isSel && (
-                              <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-amber-500 text-black flex items-center justify-center shadow">
+                              <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500 text-black flex items-center justify-center shadow">
                                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                               </div>
                             )}
@@ -1220,7 +1220,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       onKeyDown={(e) => e.key === "Enter" && handleJoinRoomWithCode(joinCodeInput)}
                       placeholder="Enter 6-digit code"
                       maxLength={12}
-                      className="flex-1 min-h-[48px] bg-[#07090e] border border-white/15 focus:border-amber-500 rounded-xl px-4 text-center font-mono text-base font-bold tracking-[0.2em] text-white placeholder-zinc-600 focus:outline-none uppercase"
+                      className="flex-1 min-h-[48px] bg-[#07090e] border border-white/15 focus:border-sky-500 rounded-xl px-4 text-center font-mono text-base font-bold tracking-[0.2em] text-white placeholder-zinc-600 focus:outline-none uppercase"
                     />
                     <button
                       type="button"
@@ -1237,15 +1237,15 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">How It Works</h4>
                   <ol className="space-y-2.5 text-xs text-zinc-300">
                     <li className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-white/10 text-amber-400 font-bold flex items-center justify-center shrink-0">1</span>
+                      <span className="w-5 h-5 rounded-full bg-white/10 text-sky-400 font-bold flex items-center justify-center shrink-0">1</span>
                       <span>Pick any movie or TV series on the left and tap <strong>Start Watch Party</strong>.</span>
                     </li>
                     <li className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-white/10 text-amber-400 font-bold flex items-center justify-center shrink-0">2</span>
+                      <span className="w-5 h-5 rounded-full bg-white/10 text-sky-400 font-bold flex items-center justify-center shrink-0">2</span>
                       <span>Tap <strong>Copy Invite Link</strong> or share your 6-digit code with friends.</span>
                     </li>
                     <li className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-white/10 text-amber-400 font-bold flex items-center justify-center shrink-0">3</span>
+                      <span className="w-5 h-5 rounded-full bg-white/10 text-sky-400 font-bold flex items-center justify-center shrink-0">3</span>
                       <span>Send text messages, quick reactions, and voice notes right beside playback.</span>
                     </li>
                   </ol>
@@ -1256,7 +1256,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
             /* Smart TV Cast & Remote Tab */
             <div className="space-y-4">
               {onOpenTvGuide && (
-                <div className="bg-[#0d1018] border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="bg-[#0d1018] border border-sky-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-bold text-white">Looking for Simple Smart TV Setup?</h4>
                     <p className="text-xs text-zinc-400">Open the step-by-step Watch on TV guide (works with or without a phone).</p>
@@ -1272,7 +1272,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
                     <Tv className="w-5 h-5" />
                   </div>
                   <div className="space-y-1">
@@ -1284,14 +1284,14 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   <button
                     type="button"
                     onClick={handleStartTvReceiver}
-                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs cursor-pointer transition-colors"
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs cursor-pointer transition-colors"
                   >
                     Open TV Receiver Screen
                   </button>
                 </div>
 
                 <div className="bg-[#0d1018] border border-white/10 rounded-2xl p-5 space-y-4">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div className="space-y-1">
@@ -1346,7 +1346,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     {roomData?.title || "Watch Party Room"}
                   </h2>
                   {roomData?.mediaType === "tv" && (
-                    <span className="text-[11px] font-mono text-amber-400 shrink-0">
+                    <span className="text-[11px] font-mono text-sky-400 shrink-0">
                       S{roomData.season || 1} Ep{roomData.episode || 1}
                     </span>
                   )}
@@ -1361,7 +1361,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               <button
                 type="button"
                 onClick={() => handleCopyInvite("code")}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#141926] hover:bg-[#1a2030] border border-white/10 text-xs font-mono font-bold text-amber-400 flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#141926] hover:bg-[#1a2030] border border-white/10 text-xs font-mono font-bold text-sky-400 flex items-center gap-1.5 cursor-pointer"
                 title="Copy 6-digit room code"
               >
                 <span>#{activeRoomId}</span>
@@ -1380,7 +1380,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               <button
                 type="button"
                 onClick={handleShareInvite}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Invite</span>
@@ -1391,7 +1391,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                 onClick={() => setShowParticipants((v) => !v)}
                 className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#141926] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5 text-amber-400" />
+                <Users className="w-3.5 h-3.5 text-sky-400" />
                 <span>{Math.max(1, roomUsers.length)}</span>
               </button>
             </div>
@@ -1419,9 +1419,9 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
             <div className="lg:col-span-8 space-y-3">
               {/* Preview Sandbox Helper inside embedded iframes */}
               {insideIframe && (
-                <div className="bg-[#121624] border border-amber-500/35 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <div className="bg-[#121624] border border-sky-500/35 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
                   <div className="min-w-0">
-                    <p className="font-bold text-amber-300">Sandboxed Preview Detected</p>
+                    <p className="font-bold text-sky-300">Sandboxed Preview Detected</p>
                     <p className="text-zinc-300 text-[11px]">
                       Open this Watch Party in a full browser tab to unlock all 9 video servers, or use the sandbox-free mirror.
                     </p>
@@ -1431,7 +1431,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       href={inviteUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs inline-flex items-center gap-1.5"
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs inline-flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open Full Tab</span>
@@ -1462,7 +1462,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                 {isMirrorMode ? (
                   mirrorData.loading ? (
                     <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-zinc-300">
-                      <Loader2 className="w-7 h-7 animate-spin text-amber-400" />
+                      <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
                       <span className="text-xs">Loading sandbox-free stream...</span>
                     </div>
                   ) : (mirrorData.useDailymotion && mirrorData.dailymotionId) || mirrorData.youtubeId ? (
@@ -1485,7 +1485,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       <button
                         type="button"
                         onClick={() => setIsMirrorMode(false)}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs cursor-pointer"
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-sky-500 text-black font-bold text-xs cursor-pointer"
                       >
                         Return to Server Embed
                       </button>
@@ -1507,7 +1507,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                           href={inviteUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>Open Full Tab (9 Servers)</span>
@@ -1580,7 +1580,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                                 playbackState: roomData?.playbackState === "paused" ? "playing" : "paused"
                               })
                             }
-                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                           >
                             {roomData?.playbackState === "paused" ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4 fill-current" />}
                             <span>{roomData?.playbackState === "paused" ? "Resume Sync" : "Pause Sync"}</span>
@@ -1591,7 +1591,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                             onClick={() => setShowInRoomPicker((v) => !v)}
                             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
                           >
-                            <Film className="w-4 h-4 text-amber-400" />
+                            <Film className="w-4 h-4 text-sky-400" />
                             <span>{showInRoomPicker ? "Close Picker" : "Change Movie / Show"}</span>
                           </button>
 
@@ -1627,7 +1627,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                               >
                                 <ChevronLeft className="w-4 h-4" />
                               </button>
-                              <span className="text-xs font-mono font-bold text-amber-400 px-1.5">
+                              <span className="text-xs font-mono font-bold text-sky-400 px-1.5">
                                 Ep {roomData.episode || 1}
                               </span>
                               <button
@@ -1712,7 +1712,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                             key={`switch_${mType}_${m.id}_${idx}`}
                             type="button"
                             onClick={() => handleSwitchRoomMedia(m)}
-                            className="text-left rounded-lg overflow-hidden border border-white/10 hover:border-amber-400 bg-[#080a10] cursor-pointer transition-colors"
+                            className="text-left rounded-lg overflow-hidden border border-white/10 hover:border-sky-400 bg-[#080a10] cursor-pointer transition-colors"
                           >
                             <div className="aspect-[2/3] bg-zinc-900">
                               {poster ? (
@@ -1771,7 +1771,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                         <div
                           className={`group relative max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
                             isSelf
-                              ? "bg-amber-500 text-black font-medium rounded-br-sm"
+                              ? "bg-sky-500 text-black font-medium rounded-br-sm"
                               : "bg-[#161b29] border border-white/10 text-zinc-100 rounded-bl-sm"
                           }`}
                         >
@@ -1838,12 +1838,12 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     value={newMessage}
                     onChange={(e) => handleTypingChange(e.target.value)}
                     placeholder={isRecordingAudio ? `Recording ${recordingSeconds}s...` : "Write a message..."}
-                    className="flex-1 min-h-[44px] bg-[#131724] border border-white/10 focus:border-amber-500/60 rounded-xl px-3.5 text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    className="flex-1 min-h-[44px] bg-[#131724] border border-white/10 focus:border-sky-500/60 rounded-xl px-3.5 text-xs text-white placeholder-zinc-500 focus:outline-none"
                   />
 
                   <button
                     type="submit"
-                    className="min-w-[44px] min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-black flex items-center justify-center cursor-pointer shrink-0"
+                    className="min-w-[44px] min-h-[44px] rounded-xl bg-sky-500 hover:bg-sky-400 text-black flex items-center justify-center cursor-pointer shrink-0"
                     aria-label="Send message"
                   >
                     <Send className="w-4 h-4" />
@@ -1875,7 +1875,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                 <p className="text-xs text-zinc-400">Pair from Phone Remote using the code on the right.</p>
               </div>
             </div>
-            <div className="px-4 py-2 rounded-xl bg-[#141926] border border-amber-500/40 font-mono text-lg font-bold tracking-[0.25em] text-amber-400">
+            <div className="px-4 py-2 rounded-xl bg-[#141926] border border-sky-500/40 font-mono text-lg font-bold tracking-[0.25em] text-sky-400">
               {tvPairingCode}
             </div>
           </div>
@@ -1909,7 +1909,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       href={typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}?tab=sync` : "/?tab=sync"}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs inline-flex items-center gap-1.5"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs inline-flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Open TV in Full Tab</span>
@@ -1943,9 +1943,9 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               )
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-zinc-400 gap-2 p-6">
-                <Tv className="w-10 h-10 text-amber-400" />
+                <Tv className="w-10 h-10 text-sky-400" />
                 <p className="text-sm font-semibold text-white">Waiting for Phone Remote to cast a movie...</p>
-                <p className="text-xs font-mono text-amber-400">Code: {tvPairingCode}</p>
+                <p className="text-xs font-mono text-sky-400">Code: {tvPairingCode}</p>
               </div>
             )}
           </div>
@@ -1966,7 +1966,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Disconnect</span>
             </button>
-            <span className="text-xs font-mono font-bold text-amber-400">TV #{activeRoomId}</span>
+            <span className="text-xs font-mono font-bold text-sky-400">TV #{activeRoomId}</span>
           </div>
 
           <div className="bg-[#131826] border border-white/10 rounded-xl p-4 flex items-center justify-between gap-3">
@@ -1981,7 +1981,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   playbackState: roomData?.playbackState === "paused" ? "playing" : "paused"
                 })
               }
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               {roomData?.playbackState === "paused" ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4 fill-current" />}
               <span>{roomData?.playbackState === "paused" ? "Play" : "Pause"}</span>
@@ -2025,7 +2025,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     key={`rem_${mType}_${m.id}_${idx}`}
                     type="button"
                     onClick={() => handleSwitchRoomMedia(m)}
-                    className="text-left rounded-xl overflow-hidden border border-white/10 hover:border-amber-400 bg-[#080a10] cursor-pointer"
+                    className="text-left rounded-xl overflow-hidden border border-white/10 hover:border-sky-400 bg-[#080a10] cursor-pointer"
                   >
                     <div className="aspect-[2/3] bg-zinc-900">
                       {poster ? (

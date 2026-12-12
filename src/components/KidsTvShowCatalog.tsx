@@ -285,24 +285,24 @@ export default function KidsTvShowCatalog({
       {/* 👑 NETWORK BRANDED HERO BANNER */}
       <div className={`relative rounded-3xl p-6 sm:p-8 overflow-hidden shadow-2xl border-2 ${
         isNick 
-          ? "bg-gradient-to-r from-[#0d1018] via-neutral-900 to-amber-950/90 border-amber-500/40" 
-          : "bg-gradient-to-r from-[#0d1018] via-neutral-900 to-[#0d1018] border-amber-500/40"
+          ? "bg-gradient-to-r from-[#0d1018] via-neutral-900 to-sky-950/90 border-sky-500/40" 
+          : "bg-gradient-to-r from-[#0d1018] via-neutral-900 to-[#0d1018] border-sky-500/40"
       }`}>
         {/* Glow orb */}
         <div className={`absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl pointer-events-none ${
-          isNick ? "bg-amber-500/15" : "bg-amber-500/15"
+          isNick ? "bg-sky-500/15" : "bg-sky-500/15"
         }`} />
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-3 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`px-3 py-1 text-white font-mono text-[10px] font-black uppercase rounded-full shadow-lg tracking-wider flex items-center gap-1.5 ${
-                isNick ? "bg-amber-500" : "bg-amber-500"
+                isNick ? "bg-sky-500" : "bg-sky-500"
               }`}>
                 <Sparkles className="w-3 h-3 text-white animate-spin" />
                 <span>{network.toUpperCase()} COMPLETE SHOW ARCHIVE</span>
               </span>
-              <span className="px-3 py-1 bg-white/10 text-amber-300 border border-white/10 font-mono text-[10px] font-bold uppercase rounded-full">
+              <span className="px-3 py-1 bg-white/10 text-sky-300 border border-white/10 font-mono text-[10px] font-bold uppercase rounded-full">
                 1977 — 2026 FULL SEASONS & EPISODES
               </span>
             </div>
@@ -322,8 +322,8 @@ export default function KidsTvShowCatalog({
               onClick={handleSurpriseMe}
               className={`px-5 py-3 text-black text-xs font-black uppercase tracking-wider rounded-2xl flex items-center space-x-2 cursor-pointer shadow-xl transition-all transform hover:scale-105 active:scale-95 font-display ${
                 isNick 
-                  ? "bg-gradient-to-r from-amber-400 to-amber-400 hover:from-amber-400 hover:to-amber-300 shadow-amber-500/25" 
-                  : "bg-gradient-to-r from-amber-400 to-amber-400 hover:from-amber-400 hover:to-amber-400 shadow-amber-500/25"
+                  ? "bg-gradient-to-r from-sky-400 to-sky-400 hover:from-sky-400 hover:to-sky-300 shadow-sky-500/25" 
+                  : "bg-gradient-to-r from-sky-400 to-sky-400 hover:from-sky-400 hover:to-sky-400 shadow-sky-500/25"
               }`}
             >
               <Shuffle className="w-4 h-4 stroke-[3]" />
@@ -337,26 +337,26 @@ export default function KidsTvShowCatalog({
       {!isNick && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-amber-400 uppercase font-black tracking-wider flex items-center space-x-1.5">
-              <Tv className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-mono text-sky-400 uppercase font-black tracking-wider flex items-center space-x-1.5">
+              <Tv className="w-4 h-4 text-sky-400" />
               <span>SELECT CHANNEL HUB</span>
             </span>
           </div>
 
           <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-thin">
             {[
-              { id: "all", name: "All J Kids Channels", color: "bg-amber-500" },
-              { id: "Disney Junior", name: "Disney Junior 🏰", color: "bg-amber-500" },
+              { id: "all", name: "All J Kids Channels", color: "bg-sky-500" },
+              { id: "Disney Junior", name: "Disney Junior 🏰", color: "bg-sky-500" },
               { id: "Cartoon Network", name: "Cartoon Network 💥", color: "bg-red-600" },
               { id: "Disney XD", name: "Disney XD 🚀", color: "bg-green-600" },
-              { id: "Boomerang", name: "Boomerang 📺", color: "bg-amber-500" }
+              { id: "Boomerang", name: "Boomerang 📺", color: "bg-sky-500" }
             ].map(ch => (
               <button
                 key={ch.id}
                 onClick={() => setSelectedChannel(ch.id)}
                 className={`px-4 py-2 rounded-2xl text-xs font-mono font-black shrink-0 transition-all cursor-pointer flex items-center space-x-2 ${
                   selectedChannel === ch.id
-                    ? `${ch.color} text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/20`
+                    ? `${ch.color} text-white shadow-lg shadow-sky-500/20 ring-2 ring-white/20`
                     : "bg-neutral-900 border border-white/10 text-gray-300 hover:bg-neutral-800"
                 }`}
               >
@@ -379,7 +379,7 @@ export default function KidsTvShowCatalog({
               placeholder={`Search ${shows.length} shows, actors, or genres...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-neutral-900 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500 placeholder-gray-500 font-sans"
+              className="w-full bg-neutral-900 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-sky-500 placeholder-gray-500 font-sans"
             />
             {searchQuery && (
               <button 
@@ -398,7 +398,7 @@ export default function KidsTvShowCatalog({
               <button
                 onClick={() => setCardLayout("wallpaper")}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold flex items-center space-x-1 transition-all ${
-                  cardLayout === "wallpaper" ? "bg-amber-500 text-black shadow-md" : "text-gray-400 hover:text-black"
+                  cardLayout === "wallpaper" ? "bg-sky-500 text-black shadow-md" : "text-gray-400 hover:text-black"
                 }`}
                 title="Wallpaper Banner Cards"
               >
@@ -408,7 +408,7 @@ export default function KidsTvShowCatalog({
               <button
                 onClick={() => setCardLayout("poster")}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold flex items-center space-x-1 transition-all ${
-                  cardLayout === "poster" ? "bg-amber-500 text-black shadow-md" : "text-gray-400 hover:text-black"
+                  cardLayout === "poster" ? "bg-sky-500 text-black shadow-md" : "text-gray-400 hover:text-black"
                 }`}
                 title="Poster Cards"
               >
@@ -419,7 +419,7 @@ export default function KidsTvShowCatalog({
 
             {/* Sort Dropdown */}
             <div className="flex items-center space-x-2">
-              <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+              <SlidersHorizontal className="w-4 h-4 text-sky-400" />
               <select
                 value={sortBy}
                 onChange={(e: any) => setSortBy(e.target.value)}
@@ -451,7 +451,7 @@ export default function KidsTvShowCatalog({
               onClick={() => setSelectedEra(era.id)}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold transition-all cursor-pointer ${
                 selectedEra === era.id
-                  ? isNick ? "bg-amber-500 text-black shadow-lg" : "bg-amber-500 text-black shadow-lg"
+                  ? isNick ? "bg-sky-500 text-black shadow-lg" : "bg-sky-500 text-black shadow-lg"
                   : "bg-neutral-900 hover:bg-neutral-800 text-gray-300 border border-white/5"
               }`}
             >
@@ -465,12 +465,12 @@ export default function KidsTvShowCatalog({
       <div>
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center space-x-2">
-            <div className={`w-2 h-2 rounded-full animate-ping ${isNick ? "bg-amber-500" : "bg-amber-500"}`} />
+            <div className={`w-2 h-2 rounded-full animate-ping ${isNick ? "bg-sky-500" : "bg-sky-500"}`} />
             <h3 className="text-sm font-black uppercase tracking-wider text-white font-display">
               {network} CATALOG ({filteredShows.length} Shows)
             </h3>
           </div>
-          <span className="text-xs text-amber-400 font-mono font-bold">
+          <span className="text-xs text-sky-400 font-mono font-bold">
             Select show to choose season & episode
           </span>
         </div>
@@ -506,7 +506,7 @@ export default function KidsTvShowCatalog({
                     setActiveShow(show);
                     setSelectedSeasonNumber(1);
                   }}
-                  className="group bg-neutral-950 border border-white/10 hover:border-amber-500/60 rounded-2xl overflow-hidden shadow-2xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1.5 flex flex-col justify-between"
+                  className="group bg-neutral-950 border border-white/10 hover:border-sky-500/60 rounded-2xl overflow-hidden shadow-2xl cursor-pointer transition-all duration-300 transform hover:-translate-y-1.5 flex flex-col justify-between"
                 >
                   {/* Card Media Container */}
                   <div className={`relative w-full overflow-hidden bg-black/80 ${
@@ -526,11 +526,11 @@ export default function KidsTvShowCatalog({
 
                     {/* Network & Rating Badges */}
                     <div className="absolute top-2 left-2 z-10 flex flex-wrap items-center gap-1.5">
-                      <span className="bg-amber-500 text-black font-mono font-black text-[9px] px-1.5 py-0.5 rounded shadow">
+                      <span className="bg-sky-500 text-black font-mono font-black text-[9px] px-1.5 py-0.5 rounded shadow">
                         {show.network}
                       </span>
-                      <span className="bg-black/80 backdrop-blur-md text-amber-300 border border-amber-500/30 text-[9px] font-mono font-black px-1.5 py-0.5 rounded shadow flex items-center space-x-1">
-                        <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                      <span className="bg-black/80 backdrop-blur-md text-sky-300 border border-sky-500/30 text-[9px] font-mono font-black px-1.5 py-0.5 rounded shadow flex items-center space-x-1">
+                        <Star className="w-2.5 h-2.5 fill-sky-400 text-sky-400" />
                         <span>{show.rating}</span>
                       </span>
                     </div>
@@ -539,7 +539,7 @@ export default function KidsTvShowCatalog({
                     <button
                       onClick={(e) => toggleFavorite(show.id, e)}
                       className={`absolute top-2 right-2 z-10 p-1.5 rounded-full backdrop-blur-md transition-all cursor-pointer ${
-                        isFav ? "bg-amber-500 text-black shadow-lg" : "bg-black/60 text-gray-400 hover:text-black"
+                        isFav ? "bg-sky-500 text-black shadow-lg" : "bg-black/60 text-gray-400 hover:text-black"
                       }`}
                       title={isFav ? "Remove from Watchlist" : "Add to Watchlist"}
                     >
@@ -549,7 +549,7 @@ export default function KidsTvShowCatalog({
                     {/* Hover Play Icon Overlay */}
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/60 duration-300">
                       <div className={`w-12 h-12 rounded-full text-black flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform font-bold ${
-                        isNick ? "bg-amber-400" : "bg-amber-400"
+                        isNick ? "bg-sky-400" : "bg-sky-400"
                       }`}>
                         <Play className="w-6 h-6 fill-black ml-0.5" />
                       </div>
@@ -561,10 +561,10 @@ export default function KidsTvShowCatalog({
                     <div>
                       <div className="flex items-center justify-between text-[9px] font-mono text-gray-400">
                         <span>{show.yearRange}</span>
-                        <span className="text-amber-400 font-bold">{show.totalSeasons} Season{show.totalSeasons > 1 ? "s" : ""}</span>
+                        <span className="text-sky-400 font-bold">{show.totalSeasons} Season{show.totalSeasons > 1 ? "s" : ""}</span>
                       </div>
 
-                      <h4 className="text-xs font-black text-white tracking-tight truncate group-hover:text-amber-300 transition-colors font-display mt-0.5">
+                      <h4 className="text-xs font-black text-white tracking-tight truncate group-hover:text-sky-300 transition-colors font-display mt-0.5">
                         {show.title}
                       </h4>
 
@@ -573,7 +573,7 @@ export default function KidsTvShowCatalog({
                       </p>
                     </div>
 
-                    <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[10px] font-mono text-amber-400 font-bold">
+                    <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[10px] font-mono text-sky-400 font-bold">
                       <span className="text-gray-400">{show.genre}</span>
                       <span className="group-hover:underline flex items-center gap-0.5">
                         SELECT <ChevronRight className="w-3 h-3" />
@@ -590,7 +590,7 @@ export default function KidsTvShowCatalog({
       {/* 🎬 INTERACTIVE SHOW DETAILS & DESIGNATED WALLPAPER MODAL */}
       {activeShow && (
         <div className="fixed inset-0 z-[500] bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-fadeIn">
-          <div className="bg-neutral-950 border border-amber-500/40 rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
+          <div className="bg-neutral-950 border border-sky-500/40 rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
             
             {/* Modal Header Designated Backdrop Wallpaper */}
             <div className="relative h-56 sm:h-72 w-full overflow-hidden bg-black shrink-0">
@@ -620,18 +620,18 @@ export default function KidsTvShowCatalog({
                   onError={(e) => {
                     e.currentTarget.src = "/movie_arena_icon.webp";
                   }}
-                  className="w-24 h-36 sm:w-28 sm:h-40 rounded-xl border-2 border-amber-500 shadow-2xl object-cover shrink-0 hidden sm:block"
+                  className="w-24 h-36 sm:w-28 sm:h-40 rounded-xl border-2 border-sky-500 shadow-2xl object-cover shrink-0 hidden sm:block"
                 />
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="bg-amber-500 text-black font-mono text-[10px] font-black uppercase px-2 py-0.5 rounded">
+                    <span className="bg-sky-500 text-black font-mono text-[10px] font-black uppercase px-2 py-0.5 rounded">
                       {activeShow.network}
                     </span>
                     <span className="bg-white/10 text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded border border-white/10">
                       {activeShow.yearRange}
                     </span>
-                    <span className="bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold px-2 py-0.5 rounded flex items-center space-x-1">
-                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    <span className="bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold px-2 py-0.5 rounded flex items-center space-x-1">
+                      <Star className="w-3 h-3 fill-sky-400 text-sky-400" />
                       <span>{activeShow.rating} Rating</span>
                     </span>
                   </div>
@@ -653,7 +653,7 @@ export default function KidsTvShowCatalog({
               {/* Server Selector inside modal */}
               <div className="bg-neutral-900 border border-white/10 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center space-x-2">
-                  <Server className="w-4 h-4 text-amber-400" />
+                  <Server className="w-4 h-4 text-sky-400" />
                   <span className="font-mono text-gray-300 font-bold uppercase">Playback Server:</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -666,7 +666,7 @@ export default function KidsTvShowCatalog({
                       }}
                       className={`px-3 py-1 rounded-xl text-[11px] font-mono font-bold transition-all cursor-pointer ${
                         activeEpisodeServer === srv.id
-                          ? "bg-amber-500 text-black shadow-md"
+                          ? "bg-sky-500 text-black shadow-md"
                           : "bg-neutral-800 text-gray-300 hover:text-white"
                       }`}
                     >
@@ -679,7 +679,7 @@ export default function KidsTvShowCatalog({
               {/* Season Selection Tabs */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-black text-amber-400 uppercase tracking-wider flex items-center space-x-1.5">
+                  <span className="text-xs font-mono font-black text-sky-400 uppercase tracking-wider flex items-center space-x-1.5">
                     <Layers className="w-4 h-4" />
                     <span>SELECT SEASON ({mergedSeasons.length} Available)</span>
                   </span>
@@ -692,7 +692,7 @@ export default function KidsTvShowCatalog({
                       onClick={() => setSelectedSeasonNumber(s.seasonNumber)}
                       className={`px-4 py-2 rounded-xl text-xs font-mono font-bold shrink-0 transition-all cursor-pointer ${
                         selectedSeasonNumber === s.seasonNumber
-                          ? "bg-gradient-to-r from-amber-500 to-amber-600 text-black font-black shadow-lg shadow-amber-500/20"
+                          ? "bg-gradient-to-r from-sky-500 to-sky-600 text-black font-black shadow-lg shadow-sky-500/20"
                           : "bg-neutral-900 border border-white/10 text-gray-300 hover:bg-neutral-800"
                       }`}
                     >
@@ -709,7 +709,7 @@ export default function KidsTvShowCatalog({
                     {selectedSeasonNumber === 0 ? "Specials" : `Season ${selectedSeasonNumber}`} Episodes ({activeSeasonEpisodes.length})
                   </h4>
                   {isLoadingLiveEpisodes && (
-                    <span className="text-[11px] font-mono text-amber-400 flex items-center gap-1.5">
+                    <span className="text-[11px] font-mono text-sky-400 flex items-center gap-1.5">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span>Syncing full episode list...</span>
                     </span>
@@ -724,14 +724,14 @@ export default function KidsTvShowCatalog({
                         onPlayEpisode(activeShow, selectedSeasonNumber, ep.episodeNumber, activeEpisodeServer);
                         setActiveShow(null);
                       }}
-                      className="p-3 bg-neutral-900/90 hover:bg-neutral-800 border border-white/10 hover:border-amber-500/50 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-3 group"
+                      className="p-3 bg-neutral-900/90 hover:bg-neutral-800 border border-white/10 hover:border-sky-500/50 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-3 group"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center space-x-2">
-                          <span className="text-[10px] font-mono text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                          <span className="text-[10px] font-mono text-sky-400 font-bold bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">
                             E{ep.episodeNumber}
                           </span>
-                          <span className="text-xs font-bold text-white group-hover:text-amber-300 truncate font-display">
+                          <span className="text-xs font-bold text-white group-hover:text-sky-300 truncate font-display">
                             {ep.title}
                           </span>
                         </div>
@@ -759,7 +759,7 @@ export default function KidsTvShowCatalog({
                             <Download className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        <div className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-black uppercase rounded-xl flex items-center space-x-1 shadow-md transition-all font-display">
+                        <div className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-black text-[10px] font-black uppercase rounded-xl flex items-center space-x-1 shadow-md transition-all font-display">
                           <Play className="w-3 h-3 fill-black" />
                           <span>PLAY</span>
                         </div>

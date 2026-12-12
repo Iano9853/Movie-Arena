@@ -225,7 +225,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
                 <span
                   className={
                     m.tone === "gold"
-                      ? "text-amber-400"
+                      ? "text-sky-400"
                       : m.tone === "cyan"
                         ? "text-cyan-400"
                         : m.tone === "red"
@@ -267,7 +267,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
                   href={currentSlide.secondaryCta.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[42px] px-4 py-2 bg-[#0a0f18]/90 hover:bg-amber-500/15 border border-amber-400/55 text-amber-300 font-bold text-xs sm:text-sm rounded-xl inline-flex items-center gap-2 transition-colors"
+                  className="min-h-[42px] px-4 py-2 bg-[#0a0f18]/90 hover:bg-sky-500/15 border border-sky-400/55 text-sky-300 font-bold text-xs sm:text-sm rounded-xl inline-flex items-center gap-2 transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   <span>{currentSlide.secondaryCta.label}</span>
@@ -276,7 +276,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
                 <button
                   type="button"
                   onClick={currentSlide.secondaryCta.onClick}
-                  className="min-h-[42px] px-4 py-2 bg-[#0a0f18]/90 hover:bg-amber-500/15 border border-amber-400/55 text-amber-300 font-bold text-xs sm:text-sm rounded-xl flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-[42px] px-4 py-2 bg-[#0a0f18]/90 hover:bg-sky-500/15 border border-sky-400/55 text-sky-300 font-bold text-xs sm:text-sm rounded-xl flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <span>{currentSlide.secondaryCta.label}</span>
                 </button>

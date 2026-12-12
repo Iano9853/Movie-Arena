@@ -138,19 +138,19 @@ export default function ArenaIntroAnimation({
       {/* Center Cinematic Presentation */}
       <div className="relative flex flex-col items-center justify-center text-center space-y-4 px-6 max-w-xl">
         {/* Soft Golden Halo Background */}
-        <div className="absolute w-80 h-80 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute w-80 h-80 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
 
         {/* Sculpted Movie Arena Emblem */}
         <motion.div
           initial={{ scale: 0.85, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.8, ease: "easeOut" }}
-          className="relative w-24 h-24 rounded-2xl bg-black/80 border border-amber-500/40 p-2.5 flex items-center justify-center shadow-2xl shadow-amber-500/10"
+          className="relative w-24 h-24 rounded-2xl bg-black/80 border border-sky-500/40 p-2.5 flex items-center justify-center shadow-2xl shadow-sky-500/10"
         >
           <img 
             src="/movie_arena_icon.webp" 
             alt="Movie Arena Logo" 
-            className="w-full h-full object-contain drop-shadow-[0_2px_14px_rgba(245,158,11,0.6)]" 
+            className="w-full h-full object-contain drop-shadow-[0_2px_14px_rgba(14, 165, 233,0.6)]" 
             referrerPolicy="no-referrer" 
           />
         </motion.div>
@@ -163,7 +163,7 @@ export default function ArenaIntroAnimation({
           className="space-y-1"
         >
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-black font-display uppercase tracking-[0.2em] text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)]">
-            MOVIE <span className="text-amber-400">ARENA</span>
+            MOVIE <span className="text-sky-400">ARENA</span>
           </h1>
           <p className="text-[11px] font-mono uppercase tracking-[0.3em] text-zinc-400">
             ARENA PREMIERE PRESENTATION
@@ -178,7 +178,7 @@ export default function ArenaIntroAnimation({
             transition={{ duration: 0.6, delay: 0.3 }}
             className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-zinc-300 max-w-md truncate"
           >
-            <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Film className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="truncate">{title}</span>
           </motion.div>
         )}

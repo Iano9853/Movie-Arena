@@ -108,7 +108,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "Stay For The Movie (Official Anthem)",
     artist: "Movie Arena Soundstage",
     url: "https://www.image2url.com/r2/default/audio/1787730730814-b84476ca-e087-44c1-b805-7140b4913c71.mp3",
-    coverArt: makeTrackCover("ANTHEM", "#f59e0b", "#172033"),
+    coverArt: makeTrackCover("ANTHEM", "#0ea5e9", "#172033"),
     duration: "3:37",
     genre: "Cinema Pop / Anthem",
     tag: "👑 OFFICIAL ANTHEM",
@@ -139,7 +139,7 @@ export const INITIAL_CINEMA_TRACKS: CinemaTrack[] = [
     title: "African Horizon & Swahili Beats",
     artist: "Nairobi Cine-Beats",
     url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
-    coverArt: makeTrackCover("AFRO STAGE", "#fbbf24", "#1b2434"),
+    coverArt: makeTrackCover("AFRO STAGE", "#38bdf8", "#1b2434"),
     duration: "5:44",
     genre: "Afro Ambient",
     tag: "Swahili Lounge"

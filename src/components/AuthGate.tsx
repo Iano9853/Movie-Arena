@@ -63,12 +63,12 @@ interface AuthGateProps {
 }
 
 const AVATARS = [
-  { id: "cinema_vip", emoji: "👑", label: "VIP Master", bg: "from-amber-600 to-yellow-500" },
-  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-amber-500 to-amber-500" },
-  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-amber-500 to-amber-500" },
-  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-amber-500" },
-  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-amber-500 to-amber-500" },
-  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-amber-500 to-amber-500" },
+  { id: "cinema_vip", emoji: "👑", label: "VIP Master", bg: "from-sky-600 to-sky-500" },
+  { id: "ninja_anime", emoji: "🥷", label: "Anime Shinobi", bg: "from-sky-500 to-sky-500" },
+  { id: "cyber_hacker", emoji: "⚡", label: "Cyber Streamer", bg: "from-sky-500 to-sky-500" },
+  { id: "dj_afro", emoji: "🎧", label: "DJ Afro Fan", bg: "from-emerald-600 to-sky-500" },
+  { id: "kdrama_star", emoji: "🫰", label: "K-Drama Stan", bg: "from-sky-500 to-sky-500" },
+  { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-sky-500 to-sky-500" },
 ];
 
 export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone, onOpenBirthdayTribute, onPromoTrigger, onEnterTvMode }: AuthGateProps) {
@@ -243,10 +243,10 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
     if (/[0-9]/.test(pass)) score += 1;
     if (/[^A-Za-z0-9]/.test(pass)) score += 1;
 
-    if (score <= 1) return { score: 1, label: "Weak", color: "bg-amber-500", text: "text-amber-400" };
-    if (score === 2 || score === 3) return { score: 2, label: "Good", color: "bg-amber-500", text: "text-amber-400" };
+    if (score <= 1) return { score: 1, label: "Weak", color: "bg-sky-500", text: "text-sky-400" };
+    if (score === 2 || score === 3) return { score: 2, label: "Good", color: "bg-sky-500", text: "text-sky-400" };
     if (score === 4) return { score: 3, label: "Strong", color: "bg-emerald-500", text: "text-emerald-400" };
-    return { score: 4, label: "VIP Shield 🛡️", color: "bg-amber-400", text: "text-amber-300" };
+    return { score: 4, label: "VIP Shield 🛡️", color: "bg-sky-400", text: "text-sky-300" };
   };
 
   const passwordStrength = getPasswordStrength(password);
@@ -599,7 +599,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
       {/* Dynamic Cinematic Ambient Background Glows (Desktop only to prevent mobile lag) */}
       <div className="hidden sm:block fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-1/4 right-1/4 w-[28rem] h-[28rem] bg-amber-500/10 rounded-full blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/4 w-[28rem] h-[28rem] bg-sky-500/10 rounded-full blur-3xl" />
         
         {/* Subtle Cinema Grid lines */}
         <div 
@@ -627,10 +627,10 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     id="authgate-install-app-btn"
                     type="button"
                     onClick={onInstallApp}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400 ${
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-sky-400 ${
                       isPwaStandalone
                         ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
-                        : "bg-[#0a0f18] hover:bg-[#152033] text-amber-400 border border-amber-400/50"
+                        : "bg-[#0a0f18] hover:bg-[#152033] text-sky-400 border border-sky-400/50"
                     }`}
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
@@ -643,7 +643,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     id="authgate-tv-mode-btn"
                     type="button"
                     onClick={onEnterTvMode}
-                    className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-300/60 focus:outline-none focus:ring-4 focus:ring-amber-400"
+                    className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-300/60 focus:outline-none focus:ring-4 focus:ring-sky-400"
                   >
                     <Tv className="w-4 h-4 shrink-0" />
                     <span>Open on Smart TV (No Login)</span>
@@ -654,7 +654,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     id="authgate-birthday-tribute-btn"
                     type="button"
                     onClick={onOpenBirthdayTribute}
-                    className="p-2 rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-500/20 hover:from-amber-500/35 hover:to-amber-500/35 border border-amber-400/40 text-amber-300 hover:text-amber-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
+                    className="p-2 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/20 hover:from-sky-500/35 hover:to-sky-500/35 border border-sky-400/40 text-sky-300 hover:text-sky-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
                     title="Happy Birthday Alphonsa Nthenya (Nov 25)"
                     aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
                   >
@@ -673,13 +673,13 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
             <motion.div 
               initial={{ scale: 0.95 }}
               animate={{ scale: 1 }}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 mb-3.5 shadow-sm"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/15 border border-sky-500/30 mb-3.5 shadow-sm"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span className="text-[11px] font-bold uppercase tracking-widest text-amber-300 font-mono">
+              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+              <span className="text-[11px] font-bold uppercase tracking-widest text-sky-300 font-mono">
                 Movie Arena • Official Cinema
               </span>
-              <Crown className="w-3.5 h-3.5 text-amber-400" />
+              <Crown className="w-3.5 h-3.5 text-sky-400" />
             </motion.div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center justify-center gap-2 font-display">
@@ -690,7 +690,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 {authMode === "signup_celebration" && "VIP Pass Issued!"}
                 {authMode === "verify_pending" && "Verify Your Email"}
               </span>
-              <span className="text-amber-400">🍿</span>
+              <span className="text-sky-400">🍿</span>
             </h1>
 
             <p className="text-xs sm:text-sm text-zinc-400 mt-1 max-w-md mx-auto">
@@ -763,13 +763,13 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 <span className="text-xs font-semibold text-zinc-200">
                   {authMode === "signup" ? "Sign Up with Google" : "Continue with Google"}
                 </span>
-                <span className="text-[9px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-mono font-bold border border-amber-500/30">
+                <span className="text-[9px] px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-mono font-bold border border-sky-500/30">
                   Instant ✓
                 </span>
               </button>
 
               {inAppBrowserDetected && (
-                <div className="p-2.5 rounded-xl bg-neutral-900/50 border border-amber-500/30 text-[11px] text-amber-300 flex flex-wrap items-center justify-between gap-2">
+                <div className="p-2.5 rounded-xl bg-neutral-900/50 border border-sky-500/30 text-[11px] text-sky-300 flex flex-wrap items-center justify-between gap-2">
                   <span>In-app browser detected. Use Email below or open in Chrome/Safari for Google Sign-In &amp; full video playback.</span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isAndroidDevice() && (
@@ -789,7 +789,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                           setTimeout(() => setCopiedAppLink(false), 2500);
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-[10px] border border-amber-500/30 cursor-pointer shrink-0"
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-bold text-[10px] border border-sky-500/30 cursor-pointer shrink-0"
                     >
                       {copiedAppLink ? "Copied ✓" : "Copy Link"}
                     </button>
@@ -814,22 +814,22 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex flex-col gap-2.5 shadow-lg"
+                className="mb-4 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-sky-200 text-xs flex flex-col gap-2.5 shadow-lg"
               >
                 <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                   <div className="flex-1 font-medium leading-relaxed">{errorMessage}</div>
                 </div>
 
                 {authMode === "login" && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-amber-500/20">
+                  <div className="flex items-center gap-2 pt-1 border-t border-sky-500/20">
                     <button
                       type="button"
                       onClick={() => {
                         setAuthMode("signup");
                         setErrorMessage(null);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-[11px] font-bold uppercase transition-all cursor-pointer shadow-sm hover:bg-amber-400"
+                      className="px-3 py-1.5 rounded-lg bg-sky-500 text-black text-[11px] font-bold uppercase transition-all cursor-pointer shadow-sm hover:bg-sky-400"
                     >
                       Create Account →
                     </button>
@@ -837,14 +837,14 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 )}
 
                 {authMode === "signup" && errorMessage.toLowerCase().includes("already registered") && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-amber-500/20">
+                  <div className="flex items-center gap-2 pt-1 border-t border-sky-500/20">
                     <button
                       type="button"
                       onClick={() => {
                         setAuthMode("login");
                         setErrorMessage(null);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-[11px] font-bold uppercase transition-all cursor-pointer shadow-sm hover:bg-amber-400"
+                      className="px-3 py-1.5 rounded-lg bg-sky-500 text-black text-[11px] font-bold uppercase transition-all cursor-pointer shadow-sm hover:bg-sky-400"
                     >
                       Switch to Log In →
                     </button>
@@ -875,12 +875,12 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
               className="py-6 flex flex-col items-center justify-center text-center space-y-5"
             >
               {/* 3D Holographic Cinema Pass */}
-              <div className="relative w-64 h-36 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-500 to-amber-600 p-0.5 shadow-[0_15px_50px_rgba(245,158,11,0.6)] animate-pulse">
+              <div className="relative w-64 h-36 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-500 to-sky-600 p-0.5 shadow-[0_15px_50px_rgba(14, 165, 233,0.6)] animate-pulse">
                 <div className="w-full h-full bg-zinc-950 rounded-[14px] p-4 flex flex-col justify-between relative overflow-hidden">
-                  <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-amber-500/20 rounded-full blur-xl" />
+                  <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-sky-500/20 rounded-full blur-xl" />
                   
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 font-mono">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-sky-400 font-mono">
                       VIP CINEMA PASS 🎟️
                     </span>
                     <span className="text-xl">
@@ -893,7 +893,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     <p className="text-[10px] text-zinc-400 font-mono truncate">{email}</p>
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[10px] font-mono text-amber-300">
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[10px] font-mono text-sky-300">
                     <span>+2,500 POINTS</span>
                     <span className="text-emerald-400 font-bold">PASS GENERATED ✓</span>
                   </div>
@@ -907,15 +907,15 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 </p>
               </div>
 
-              <div className="w-8 h-8 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" />
+              <div className="w-8 h-8 rounded-full border-2 border-sky-500 border-t-transparent animate-spin" />
             </motion.div>
           )}
 
           {/* 🌟 SCREEN 2: EMAIL VERIFICATION PENDING SCREEN (Users must verify first) */}
           {authMode === "verify_pending" && (
             <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/15 to-amber-500/15 border border-amber-500/35 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center mx-auto text-amber-400">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-500/15 via-sky-500/15 to-sky-500/15 border border-sky-500/35 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center mx-auto text-sky-400">
                   <Inbox className="w-6 h-6 animate-bounce" />
                 </div>
                 
@@ -924,7 +924,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                   <p className="text-xs text-zinc-300 leading-relaxed">
                     We sent an official confirmation link to:
                     <br />
-                    <span className="font-mono text-amber-300 font-bold text-sm bg-black/40 px-3 py-1 rounded-lg border border-amber-500/20 mt-1 inline-block">
+                    <span className="font-mono text-sky-300 font-bold text-sm bg-black/40 px-3 py-1 rounded-lg border border-sky-500/20 mt-1 inline-block">
                       {verificationTargetEmail || email}
                     </span>
                   </p>
@@ -934,7 +934,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
               {/* Instructions Steps */}
               <div className="bg-zinc-900/80 rounded-2xl border border-white/10 p-4 space-y-2.5 text-xs text-zinc-300">
                 <div className="flex items-start gap-2.5">
-                  <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
+                  <div className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
                     1
                   </div>
                   <p className="leading-snug">
@@ -943,11 +943,11 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 </div>
 
                 <div className="flex items-start gap-2.5">
-                  <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
+                  <div className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
                     2
                   </div>
                   <p className="leading-snug">
-                    <strong className="text-white">Didn't see it?</strong> Check your <span className="text-amber-300 font-bold">Spam / Junk / Promotions</span> folders or search for "noreply".
+                    <strong className="text-white">Didn't see it?</strong> Check your <span className="text-sky-300 font-bold">Spam / Junk / Promotions</span> folders or search for "noreply".
                   </p>
                 </div>
 
@@ -973,7 +973,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="yourname@gmail.com"
-                      className="w-full px-3.5 py-2.5 bg-black/50 border border-white/10 focus:border-amber-500 rounded-xl text-xs text-white placeholder-zinc-500 outline-none"
+                      className="w-full px-3.5 py-2.5 bg-black/50 border border-white/10 focus:border-sky-500 rounded-xl text-xs text-white placeholder-zinc-500 outline-none"
                     />
                   )}
                   <input
@@ -981,7 +981,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password to resend verification link"
-                    className="w-full px-3.5 py-2.5 bg-black/50 border border-white/10 focus:border-amber-500 rounded-xl text-xs text-white placeholder-zinc-500 outline-none"
+                    className="w-full px-3.5 py-2.5 bg-black/50 border border-white/10 focus:border-sky-500 rounded-xl text-xs text-white placeholder-zinc-500 outline-none"
                   />
                 </div>
               )}
@@ -996,7 +996,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     setErrorMessage(null);
                     setSuccessMessage(null);
                   }}
-                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-500 to-amber-500 text-white font-black text-sm uppercase tracking-wider shadow-[0_6px_25px_rgba(6,182,212,0.45)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-sky-600 via-sky-600 to-sky-600 text-white font-black text-sm uppercase tracking-wider shadow-[0_6px_25px_rgba(6,182,212,0.45)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>I've Verified Email → Proceed to Log In</span>
                   <ArrowRight className="w-4 h-4 text-white" />
@@ -1006,9 +1006,9 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                   id="open-branded-email-preview-btn"
                   type="button"
                   onClick={() => setShowBrandedEmailPreview(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-500/20 to-sky-500/20 hover:from-sky-500/30 hover:to-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
                 >
-                  <Mail className="w-3.5 h-3.5 text-amber-400" />
+                  <Mail className="w-3.5 h-3.5 text-sky-400" />
                   <span>View Branded Email Sample ✉️</span>
                 </button>
 
@@ -1022,7 +1022,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                   >
                     {isResending ? (
                       <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400" />
                         <span>Sending Link...</span>
                       </>
                     ) : resendCooldown > 0 ? (
@@ -1032,7 +1032,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                       </>
                     ) : (
                       <>
-                        <Send className="w-3.5 h-3.5 text-amber-400" />
+                        <Send className="w-3.5 h-3.5 text-sky-400" />
                         <span>Resend Verification Email</span>
                       </>
                     )}
@@ -1060,7 +1060,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
               <div>
                 <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-400 mb-2 font-mono flex items-center justify-between">
                   <span>Choose Your 3D VIP Avatar</span>
-                  <span className="text-amber-400">Step 1 of 2</span>
+                  <span className="text-sky-400">Step 1 of 2</span>
                 </label>
                 <div className="grid grid-cols-6 gap-2">
                   {AVATARS.map((av) => {
@@ -1072,7 +1072,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                         onClick={() => setSelectedAvatar(av.id)}
                         className={`p-2 rounded-xl flex flex-col items-center justify-center transition-all duration-200 cursor-pointer border ${
                           isSelected 
-                            ? "bg-gradient-to-br " + av.bg + " border-white shadow-[0_0_15px_rgba(245,158,11,0.5)] scale-105" 
+                            ? "bg-gradient-to-br " + av.bg + " border-white shadow-[0_0_15px_rgba(14, 165, 233,0.5)] scale-105" 
                             : "bg-zinc-900/80 border-white/10 hover:border-white/20"
                         }`}
                         title={av.label}
@@ -1098,7 +1098,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="e.g. CinemaMaster99"
-                    className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
+                    className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -1117,7 +1117,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="yourname@gmail.com"
-                    className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
+                    className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -1143,7 +1143,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-12 py-3 bg-zinc-900/90 border border-white/10 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
+                    className="w-full pl-10 pr-12 py-3 bg-zinc-900/90 border border-white/10 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
                   />
                   <button
                     id="signup-toggle-password-view"
@@ -1181,7 +1181,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-12 py-3 bg-zinc-900/90 border border-white/10 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
+                    className="w-full pl-10 pr-12 py-3 bg-zinc-900/90 border border-white/10 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
                   />
                   <button
                     id="signup-toggle-confirm-password-view"
@@ -1293,7 +1293,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     setVerificationTargetEmail(email.trim());
                     setAuthMode("verify_pending");
                   }}
-                  className="text-xs text-amber-400 hover:text-amber-300 underline font-mono"
+                  className="text-xs text-sky-400 hover:text-sky-300 underline font-mono"
                 >
                   Verify Email Help
                 </button>
@@ -1325,8 +1325,8 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
           {authMode === "forgot" && (
             resetEmailSent ? (
               <div className="space-y-4 animate-fadeIn">
-                <div className="p-4 rounded-2xl bg-[#141824] border border-amber-500/30 text-center space-y-2 shadow-xl">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 mx-auto flex items-center justify-center border border-amber-400/30">
+                <div className="p-4 rounded-2xl bg-[#141824] border border-sky-500/30 text-center space-y-2 shadow-xl">
+                  <div className="w-12 h-12 rounded-2xl bg-sky-500/20 text-sky-400 mx-auto flex items-center justify-center border border-sky-400/30">
                     <Mail className="w-6 h-6 animate-bounce" />
                   </div>
                   <h3 className="text-base font-black text-white uppercase tracking-tight font-display">
@@ -1335,7 +1335,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                   <p className="text-xs text-zinc-300">
                     We sent a secure password reset link directly to:
                   </p>
-                  <p className="text-sm font-black font-mono text-amber-300 bg-black/40 py-1.5 px-3 rounded-xl border border-amber-500/30 break-all inline-block">
+                  <p className="text-sm font-black font-mono text-sky-300 bg-black/40 py-1.5 px-3 rounded-xl border border-sky-500/30 break-all inline-block">
                     {resetEmailSent}
                   </p>
                 </div>
@@ -1343,7 +1343,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                 {/* Step-by-Step Instructions */}
                 <div className="bg-zinc-900/80 rounded-2xl border border-white/10 p-4 space-y-2.5 text-xs text-zinc-300">
                   <div className="flex items-start gap-2.5">
-                    <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
+                    <div className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
                       1
                     </div>
                     <p className="leading-snug">
@@ -1352,16 +1352,16 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                   </div>
 
                   <div className="flex items-start gap-2.5">
-                    <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
+                    <div className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
                       2
                     </div>
                     <p className="leading-snug">
-                      <strong className="text-white">Check all folders:</strong> If it's not in your Primary Inbox, please check your <span className="text-amber-300 font-bold">Spam, Junk, or Promotions</span> folder.
+                      <strong className="text-white">Check all folders:</strong> If it's not in your Primary Inbox, please check your <span className="text-sky-300 font-bold">Spam, Junk, or Promotions</span> folder.
                     </p>
                   </div>
 
                   <div className="flex items-start gap-2.5">
-                    <div className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
+                    <div className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 font-bold text-[11px]">
                       3
                     </div>
                     <p className="leading-snug">
@@ -1381,7 +1381,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                       setErrorMessage(null);
                       setSuccessMessage(null);
                     }}
-                    className="w-full py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-sm uppercase tracking-wider shadow-lg shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-3.5 px-6 rounded-2xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-sm uppercase tracking-wider shadow-lg shadow-sky-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Proceed to Log In with New Password</span>
                     <ArrowRight className="w-4 h-4 text-black" />
@@ -1401,7 +1401,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                         </>
                       ) : (
                         <>
-                          <Send className="w-3.5 h-3.5 text-amber-400" />
+                          <Send className="w-3.5 h-3.5 text-sky-400" />
                           <span>Resend Reset Link</span>
                         </>
                       )}
@@ -1423,8 +1423,8 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
               </div>
             ) : (
               <form onSubmit={handlePasswordReset} className="space-y-4">
-                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 flex items-start gap-2.5">
-                  <KeyRound className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-200 flex items-start gap-2.5">
+                  <KeyRound className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                   <p>
                     Enter the email address you registered with. If an account is associated with this email, you will immediately receive a secure link directly to your inbox to reset your password.
                   </p>
@@ -1443,7 +1443,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="yourname@gmail.com"
-                      className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
+                      className="w-full pl-10 pr-4 py-3 bg-zinc-900/90 border border-white/10 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 rounded-xl text-sm text-white placeholder-zinc-400 outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -1454,7 +1454,7 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                     id="forgot-submit-button"
                     type="submit"
                     disabled={loading}
-                    className="flex-1 py-3 px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="flex-1 py-3 px-5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {loading ? (
                       <RefreshCw className="w-4 h-4 animate-spin text-black" />
@@ -1486,15 +1486,15 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
           {/* Bottom Security & Features Badges */}
           <div className="mt-8 pt-5 border-t border-white/10 grid grid-cols-3 gap-2 text-center text-[10px] text-zinc-400 font-mono">
             <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-white/[0.02]">
-              <Film className="w-3.5 h-3.5 text-amber-400 mb-1" />
+              <Film className="w-3.5 h-3.5 text-sky-400 mb-1" />
               <span>4K Movies & Shows</span>
             </div>
             <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-white/[0.02]">
-              <Tv className="w-3.5 h-3.5 text-amber-400 mb-1" />
+              <Tv className="w-3.5 h-3.5 text-sky-400 mb-1" />
               <span>Live Sports Stadium</span>
             </div>
             <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-white/[0.02]">
-              <Download className="w-3.5 h-3.5 text-amber-400 mb-1" />
+              <Download className="w-3.5 h-3.5 text-sky-400 mb-1" />
               <span>Wildlife Sanctuary</span>
             </div>
           </div>

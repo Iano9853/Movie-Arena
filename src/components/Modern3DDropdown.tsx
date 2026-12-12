@@ -110,7 +110,7 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
                 {selectedOption.label}
               </span>
               {selectedOption.badge && (
-                <span className="hidden sm:inline-block text-[10px] text-amber-400 font-mono shrink-0">
+                <span className="hidden sm:inline-block text-[10px] text-sky-400 font-mono shrink-0">
                   · {selectedOption.badge}
                 </span>
               )}
@@ -202,7 +202,7 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
                             {opt.badge && (
                               <span
                                 className={`text-[10px] font-mono shrink-0 ${
-                                  isSelected ? "text-amber-300" : "text-slate-400"
+                                  isSelected ? "text-sky-300" : "text-slate-400"
                                 }`}
                               >
                                 · {opt.badge}

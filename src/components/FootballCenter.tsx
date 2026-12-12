@@ -999,7 +999,7 @@ export default function FootballCenter({
             <h2 className="text-lg sm:text-xl font-display font-extrabold tracking-tight text-white">
               Football Center
             </h2>
-            <span className="text-[11px] font-mono text-amber-400 font-semibold tabular-nums">
+            <span className="text-[11px] font-mono text-sky-400 font-semibold tabular-nums">
               {matches.filter(m => m.status === "LIVE").length} Live • {matches.length} Upcoming (2026–2027)
             </span>
           </div>
@@ -1015,7 +1015,7 @@ export default function FootballCenter({
               onClick={() => setActiveTab("matches")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === "matches"
-                  ? "bg-amber-500 text-black font-bold"
+                  ? "bg-sky-500 text-black font-bold"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -1029,7 +1029,7 @@ export default function FootballCenter({
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === "channels"
-                  ? "bg-amber-500 text-black font-bold"
+                  ? "bg-sky-500 text-black font-bold"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -1044,7 +1044,7 @@ export default function FootballCenter({
             className="bg-[#131622] hover:bg-[#1a1f30] border border-white/10 text-zinc-300 hover:text-white p-2 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             title="Refresh live & upcoming fixtures"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin text-amber-400" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin text-sky-400" : ""}`} />
           </button>
         </div>
       </div>
@@ -1061,7 +1061,7 @@ export default function FootballCenter({
                   {activeMatch ? (
                     <>
                       <span>{activeMatch.homeTeam}</span>
-                      <span className="text-amber-400 font-mono tabular-nums px-2 py-0.5 bg-amber-950/60 rounded border border-amber-500/30 text-xs sm:text-sm">
+                      <span className="text-sky-400 font-mono tabular-nums px-2 py-0.5 bg-sky-950/60 rounded border border-sky-500/30 text-xs sm:text-sm">
                         {activeMatch.status === "LIVE" ? `${activeMatch.homeScore} - ${activeMatch.awayScore}` : "VS"}
                       </span>
                       <span>{activeMatch.awayTeam}</span>
@@ -1107,8 +1107,8 @@ export default function FootballCenter({
             <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
               {!isPlayerArmed ? (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-b from-[#0b101b] to-black p-5 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center">
-                    <Play className="w-6 h-6 text-amber-400 fill-amber-400" />
+                  <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center">
+                    <Play className="w-6 h-6 text-sky-400 fill-sky-400" />
                   </div>
                   <div className="space-y-1 max-w-md">
                     <h4 className="text-sm sm:text-base font-extrabold text-white">{currentTitle}</h4>
@@ -1121,7 +1121,7 @@ export default function FootballCenter({
                         autoFailoverHopsRef.current = 0;
                         setIsPlayerArmed(true);
                       }}
-                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg"
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg"
                     >
                       <Play className="w-4 h-4 fill-black" />
                       <span>Tap to Watch {currentServerMeta.label}</span>
@@ -1169,7 +1169,7 @@ export default function FootballCenter({
                     }
                     setIsAutoplayMuted(false);
                   }}
-                  className="absolute bottom-14 left-4 z-20 min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-xl flex items-center gap-2 cursor-pointer"
+                  className="absolute bottom-14 left-4 z-20 min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs shadow-xl flex items-center gap-2 cursor-pointer"
                 >
                   <VolumeX className="w-4 h-4 shrink-0" />
                   <span>Tap to Unmute Audio</span>
@@ -1177,15 +1177,15 @@ export default function FootballCenter({
               )}
 
               {isBuffering && !streamError && (
-                <div className="absolute top-4 right-4 z-20 bg-black/80 px-3 py-1.5 rounded-lg border border-white/15 text-amber-300 text-[11px] font-mono flex items-center gap-2">
-                  <Activity className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                <div className="absolute top-4 right-4 z-20 bg-black/80 px-3 py-1.5 rounded-lg border border-white/15 text-sky-300 text-[11px] font-mono flex items-center gap-2">
+                  <Activity className="w-3.5 h-3.5 animate-spin text-sky-400" />
                   <span>Loading stream...</span>
                 </div>
               )}
 
               {streamError && (
                 <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-zinc-950/95 p-6 text-center space-y-3">
-                  <AlertCircle className="w-8 h-8 text-amber-400" />
+                  <AlertCircle className="w-8 h-8 text-sky-400" />
                   <div className="max-w-md space-y-1">
                     <h5 className="font-bold text-sm text-white">Channel Temporarily Unavailable</h5>
                     <p className="text-xs text-zinc-300 leading-relaxed">{streamError}</p>
@@ -1199,7 +1199,7 @@ export default function FootballCenter({
                         setActiveServer(SPORTS_SERVER_OPTIONS[nextIdx].key);
                         setStreamError(null);
                       }}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded-xl cursor-pointer"
+                      className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs rounded-xl cursor-pointer"
                     >
                       Try {SPORTS_SERVER_OPTIONS[(SPORTS_SERVER_OPTIONS.findIndex(s => s.key === activeServer) + 1) % SPORTS_SERVER_OPTIONS.length]?.label || "Next Channel"}
                     </button>
@@ -1233,7 +1233,7 @@ export default function FootballCenter({
                       onClick={() => setChannelScopeFilter(f.id)}
                       className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         channelScopeFilter === f.id
-                          ? "bg-amber-500 text-black font-bold"
+                          ? "bg-sky-500 text-black font-bold"
                           : "text-zinc-400 hover:text-white"
                       }`}
                     >
@@ -1259,7 +1259,7 @@ export default function FootballCenter({
                       }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border flex items-center gap-1.5 ${
                         isActive
-                          ? "bg-amber-500 text-black border-amber-400 font-bold"
+                          ? "bg-sky-500 text-black border-sky-400 font-bold"
                           : "bg-[#141824] hover:bg-[#1c2233] text-zinc-300 border-white/10"
                       }`}
                       title={`${srv.desc} (${srv.language})`}
@@ -1279,9 +1279,9 @@ export default function FootballCenter({
               <div className="bg-[#090b12] border-t border-white/10 px-4 py-2.5 space-y-1.5">
                 {!customEmbedOverride && !isLoadingMatchStreams && !hasDirectMatchServer && !activeMatch.id.startsWith("custom_") && (
                   <p className="text-[11px] text-zinc-300 flex items-start gap-2 leading-relaxed">
-                    <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                    <Info className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-amber-300">24/7 Linear TV Notice:</strong> Playing live channel{" "}
+                      <strong className="text-sky-300">24/7 Linear TV Notice:</strong> Playing live channel{" "}
                       <strong className="text-white">{currentServerMeta.label}</strong> ({currentServerMeta.language}). Linear TV broadcasters air their own live schedule and may currently be showing a different match or studio show than{" "}
                       <strong className="text-white">{activeMatch.homeTeam} vs {activeMatch.awayTeam}</strong> ({activeMatch.gameTime}).
                       Try <strong className="text-zinc-200">Sport 5 HD</strong>, <strong className="text-zinc-200">Sport 5+ Live</strong>, <strong className="text-zinc-200">Setanta Sports+</strong>, or <strong className="text-zinc-200">beIN Sports 1–3</strong> above, or pick a YouTube Watchalong below.
@@ -1290,7 +1290,7 @@ export default function FootballCenter({
                 )}
                 {(isLoadingMatchStreams || matchStreams.length > 0) && (
                   <div className="flex items-center gap-2 overflow-x-auto text-xs pt-0.5">
-                    <span className="text-[11px] font-mono text-amber-400 uppercase shrink-0">
+                    <span className="text-[11px] font-mono text-sky-400 uppercase shrink-0">
                       {hasDirectMatchServer ? "Match Feed:" : "Match Watchalongs:"}
                     </span>
                     {isLoadingMatchStreams ? (
@@ -1301,7 +1301,7 @@ export default function FootballCenter({
                           <button
                             type="button"
                             onClick={() => setCustomEmbedOverride(null)}
-                            className="px-2.5 py-1 rounded-lg shrink-0 text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg shrink-0 text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 cursor-pointer"
                           >
                             Back to 24/7 TV
                           </button>
@@ -1317,7 +1317,7 @@ export default function FootballCenter({
                               onClick={() => setCustomEmbedOverride({ title: ms.title, url: safeEmbed })}
                               className={`px-2.5 py-1 rounded-lg shrink-0 text-[11px] font-medium transition-colors cursor-pointer ${
                                 selected
-                                  ? "bg-amber-500 text-black font-bold"
+                                  ? "bg-sky-500 text-black font-bold"
                                   : "bg-[#141824] hover:bg-[#1c2233] text-zinc-300 border border-white/10"
                               }`}
                               title={`${ms.title} — ${ms.channel}`}
@@ -1360,7 +1360,7 @@ export default function FootballCenter({
                   onClick={() => setChannelScopeFilter(f.id)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     channelScopeFilter === f.id
-                      ? "bg-amber-500 text-black font-bold"
+                      ? "bg-sky-500 text-black font-bold"
                       : "text-zinc-400 hover:text-white"
                   }`}
                 >
@@ -1380,7 +1380,7 @@ export default function FootballCenter({
                   onClick={() => handleWatchBroadcaster(ch)}
                   className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer flex items-center gap-3 ${
                     isPlaying
-                      ? "bg-[#151a28] border-amber-500 text-white"
+                      ? "bg-[#151a28] border-sky-500 text-white"
                       : "bg-[#0e111a] hover:bg-[#131724] border-white/10 text-zinc-200"
                   }`}
                 >
@@ -1395,7 +1395,7 @@ export default function FootballCenter({
                     <h4 className="text-sm font-bold text-white truncate">{ch.name}</h4>
                     <p className="text-[11px] text-zinc-400 truncate">{ch.group}</p>
                     <div className="flex items-center justify-between gap-1 mt-0.5">
-                      <span className="text-[10px] font-mono text-amber-400">
+                      <span className="text-[10px] font-mono text-sky-400">
                         {isPlaying ? "Playing Now" : ch.resolution}
                       </span>
                       <span className="text-[10px] font-mono text-zinc-400 truncate">
@@ -1420,7 +1420,7 @@ export default function FootballCenter({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search club, league, or fixture (2026–2027)..."
-                  className="w-full bg-[#090b12] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#090b12] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
@@ -1432,7 +1432,7 @@ export default function FootballCenter({
                   onChange={(val) => setSelectedSport(val)}
                   options={SPORT_DROPDOWN_OPTIONS}
                   theme="amber"
-                  triggerIcon={<Trophy className="w-4 h-4 text-amber-400" />}
+                  triggerIcon={<Trophy className="w-4 h-4 text-sky-400" />}
                   placeholder="All Sports"
                 />
               </div>
@@ -1440,7 +1440,7 @@ export default function FootballCenter({
               {/* Month Picker including 2027 Months */}
               {availableMonths.length > 0 && (
                 <div className="flex items-center gap-2 bg-[#090b12] border border-white/10 rounded-xl px-3 py-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                   <select
                     aria-label="Filter upcoming matches by month"
                     value={monthFilter}
@@ -1477,7 +1477,7 @@ export default function FootballCenter({
                     }}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       horizonFilter === tab.id
-                        ? "bg-amber-500 text-black font-bold"
+                        ? "bg-sky-500 text-black font-bold"
                         : "text-zinc-400 hover:text-white"
                     }`}
                   >
@@ -1511,7 +1511,7 @@ export default function FootballCenter({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                     leagueFilter === lg.id
-                      ? "bg-amber-500 text-black border-amber-400 font-bold"
+                      ? "bg-sky-500 text-black border-sky-400 font-bold"
                       : "bg-[#131622] hover:bg-[#1a1f30] text-zinc-300 border-white/10"
                   }`}
                 >
@@ -1538,7 +1538,7 @@ export default function FootballCenter({
                   setMonthFilter("ALL");
                   setLeagueFilter("ALL");
                 }}
-                className="px-4 py-2 bg-amber-500 text-black rounded-xl text-xs font-bold cursor-pointer hover:bg-amber-400"
+                className="px-4 py-2 bg-sky-500 text-black rounded-xl text-xs font-bold cursor-pointer hover:bg-sky-400"
               >
                 Reset Filters
               </button>
@@ -1555,12 +1555,12 @@ export default function FootballCenter({
                     key={match.id}
                     className={`poster-card-opt bg-[#0e111a] border rounded-2xl p-4 transition-colors flex flex-col justify-between space-y-3.5 ${
                       isCurrentlyInspecting
-                        ? "border-amber-500 bg-[#141824]"
+                        ? "border-sky-500 bg-[#141824]"
                         : "border-white/10 hover:border-white/25"
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs border-b border-white/10 pb-2 gap-2">
-                      <span className="font-mono text-amber-400 font-semibold text-[11px] uppercase tracking-wider truncate">
+                      <span className="font-mono text-sky-400 font-semibold text-[11px] uppercase tracking-wider truncate">
                         {match.league}
                       </span>
                       <span
@@ -1588,8 +1588,8 @@ export default function FootballCenter({
 
                       <div className="col-span-1 flex flex-col items-center justify-center">
                         {isLive ? (
-                          <div className="bg-[#090b12] border border-amber-500/40 px-2.5 py-1 rounded-lg">
-                            <span className="text-base sm:text-lg font-extrabold text-amber-400 font-mono tabular-nums">
+                          <div className="bg-[#090b12] border border-sky-500/40 px-2.5 py-1 rounded-lg">
+                            <span className="text-base sm:text-lg font-extrabold text-sky-400 font-mono tabular-nums">
                               {match.homeScore}:{match.awayScore}
                             </span>
                           </div>
@@ -1621,8 +1621,8 @@ export default function FootballCenter({
                         onClick={() => handleInspectMatch(match)}
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                           isCurrentlyInspecting
-                            ? "bg-amber-500 text-black"
-                            : "bg-white/10 hover:bg-amber-500 hover:text-black text-white"
+                            ? "bg-sky-500 text-black"
+                            : "bg-white/10 hover:bg-sky-600 hover:text-black text-white"
                         }`}
                       >
                         <Play className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -1638,7 +1638,7 @@ export default function FootballCenter({
                 <button
                   type="button"
                   onClick={() => setVisibleMatchesLimit((prev) => prev + (isMobileTouch ? 20 : 40))}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-amber-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#101826] hover:bg-sky-500 hover:text-black border border-white/15 text-xs font-bold text-zinc-200 cursor-pointer transition-colors"
                 >
                   Show More Fixtures ({filteredMatches.length - visibleMatchesLimit} remaining)
                 </button>
@@ -1654,7 +1654,7 @@ export default function FootballCenter({
         <button
           type="button"
           onClick={() => setShowCustomUrlBox(!showCustomUrlBox)}
-          className="text-zinc-400 hover:text-amber-400 font-medium flex items-center gap-1.5 cursor-pointer self-start"
+          className="text-zinc-400 hover:text-sky-400 font-medium flex items-center gap-1.5 cursor-pointer self-start"
         >
           <Zap className="w-3.5 h-3.5" />
           <span>{showCustomUrlBox ? "Hide Custom Stream Input" : "Open Custom Stream Link (M3U8)"}</span>
@@ -1672,7 +1672,7 @@ export default function FootballCenter({
           }}
           className="text-zinc-400 hover:text-white font-medium flex items-center gap-1.5 cursor-pointer self-start sm:self-center"
         >
-          <Compass className="w-3.5 h-3.5 text-amber-400" />
+          <Compass className="w-3.5 h-3.5 text-sky-400" />
           <span>Browse Wildlife Documentaries</span>
         </button>
       </div>
@@ -1729,18 +1729,18 @@ export default function FootballCenter({
             type="text"
             name="matchTitle"
             placeholder="Match title (optional)..."
-            className="flex-1 bg-[#090b12] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+            className="flex-1 bg-[#090b12] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
           />
           <input
             type="url"
             name="streamUrl"
             placeholder="Paste M3U8 or stream URL..."
             required
-            className="flex-1 bg-[#090b12] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
+            className="flex-1 bg-[#090b12] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500 font-mono"
           />
           <button
             type="submit"
-            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded-lg cursor-pointer shrink-0"
+            className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs rounded-lg cursor-pointer shrink-0"
           >
             Play URL
           </button>

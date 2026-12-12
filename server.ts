@@ -6707,13 +6707,13 @@ app.get("/api/arena-tv/episode-stream", async (req, res) => {
       .filter((x) => x.score > -20 && x.v?.id)
       .sort((a, b) => b.score - a.score)[0];
 
-    const bestDm = dmResults
+    const bestDm = (Array.isArray(dmResults) ? dmResults : [])
       .map((v: any) => {
         const secs = Number(v.duration) || 0;
         return { v, secs, score: scoreVideo(String(v.title || ""), secs) };
       })
-      .filter((x) => x.score > -20 && x.v?.id)
-      .sort((a, b) => b.score - a.score)[0];
+      .filter((x: any) => x.score > -20 && x.v?.id)
+      .sort((a: any, b: any) => b.score - a.score)[0];
 
     const payload = {
       success: Boolean(bestYt || bestDm),

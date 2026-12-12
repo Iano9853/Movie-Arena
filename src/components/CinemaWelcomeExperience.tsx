@@ -113,11 +113,11 @@ export default function CinemaWelcomeExperience({
       {/* Sound Toggle Header */}
       <div className="w-full z-40 px-6 py-4 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-black">
+          <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-black">
             J
           </div>
           <div>
-            <span className="text-xs font-black tracking-widest uppercase bg-gradient-to-r from-amber-300 via-amber-400 to-amber-400 bg-clip-text text-transparent font-mono">
+            <span className="text-xs font-black tracking-widest uppercase bg-gradient-to-r from-sky-300 via-sky-400 to-sky-400 bg-clip-text text-transparent font-mono">
               Movie Arena Cinema 3D
             </span>
             <p className="text-[10px] text-zinc-400 font-mono">VIP Premiere Screening Stage</p>
@@ -130,7 +130,7 @@ export default function CinemaWelcomeExperience({
             className="p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-300 text-xs flex items-center gap-1.5 transition-all cursor-pointer"
             title={soundEnabled ? "Mute audio" : "Enable sound"}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-amber-400" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-sky-400" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
             <span className="text-[11px] font-mono hidden sm:inline">{soundEnabled ? "Audio Active" : "Muted"}</span>
           </button>
 
@@ -165,10 +165,10 @@ export default function CinemaWelcomeExperience({
           initial={{ scale: 0.85, y: 30, opacity: 0 }}
           animate={{ scale: 1, y: 0, opacity: 1 }}
           transition={{ duration: 1.2, ease: "easeOut" }}
-          className="relative w-full max-w-4xl aspect-[16/9] max-h-[62vh] rounded-[2.5rem] bg-gradient-to-b from-zinc-950 via-[#0a0d16] to-[#04060b] border-4 border-zinc-800/80 shadow-[0_20px_90px_rgba(0,0,0,0.95),0_0_80px_rgba(245,158,11,0.18)] flex flex-col items-center justify-center p-6 text-center overflow-hidden z-20"
+          className="relative w-full max-w-4xl aspect-[16/9] max-h-[62vh] rounded-[2.5rem] bg-gradient-to-b from-zinc-950 via-[#0a0d16] to-[#04060b] border-4 border-zinc-800/80 shadow-[0_20px_90px_rgba(0,0,0,0.95),0_0_80px_rgba(14, 165, 233,0.18)] flex flex-col items-center justify-center p-6 text-center overflow-hidden z-20"
           style={{
             transform: "rotateX(2deg) scale(1.02)",
-            boxShadow: "0 0 100px rgba(245, 158, 11, 0.15), inset 0 0 50px rgba(0,0,0,0.8)"
+            boxShadow: "0 0 100px rgba(14, 165, 233, 0.15), inset 0 0 50px rgba(0,0,0,0.8)"
           }}
         >
           {/* Cinema Screen Inner Glow Edge */}
@@ -189,7 +189,7 @@ export default function CinemaWelcomeExperience({
                   initial={{ x: 0 }}
                   animate={{ x: "-100%" }}
                   transition={{ duration: 1.8, delay: 0.3, ease: [0.65, 0, 0.35, 1] }}
-                  className="w-1/2 h-full bg-gradient-to-r from-red-950 via-[#0d1018] to-red-800 border-r-4 border-amber-500/50 shadow-2xl relative overflow-hidden flex items-center justify-end pr-6"
+                  className="w-1/2 h-full bg-gradient-to-r from-red-950 via-[#0d1018] to-red-800 border-r-4 border-sky-500/50 shadow-2xl relative overflow-hidden flex items-center justify-end pr-6"
                 >
                   <div className="absolute inset-0 opacity-20 bg-[repeating-linear-gradient(90deg,#000,#000_15px,transparent_15px,transparent_30px)]" />
                   <span className="text-4xl">🎭</span>
@@ -200,7 +200,7 @@ export default function CinemaWelcomeExperience({
                   initial={{ x: 0 }}
                   animate={{ x: "100%" }}
                   transition={{ duration: 1.8, delay: 0.3, ease: [0.65, 0, 0.35, 1] }}
-                  className="w-1/2 h-full bg-gradient-to-l from-red-950 via-[#0d1018] to-red-800 border-l-4 border-amber-500/50 shadow-2xl relative overflow-hidden flex items-center justify-start pl-6"
+                  className="w-1/2 h-full bg-gradient-to-l from-red-950 via-[#0d1018] to-red-800 border-l-4 border-sky-500/50 shadow-2xl relative overflow-hidden flex items-center justify-start pl-6"
                 >
                   <div className="absolute inset-0 opacity-20 bg-[repeating-linear-gradient(90deg,#000,#000_15px,transparent_15px,transparent_30px)]" />
                   <span className="text-4xl">🍿</span>
@@ -221,15 +221,15 @@ export default function CinemaWelcomeExperience({
                 className="flex flex-col items-center justify-center z-10 space-y-4"
               >
                 {/* 3D Film Leader Target Reticle */}
-                <div className="relative w-36 h-36 rounded-full border-4 border-amber-400/80 flex items-center justify-center shadow-[0_0_40px_rgba(245,158,11,0.5)]">
-                  <div className="absolute inset-2 rounded-full border border-dashed border-amber-400/60 animate-spin" style={{ animationDuration: '6s' }} />
-                  <div className="absolute w-full h-[2px] bg-amber-400/40" />
-                  <div className="absolute h-full w-[2px] bg-amber-400/40" />
-                  <span className="text-6xl sm:text-7xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-b from-white via-amber-200 to-amber-500 drop-shadow-[0_4px_20px_rgba(245,158,11,0.8)]">
+                <div className="relative w-36 h-36 rounded-full border-4 border-sky-400/80 flex items-center justify-center shadow-[0_0_40px_rgba(14, 165, 233,0.5)]">
+                  <div className="absolute inset-2 rounded-full border border-dashed border-sky-400/60 animate-spin" style={{ animationDuration: '6s' }} />
+                  <div className="absolute w-full h-[2px] bg-sky-400/40" />
+                  <div className="absolute h-full w-[2px] bg-sky-400/40" />
+                  <span className="text-6xl sm:text-7xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-b from-white via-sky-200 to-sky-500 drop-shadow-[0_4px_20px_rgba(14, 165, 233,0.8)]">
                     {countdown}
                   </span>
                 </div>
-                <span className="text-xs font-mono font-bold tracking-widest uppercase text-amber-300/80">
+                <span className="text-xs font-mono font-bold tracking-widest uppercase text-sky-300/80">
                   {phase === "countdown" ? "Calibrating 4K Projection..." : "Movie Arena Ready 🎬"}
                 </span>
               </motion.div>
@@ -249,13 +249,13 @@ export default function CinemaWelcomeExperience({
                   initial={{ y: -10, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 shadow-lg"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-500/15 border border-sky-500/40 shadow-lg"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '6s' }} />
-                  <span className="text-xs font-black uppercase tracking-widest text-amber-300 font-mono">
+                  <Sparkles className="w-4 h-4 text-sky-400 animate-spin" style={{ animationDuration: '6s' }} />
+                  <span className="text-xs font-black uppercase tracking-widest text-sky-300 font-mono">
                     VIP PREMIERE ACCESS GRANTED
                   </span>
-                  <Crown className="w-4 h-4 text-amber-400" />
+                  <Crown className="w-4 h-4 text-sky-400" />
                 </motion.div>
 
                 {/* Main Big Welcome Title */}
@@ -265,7 +265,7 @@ export default function CinemaWelcomeExperience({
                   transition={{ delay: 0.3 }}
                   className="text-2xl sm:text-4xl md:text-5xl font-black tracking-tight text-white font-display leading-tight"
                 >
-                  Welcome to <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500">Movie Arena</span>,
+                  Welcome to <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-300 to-sky-500">Movie Arena</span>,
                   <br />
                   <span className="text-white drop-shadow-[0_0_25px_rgba(255,255,255,0.4)]">{displayName}!</span>
                 </motion.h1>
@@ -277,21 +277,21 @@ export default function CinemaWelcomeExperience({
                   transition={{ delay: 0.4 }}
                   className="grid grid-cols-3 gap-2 sm:gap-3 w-full max-w-lg pt-1"
                 >
-                  <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex flex-col items-center text-center">
-                    <Award className="w-4 h-4 text-amber-400 mb-1" />
-                    <span className="text-[11px] font-black text-amber-300 font-mono">+2,500 PTS</span>
+                  <div className="p-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex flex-col items-center text-center">
+                    <Award className="w-4 h-4 text-sky-400 mb-1" />
+                    <span className="text-[11px] font-black text-sky-300 font-mono">+2,500 PTS</span>
                     <span className="text-[9px] text-zinc-400 uppercase">VIP Bonus</span>
                   </div>
 
-                  <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex flex-col items-center text-center">
-                    <Film className="w-4 h-4 text-amber-400 mb-1" />
-                    <span className="text-[11px] font-black text-amber-300 font-mono">UNLIMITED</span>
+                  <div className="p-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex flex-col items-center text-center">
+                    <Film className="w-4 h-4 text-sky-400 mb-1" />
+                    <span className="text-[11px] font-black text-sky-300 font-mono">UNLIMITED</span>
                     <span className="text-[9px] text-zinc-400 uppercase">Full Movies & TV</span>
                   </div>
 
-                  <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex flex-col items-center text-center">
-                    <Tv className="w-4 h-4 text-amber-400 mb-1" />
-                    <span className="text-[11px] font-black text-amber-300 font-mono">SWAHILI DUBS</span>
+                  <div className="p-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex flex-col items-center text-center">
+                    <Tv className="w-4 h-4 text-sky-400 mb-1" />
+                    <span className="text-[11px] font-black text-sky-300 font-mono">SWAHILI DUBS</span>
                     <span className="text-[9px] text-zinc-400 uppercase">DJ Afro & Mapacha</span>
                   </div>
                 </motion.div>
@@ -306,7 +306,7 @@ export default function CinemaWelcomeExperience({
                   <button
                     id="cinema-enter-now-button"
                     onClick={onEnterApp}
-                    className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-500 to-amber-600 text-black font-black text-xs sm:text-sm tracking-wider uppercase shadow-[0_8px_30px_rgba(245,158,11,0.5)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer group"
+                    className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-500 to-sky-600 text-black font-black text-xs sm:text-sm tracking-wider uppercase shadow-[0_8px_30px_rgba(14, 165, 233,0.5)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer group"
                   >
                     <Play className="w-4 h-4 fill-black text-black transition-transform group-hover:scale-110" />
                     <span>Take Your Front-Row Seat</span>
@@ -337,13 +337,13 @@ export default function CinemaWelcomeExperience({
           {/* Row 3 (Front VIP seats) */}
           <div className="flex justify-center gap-5 sm:gap-8 w-full px-2 mt-[-12px] opacity-90">
             {[...Array(8)].map((_, i) => (
-              <div key={`r3-${i}`} className="w-12 sm:w-18 h-10 sm:h-12 rounded-t-2xl bg-gradient-to-t from-red-950 via-red-900 to-red-700 border-t-2 border-amber-500/40 shadow-2xl flex items-center justify-center">
-                <div className="w-3 h-3 rounded-full bg-amber-500/20" />
+              <div key={`r3-${i}`} className="w-12 sm:w-18 h-10 sm:h-12 rounded-t-2xl bg-gradient-to-t from-red-950 via-red-900 to-red-700 border-t-2 border-sky-500/40 shadow-2xl flex items-center justify-center">
+                <div className="w-3 h-3 rounded-full bg-sky-500/20" />
               </div>
             ))}
           </div>
           {/* Floor aisle ambient glow line */}
-          <div className="w-full h-2 bg-gradient-to-r from-transparent via-amber-500/20 to-transparent mt-1" />
+          <div className="w-full h-2 bg-gradient-to-r from-transparent via-sky-500/20 to-transparent mt-1" />
         </div>
 
       </div>

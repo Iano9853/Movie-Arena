@@ -92,7 +92,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
           }}
           className={`absolute top-2 left-2 p-1.5 rounded-lg transition-colors z-10 cursor-pointer ${
             isPinned
-              ? "bg-amber-500 text-slate-950 shadow-lg"
+              ? "bg-sky-500 text-slate-950 shadow-lg"
               : "bg-[#0a0f18]/80 hover:bg-[#0a0f18] text-slate-200 hover:text-white border border-white/15"
           }`}
           title={isPinned ? "Unpin from Watch Later" : "Pin to Watch Later"}
@@ -119,7 +119,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
           <Download className="w-3.5 h-3.5 stroke-[2.5]" />
         </button>
 
-        <div className="absolute top-2 right-2 bg-[#0a0f18]/85 px-1.5 py-0.5 rounded text-[10px] font-mono text-amber-400 font-bold flex items-center space-x-1 tabular-nums">
+        <div className="absolute top-2 right-2 bg-[#0a0f18]/85 px-1.5 py-0.5 rounded text-[10px] font-mono text-sky-400 font-bold flex items-center space-x-1 tabular-nums">
           <span>★</span>
           <span>{movie.vote_average ? movie.vote_average.toFixed(1) : "8.1"}</span>
         </div>
@@ -131,7 +131,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
         </h4>
         <p className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
           <span>{displayDate ? displayDate.split("-")[0] : "2026"}</span>
-          <span className={`text-[10px] font-semibold ${isTvItem ? "text-amber-400" : "text-cyan-400"}`}>
+          <span className={`text-[10px] font-semibold ${isTvItem ? "text-sky-400" : "text-cyan-400"}`}>
             {isTvItem ? "Series" : "Movie"}
           </span>
         </p>
