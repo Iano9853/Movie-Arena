@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { Film, Trophy, Compass, Play, X, ArrowRight } from "lucide-react";
+import { Film, Trophy, Compass, Play, X } from "lucide-react";
 import { maximizeMovieVolume, setMasterAudioGain, setDialogueClarifier } from "../utils/audioBooster";
 
 interface Cinematic3DStartupIntroProps {
@@ -444,7 +444,6 @@ export default function Cinematic3DStartupIntro({
     window.addEventListener("resize", handleResize);
 
     // 5. Animation Loop
-    let animationFrameId: number;
     const startTime = performance.now();
 
       const animate = () => {

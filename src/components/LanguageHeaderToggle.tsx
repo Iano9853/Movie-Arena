@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Globe, Check, ChevronDown, Settings } from "lucide-react";
 import { SUPPORTED_LANGUAGES, LanguageOption } from "../translations";

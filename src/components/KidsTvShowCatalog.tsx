@@ -10,9 +10,7 @@ import {
   Film, 
   ChevronRight, 
   X, 
-  Calendar, 
   Layers, 
-  Info,
   SlidersHorizontal,
   Server,
   Image as ImageIcon,
@@ -21,7 +19,7 @@ import {
 } from "lucide-react";
 import { TvShowItem, TvEpisode } from "../data/nickelodeonShowsData";
 import { STREAMING_SERVERS, normalizeServerId } from "../lib/streamingServers";
-import { safeGetStorage, safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
+import { safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
 
 interface KidsTvShowCatalogProps {
   network: "Nickelodeon" | "J Kids";
@@ -248,10 +246,14 @@ export default function KidsTvShowCatalog({
 
   // Filter & Sort shows
   const filteredShows = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return shows.filter(show => {
-      const matchesSearch = show.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        show.overview.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        show.cast.some(c => c.toLowerCase().includes(searchQuery.toLowerCase()));
+      const titleText = String(show.title || "").toLowerCase();
+      const overviewText = String(show.overview || "").toLowerCase();
+      const castList = Array.isArray(show.cast) ? show.cast : [];
+      const matchesSearch = titleText.includes(q) ||
+        overviewText.includes(q) ||
+        castList.some(c => String(c || "").toLowerCase().includes(q));
       
       const matchesChannel = selectedChannel === "all" || show.network === selectedChannel;
       const matchesEra = selectedEra === "all" || show.era === selectedEra;

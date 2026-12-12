@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, Mail, Check, Copy, ShieldCheck } from "lucide-react";
 import { generateBrandedVerificationEmailHtml } from "../lib/brandedEmailTemplate";
@@ -18,8 +18,7 @@ export default function BrandedEmailPreviewModal({
   userName,
   verificationUrl,
   isOpen,
-  onClose,
-  onSimulateVerify
+  onClose
 }: BrandedEmailPreviewModalProps) {
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<"rendered" | "code">("rendered");

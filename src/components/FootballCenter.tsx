@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Hls from "hls.js";
 import {
   Trophy, Activity, Play, Search, Share2, Zap, Info,

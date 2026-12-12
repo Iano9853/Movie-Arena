@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { 
   ShieldCheck, 
   FileText, 
@@ -6,17 +6,10 @@ import {
   CheckCircle2, 
   AlertTriangle, 
   Lock, 
-  HelpCircle, 
-  ExternalLink, 
   X, 
   Smartphone, 
   Scale, 
   Eye, 
-  Database, 
-  Mail, 
-  Download,
-  Flame,
-  KeyRound,
   Sparkles
 } from "lucide-react";
 import { auth, db } from "../lib/firebase";
@@ -51,7 +44,6 @@ export default function PlayStoreComplianceModal({
   }, [isOpen, initialTab]);
 
   // Account Deletion State
-  const [deletionEmail, setDeletionEmail] = useState("");
   const [deletionReason, setDeletionReason] = useState("No longer using service");
   const [confirmDeleteText, setConfirmDeleteText] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
@@ -69,13 +61,17 @@ export default function PlayStoreComplianceModal({
     setIsDeleting(true);
     setDeleteError(null);
 
+    const userMailKey = auth.currentUser?.email || appProfile?.email || "";
+
     try {
       if (auth.currentUser) {
         const uid = auth.currentUser.uid;
-        // 1. Delete user profile & visitor telemetry docs from Firestore
+        // 1. Delete user profile, subcollections & visitor telemetry docs from Firestore
         try {
-          const userHistorySnap = await getDocs(collection(db, "users", uid, "history"));
-          await Promise.all(userHistorySnap.docs.map((docItem) => deleteDoc(docItem.ref)));
+          for (const subCol of ["history", "watchlist", "lists", "notifications"]) {
+            const subSnap = await getDocs(collection(db, "users", uid, subCol));
+            await Promise.all(subSnap.docs.map((docItem) => deleteDoc(docItem.ref)));
+          }
           await deleteDoc(doc(db, "users", uid));
         } catch (e) {
           logFirestoreError(e, OperationType.DELETE, `users/${uid}`);
@@ -98,12 +94,44 @@ export default function PlayStoreComplianceModal({
           logFirestoreError(e, OperationType.DELETE, "movie_reviews");
         }
 
-        // 3. Delete Firebase Auth account
+        // 3. Delete Watch Party / TV rooms hosted by this user (and their subcollections)
+        try {
+          const qRooms = query(collection(db, "rooms"), where("hostUid", "==", uid));
+          const snapshotRooms = await getDocs(qRooms);
+          for (const roomDoc of snapshotRooms.docs) {
+            for (const subCol of ["users", "chats"]) {
+              const roomSubSnap = await getDocs(collection(db, "rooms", roomDoc.id, subCol));
+              await Promise.all(roomSubSnap.docs.map((d) => deleteDoc(d.ref)));
+            }
+            await deleteDoc(roomDoc.ref);
+          }
+        } catch (e) {
+          logFirestoreError(e, OperationType.DELETE, "rooms");
+        }
+
+        // 4. Delete user's support tickets and pending payment submissions
+        try {
+          const qSupport = query(collection(db, "support"), where("userUid", "==", uid));
+          const snapshotSupport = await getDocs(qSupport);
+          await Promise.all(snapshotSupport.docs.map((docItem) => deleteDoc(docItem.ref)));
+        } catch (e) {
+          logFirestoreError(e, OperationType.DELETE, "support");
+        }
+
+        try {
+          const qPayments = query(collection(db, "payments"), where("userUid", "==", uid));
+          const snapshotPayments = await getDocs(qPayments);
+          const pendingPayments = snapshotPayments.docs.filter((docItem) => docItem.data()?.status === "pending");
+          await Promise.all(pendingPayments.map((docItem) => deleteDoc(docItem.ref)));
+        } catch (e) {
+          logFirestoreError(e, OperationType.DELETE, "payments");
+        }
+
+        // 5. Delete Firebase Auth account
         await deleteUser(auth.currentUser);
       }
 
       // Clear local storage data safely
-      const userMailKey = auth.currentUser?.email || appProfile?.email || "";
       safeRemoveStorage("arena_watch_history");
       if (userMailKey) safeRemoveStorage(`arena_watch_history_${userMailKey}`);
       safeRemoveStorage("arena_local_profile");
@@ -297,7 +325,7 @@ export default function PlayStoreComplianceModal({
 npm i -g @bubblewrap/cli
 
 # 2. Initialize TWA with Movie Arena manifest
-bubblewrap init --manifest=https://moviearena.app/manifest.json
+bubblewrap init --manifest=${typeof window !== "undefined" ? window.location.origin : "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"}/manifest.json
 
 # 3. Build Google Play Store signed AAB (Android App Bundle)
 bubblewrap build`}
@@ -318,14 +346,16 @@ bubblewrap build`}
                 <p>
                   <strong>1. Introduction:</strong> Movie Arena ("we", "our", or "us"), operated by <strong>Mutindi Technologies</strong>, respects your privacy and is committed to protecting your personal data in accordance with Google Play Developer Policies, GDPR, and CCPA.
                 </p>
-                <p>
-                  <strong>2. Information We Collect:</strong>
-                  <ul className="list-disc pl-5 mt-1 space-y-1 text-zinc-400">
+                <div className="space-y-1">
+                  <p>
+                    <strong>2. Information We Collect:</strong>
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1 text-zinc-400">
                     <li><strong>Account Credentials:</strong> Email address, display name, and avatar preference when creating an account via Firebase Authentication.</li>
                     <li><strong>Usage Data:</strong> Movie and TV series watch history, playback timestamps, and custom bookmarks saved in your private Firestore document.</li>
                     <li><strong>Device &amp; Diagnostics:</strong> IP address, device type, network connection quality (for adaptive video bitrate recommendations).</li>
                   </ul>
-                </p>
+                </div>
                 <p>
                   <strong>3. How We Use Information:</strong> To synchronize your watch progress across devices, personalize your dashboard, recommend relevant movies, and prevent abuse or unauthorized scraper traffic.
                 </p>

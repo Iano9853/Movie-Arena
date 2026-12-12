@@ -35,6 +35,31 @@ service cloud.firestore {
         );
     }
 
+    function isValidRoom(data) {
+      return data.hostUid is string && data.hostUid.size() > 0 && data.hostUid.size() <= 128 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 200)) &&
+        (!('overview' in data) || (data.overview is string && data.overview.size() <= 1000)) &&
+        (!('posterPath' in data) || (data.posterPath is string && data.posterPath.size() <= 500)) &&
+        (!('backdropPath' in data) || (data.backdropPath is string && data.backdropPath.size() <= 500)) &&
+        (!('lastEmote' in data) || (data.lastEmote is string && data.lastEmote.size() <= 32)) &&
+        (!('lastEmoteTime' in data) || (data.lastEmoteTime is string && data.lastEmoteTime.size() <= 64)) &&
+        (!('videoServer' in data) || (data.videoServer is string && data.videoServer.size() <= 40)) &&
+        (!('mediaType' in data) || data.mediaType in ['movie', 'tv']) &&
+        (!('playbackState' in data) || data.playbackState in ['playing', 'paused', 'idle']) &&
+        (!('typingUsers' in data) || (data.typingUsers is list && data.typingUsers.size() <= 10 && (data.typingUsers.size() == 0 || (data.typingUsers[0] is string && data.typingUsers[0].size() <= 100)))) &&
+        (!('members' in data) || (data.members is list && data.members.size() <= 50 && (data.members.size() == 0 || (data.members[0] is string && data.members[0].size() <= 100))));
+    }
+
+    function isValidChatCreate(data) {
+      return 'senderUid' in data &&
+        data.senderUid is string &&
+        data.senderUid == request.auth.uid &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 1000 &&
+        data.sender is string && data.sender.size() > 0 && data.sender.size() <= 100 &&
+        (!('type' in data) || data.type in ['text', 'audio']) &&
+        (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 1000000));
+    }
+
     // Global Default Deny catch-all
     match /{document=**} {
       allow read, write: if false;
@@ -86,47 +111,65 @@ service cloud.firestore {
 
     // Real-time synchronization watching rooms /rooms/{roomId}
     match /rooms/{roomId} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn();
       allow create: if isSignedIn() && isValidId(roomId) &&
-        incoming().hostUid == request.auth.uid &&
-        incoming().title is string && incoming().title.size() <= 200;
-      allow update: if isSignedIn() && isValidId(roomId) && (
+        isValidRoom(incoming()) &&
+        incoming().hostUid == request.auth.uid;
+
+      // Host or Admin can control movie/playback/server; joined participants can only update reactions/typing/members
+      allow update: if isSignedIn() && isValidId(roomId) && isValidRoom(incoming()) && (
         isAdmin() ||
+        (
+          existing().hostUid == request.auth.uid &&
+          incoming().hostUid == existing().hostUid &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['hostUid', 'id', 'createdAt'])
+        ) ||
         (
           incoming().hostUid == existing().hostUid &&
           !incoming().diff(existing()).affectedKeys().hasAny(['hostUid', 'id', 'createdAt']) &&
-          (!('title' in incoming()) || (incoming().title is string && incoming().title.size() <= 200)) &&
-          (!('lastEmote' in incoming()) || (incoming().lastEmote is string && incoming().lastEmote.size() <= 32)) &&
-          (!('videoServer' in incoming()) || (incoming().videoServer is string && incoming().videoServer.size() <= 40)) &&
-          (!('playbackState' in incoming()) || incoming().playbackState in ['playing', 'paused', 'idle'])
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastEmote', 'lastEmoteTime', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastEmote', 'lastEmoteTime']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['typingUsers', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['typingUsers']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['members', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['members'])
+          )
         )
       );
       allow delete: if isSignedIn() && isValidId(roomId) && (existing().hostUid == request.auth.uid || isAdmin());
 
       match /users/{memberId} {
         allow read: if isSignedIn();
-        allow create, update: if isSignedIn() && memberId is string && memberId.size() > 0 && memberId.size() <= 128 &&
+        allow create, update: if isSignedIn() && isValidId(roomId) && memberId is string && memberId.size() > 0 && memberId.size() <= 128 &&
+          incoming().keys().hasAll(['name', 'joinedAt']) &&
           incoming().keys().hasOnly(['name', 'joinedAt', 'uid']) &&
           incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 100 &&
+          incoming().joinedAt is string && incoming().joinedAt.size() <= 64 &&
           (!('uid' in incoming()) || incoming().uid == request.auth.uid);
-        allow delete: if isSignedIn() && (isAdmin() || !('uid' in existing()) || existing().uid == request.auth.uid);
+        allow delete: if isSignedIn() && isValidId(roomId) && (
+          isAdmin() ||
+          !('uid' in existing()) ||
+          existing().uid == request.auth.uid ||
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
+        );
       }
 
       match /chats/{chatId} {
         allow read: if isSignedIn();
-        allow create: if isSignedIn() && isValidId(chatId) &&
-          incoming().message is string && incoming().message.size() <= 1000 &&
-          incoming().sender is string && incoming().sender.size() <= 100 &&
-          (!('senderUid' in incoming()) || incoming().senderUid == request.auth.uid || incoming().senderUid == "");
-        allow update: if isSignedIn() && isValidId(chatId) && (
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(chatId) &&
+          isValidChatCreate(incoming());
+        allow update: if isSignedIn() && isValidId(roomId) && isValidId(chatId) && (
           isAdmin() ||
-          existing().senderUid == request.auth.uid ||
-          (
-            !incoming().diff(existing()).affectedKeys().hasAny(['sender', 'senderUid', 'message', 'audioUrl', 'type', 'timestamp']) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'seenBy'])
-          )
+          (existing().senderUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'seenBy'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['seenBy']) && incoming().seenBy is list && incoming().seenBy.size() <= 100)
         );
-        allow delete: if isSignedIn() && (existing().senderUid == request.auth.uid || isAdmin());
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(chatId) && (
+          existing().senderUid == request.auth.uid ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid
+        );
       }
     }
 
@@ -184,7 +227,8 @@ service cloud.firestore {
         incoming().amountPaid is number &&
         incoming().amountPaid > 0 &&
         incoming().status == 'pending';
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(paymentId) && existing().userUid == request.auth.uid && existing().status == 'pending');
     }
 
     // Support Tickets /support/{ticketId}
@@ -202,7 +246,7 @@ service cloud.firestore {
         (existing().assignedToUid == request.auth.uid && !incoming().diff(existing()).affectedKeys().hasAny(['userUid', 'assignedToUid'])) ||
         (existing().userUid == request.auth.uid && !incoming().diff(existing()).affectedKeys().hasAny(['response', 'assignedToUid', 'status']))
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(ticketId) && existing().userUid == request.auth.uid);
     }
   }
 }

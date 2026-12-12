@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { X, ArrowUpRight, Globe } from "lucide-react";
 
 interface JosephineTechAdModalProps {

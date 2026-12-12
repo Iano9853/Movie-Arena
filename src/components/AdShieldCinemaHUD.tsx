@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { 
-  Shield, Check, Play, Pause, Volume2, VolumeX, HelpCircle, 
-  Languages, Subtitles, HelpCircle as GuideIcon, Sparkles, Sliders, Laptop, Film, Zap
+  Shield, Check, Play, Pause, Volume2, VolumeX, 
+  Languages, Subtitles, HelpCircle as GuideIcon, Sparkles, Laptop, Film, Zap
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
@@ -43,8 +43,6 @@ export default function AdShieldCinemaHUD({
   onPlayToggle,
   onFullscreenToggle,
   onSeekBackward,
-  isStrictAdblockActive = false,
-  onStrictAdblockToggle,
   isAmbientGlowActive = true,
   onAmbientGlowToggle,
   ambientGlowColor = "cyan",

@@ -18,7 +18,7 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
     recipientName = "VIP Streamer",
     recipientEmail,
     verificationUrl,
-    appUrl = "https://movie-arena-49uc.onrender.com",
+    appUrl: _appUrl = "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
     supportPhone = "+254713020146",
     supportEmail = "mutinditechnologies@gmail.com"
   } = options;

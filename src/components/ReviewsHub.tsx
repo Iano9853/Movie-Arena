@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from "react";
-import { Star, Send, MessageSquare, Trash, ThumbsUp, AlertTriangle } from "lucide-react";
+import { Star, Send, MessageSquare, Trash, ThumbsUp } from "lucide-react";
 import { 
   collection, 
   addDoc, 
   onSnapshot, 
   query, 
   where, 
-  orderBy, 
   limit, 
   deleteDoc, 
   doc,
@@ -15,7 +14,7 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../lib/firebase";
 import { logFirestoreError, OperationType } from "../lib/firebaseErrors";
-import { safeGetStorage, safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
+import { safeSetStorage, safeGetStorageArray } from "../lib/safeWeb";
 
 interface Review {
   id: string;

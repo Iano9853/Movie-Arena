@@ -79,6 +79,18 @@
         },
         "activeDevices": {
           "type": "array"
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLogin": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "required": ["fullName", "email", "role", "subscriptionType", "status"]
@@ -113,22 +125,23 @@
           "type": "string",
           "enum": ["movie", "tv"]
         },
-        "title": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
         "season": { "type": "number" },
         "episode": { "type": "number" },
-        "overview": { "type": "string" },
-        "posterPath": { "type": "string" },
-        "backdropPath": { "type": "string" },
+        "overview": { "type": "string", "maxLength": 1000 },
+        "posterPath": { "type": "string", "maxLength": 500 },
+        "backdropPath": { "type": "string", "maxLength": 500 },
         "playbackState": {
           "type": "string",
           "enum": ["playing", "paused", "idle"]
         },
-        "videoServer": { "type": "string" },
+        "videoServer": { "type": "string", "maxLength": 40 },
         "currentTime": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
-        "lastEmote": { "type": "string" },
-        "lastEmoteTime": { "type": "string" },
+        "lastEmote": { "type": "string", "maxLength": 32 },
+        "lastEmoteTime": { "type": "string", "maxLength": 64 },
+        "typingUsers": { "type": "array" },
         "isRegisteredTv": { "type": "boolean" },
         "members": { "type": "array" }
       },
@@ -140,7 +153,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
-        "name": { "type": "string" },
+        "name": { "type": "string", "maxLength": 100 },
         "joinedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name"]
@@ -150,12 +163,17 @@
       "description": "Live chat message inside a synchronized watch room",
       "type": "object",
       "properties": {
-        "sender": { "type": "string" },
+        "sender": { "type": "string", "maxLength": 100 },
         "senderUid": { "type": "string" },
-        "message": { "type": "string" },
+        "message": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["text", "audio"] },
+        "audioUrl": { "type": "string" },
+        "duration": { "type": "number" },
+        "deleted": { "type": "boolean" },
+        "seenBy": { "type": "array" },
         "timestamp": { "type": "string", "format": "date-time" }
       },
-      "required": ["sender", "message"]
+      "required": ["sender", "senderUid", "message"]
     },
     "PaymentVerification": {
       "title": "Payment Verification Queue",

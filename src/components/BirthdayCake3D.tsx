@@ -64,7 +64,6 @@ interface BalloonEntity {
 
 // Pre-allocated math helpers outside render loop (Zero GC)
 const _dummyObj = new THREE.Object3D();
-const _vec3 = new THREE.Vector3();
 
 function detectSoftwareWebGL(): boolean {
   try {

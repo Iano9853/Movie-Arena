@@ -11,16 +11,14 @@ import {
   ListMusic, 
   Plus, 
   ChevronDown, 
-  ChevronUp, 
   Repeat, 
   Shuffle, 
   X,
   Volume1,
   Mic2,
-  RotateCcw,
-  Film
+  RotateCcw
 } from "lucide-react";
-import { CinemaTrack, INITIAL_CINEMA_TRACKS, LyricLine } from "../data/cinemaMusicTracks";
+import { CinemaTrack, INITIAL_CINEMA_TRACKS } from "../data/cinemaMusicTracks";
 import { safeGetStorage, safeSetStorage, safeGetStorageArray, sanitizeExternalUrl } from "../lib/safeWeb";
 
 interface DynamicIslandMusicPlayerProps {
@@ -74,16 +72,6 @@ export default function DynamicIslandMusicPlayer({
     safeSetStorage("arena_disc_dismissed", "true");
     // Dispatch event to inform server dock or any listener
     window.dispatchEvent(new CustomEvent("arena-music-disc-dismissed-state", { detail: { dismissed: true } }));
-  };
-
-  const handleRestoreDisc = (e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    setIsDiscDismissed(false);
-    safeSetStorage("arena_disc_dismissed", "false");
-    window.dispatchEvent(new CustomEvent("arena-music-disc-dismissed-state", { detail: { dismissed: false } }));
   };
   // Playlist State - Always ensures Official Anthem is present as #1
   const [playlist, setPlaylist] = useState<CinemaTrack[]>(() => {
@@ -142,7 +130,7 @@ export default function DynamicIslandMusicPlayer({
   const [newArtist, setNewArtist] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [newCover, setNewCover] = useState("");
-  const [newTag, setNewTag] = useState("Custom Track");
+  const newTag = "Custom Track";
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -396,9 +384,6 @@ export default function DynamicIslandMusicPlayer({
     setCurrentTrackIndex(0);
     playTrackSynchronously(INITIAL_CINEMA_TRACKS[0], 0);
   };
-
-  // State to toggle mini disc vs expanded pill below name
-  const [isDiscPillExpanded, setIsDiscPillExpanded] = useState<boolean>(true);
 
   return (
     <>

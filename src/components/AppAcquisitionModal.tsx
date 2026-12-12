@@ -1,10 +1,10 @@
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { useState } from "react";
+import { motion } from "motion/react";
 import { 
-  X, Briefcase, DollarSign, Globe, CheckCircle2, 
+  X, DollarSign, Globe, CheckCircle2, 
   ExternalLink, FileText, ShieldCheck, Mail, Sparkles, 
-  Layers, Database, Smartphone, Download, ArrowRight,
-  TrendingUp, Award, Building2, HelpCircle, Copy, Check
+  Layers, Smartphone,
+  TrendingUp, Award, Copy, Check
 } from "lucide-react";
 import { safeCopyText, getAppOrigin } from "../lib/safeWeb";
 
@@ -22,7 +22,6 @@ export default function AppAcquisitionModal({
   const [activeTab, setActiveTab] = useState<"overview" | "marketplaces" | "valuation" | "handover" | "deck" | "contact">("overview");
   
   // Valuation Calculator State
-  const [monthlyUsers, setMonthlyUsers] = useState<number>(5000);
   const [monetizationModel, setMonetizationModel] = useState<"ads" | "subscription" | "hybrid" | "turnkey_asset">("turnkey_asset");
   const [monthlyRevenue, setMonthlyRevenue] = useState<number>(850);
   

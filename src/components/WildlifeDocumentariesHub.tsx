@@ -8,17 +8,8 @@ import {
   Sparkles, 
   Compass, 
   Search, 
-  Tv, 
-  ShieldCheck, 
   RefreshCw, 
-  Radio, 
-  Film, 
-  Star, 
-  Clock, 
-  CheckCircle2, 
-  Zap, 
-  Layers,
-  ChevronDown
+  Zap
 } from "lucide-react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
 

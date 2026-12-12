@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import { 
   Mic, MicOff, Volume2, VolumeX, PhoneOff, Sparkles, 
-  ShieldCheck, X, RefreshCw, MessageSquare, ChevronDown, 
+  X, RefreshCw, MessageSquare, ChevronDown, 
   ChevronUp, Radio, Zap, AlertCircle, Crown, Wrench, CheckCircle,
-  Sliders, Plus, Trash2, Activity, Play, Globe
+  Sliders, Plus, Activity, Globe
 } from "lucide-react";
 
 import { auth } from "../lib/firebase";
@@ -94,10 +94,7 @@ export default function SuperAiVoiceModal({
   onFixStream,
   onToggleFeature,
   onAddChannel,
-  onRemoveChannel,
-  siteFeatures,
-  currentEmbedServer,
-  activePlayerTitle
+  siteFeatures
 }: SuperAiVoiceModalProps) {
   const [conversationState, setConversationState] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
   const [userTranscript, setUserTranscript] = useState("");

@@ -12,6 +12,9 @@ export interface Movie {
   genres?: Array<{ id: number; name: string }>;
   tagline?: string;
   status?: string;
+  number_of_seasons?: number;
+  imdb_id?: string;
+  videoUrl?: string;
 }
 
 export interface LocalMovie {
@@ -123,6 +126,7 @@ export interface WatchHistoryItem {
   title: string;
   type: "movie" | "tv" | "music" | "animations";
   posterPath?: string | null;
+  thumbnail?: string;
   season?: number;
   episode?: number;
   progress?: number;

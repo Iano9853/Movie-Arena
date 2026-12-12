@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { resolvePosterUrl } from "../lib/mediaImage";
-import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles, RefreshCw } from "lucide-react";
+import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles } from "lucide-react";
 import { WatchHistoryItem } from "../types";
 
 export interface EpisodeData {

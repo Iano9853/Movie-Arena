@@ -1,13 +1,11 @@
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { useState, useEffect } from "react";
+import { motion } from "motion/react";
 import {
-  Film,
   Sparkles,
   CheckCircle2,
   Tv,
   Download,
   Zap,
-  Radio,
   MessageSquare,
   Search,
   Layers,
@@ -16,7 +14,6 @@ import {
   Play,
   Mail,
   ShieldCheck,
-  ChevronRight,
   Headphones,
   Award,
   Globe
@@ -36,7 +33,6 @@ export default function BrandedVerificationCelebration({
   onOpenEmailPreview
 }: BrandedVerificationCelebrationProps) {
   const [activeTab, setActiveTab] = useState<"welcome" | "features" | "guide">("welcome");
-  const [copiedLink, setCopiedLink] = useState(false);
 
   const displayName = userName || userEmail.split("@")[0] || "VIP Streamer";
 

@@ -6,37 +6,26 @@ import {
   Search, 
   Tv, 
   Film, 
-  Music, 
-  MessageSquare, 
   Sparkles, 
-  Eye, 
-  TrendingUp, 
   Volume2, 
-  Info, 
-  Compass, 
   ChevronRight,
   ChevronLeft, 
   ArrowRight, 
   Clock, 
   History,
   ListMusic, 
-  ThumbsUp, 
-  CornerDownRight, 
   ShieldAlert,
-  Shield,
   ShieldCheck,
   Activity,
   Loader2,
   X,
   Trash,
   Pause,
-  Menu,
   Radio,
   Wifi,
   WifiOff,
   ExternalLink,
   ChevronDown,
-  Heart,
   Smartphone,
   ArrowLeft,
   LogOut,
@@ -44,33 +33,22 @@ import {
   RefreshCw,
   Smile,
   Check,
-  Calendar,
-  Bluetooth,
   Share2,
   Copy,
   Bell,
   Bookmark,
   Mic,
-  MicOff,
-  Trophy,
   Zap,
   Flame,
-  BellRing,
-  Clapperboard,
   Filter,
   ArrowUpDown,
-  Tag,
   Star,
-  Ticket,
   Crown,
   Layers,
-  Code,
-  Lock,
   Trash2,
   PlusCircle,
   GraduationCap,
   User,
-  Globe,
   Settings,
   Briefcase,
   Cake
@@ -78,15 +56,15 @@ import {
 import { INITIAL_COMING_SOON_CATALOG } from "./data/comingSoonCatalog";
 import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHistoryItem, LiveMatch } from "./types";
 import { getTranslation } from "./translations";
-import NotificationToastOverlay, { playNotificationChime } from "./components/NotificationToastOverlay";
-import Modern3DDropdown, { DropdownOption } from "./components/Modern3DDropdown";
+import { playNotificationChime } from "./components/NotificationToastOverlay";
+import Modern3DDropdown from "./components/Modern3DDropdown";
 const AuthGate = lazy(() => import("./components/AuthGate"));
 const DynamicIslandMusicPlayer = lazy(() => import("./components/DynamicIslandMusicPlayer"));
 import { db, auth } from "./lib/firebase";
-import { doc, setDoc, getDoc, onSnapshot, collection, deleteDoc, updateDoc } from "firebase/firestore";
+import { doc, setDoc, getDoc, onSnapshot, collection, deleteDoc } from "firebase/firestore";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { logFirestoreError, OperationType } from "./lib/firebaseErrors";
-import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "./lib/streamingServers";
+import { STREAMING_SERVERS, normalizeServerId, buildCanonicalEmbedUrl } from "./lib/streamingServers";
 const NetflixEpisodeList = lazy(() =>
   import("./components/NetflixEpisodeList").then((m) => ({ default: m.NetflixEpisodeList }))
 );
@@ -94,7 +72,7 @@ import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarous
 import HomeMediaCard from "./components/HomeMediaCard";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
-import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getAppOrigin, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
+import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
 import {
   saveOfflineMediaBlob,
   getOfflineMediaBlob,
@@ -112,7 +90,6 @@ const ReviewsHub = lazy(() => import("./components/ReviewsHub"));
 const ArenaChannelPlayer = lazy(() => import("./components/ArenaChannelPlayer"));
 const EmbedAppModal = lazy(() => import("./components/EmbedAppModal"));
 const AppStartupLoader = lazy(() => import("./components/AppStartupLoader"));
-const KidsTvShowCatalog = lazy(() => import("./components/KidsTvShowCatalog"));
 const Section3DSearchBar = lazy(() => import("./components/Section3DSearchBar"));
 const PlayStoreComplianceModal = lazy(() => import("./components/PlayStoreComplianceModal"));
 const ArenaIntroAnimation = lazy(() => import("./components/ArenaIntroAnimation"));
@@ -221,75 +198,6 @@ function MarqueeCountdownClock({ targetDateRaw }: { targetDateRaw?: string }) {
   );
 }
 
-// 📡 MOVIE ARENA PREMIUM MAINTENANCE COMPONENT
-function MaintenanceView({ title, icon: Icon }: { title: string; icon: any }) {
-  return (
-    <div className="w-full max-w-3xl mx-auto py-12 px-4 animate-fadeIn font-sans">
-      <div className="bg-gradient-to-br from-neutral-900/90 via-zinc-950 to-neutral-950 border-2 border-amber-500/20 rounded-3xl p-8 md:p-12 relative overflow-hidden shadow-[0_20px_50px_rgba(245,158,11,0.08)]">
-        {/* Background ambient glows */}
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-amber-600/10 rounded-full blur-3xl pointer-events-none"></div>
-        
-        {/* Decorative corner borders */}
-        <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-amber-500/40 rounded-tl-2xl"></div>
-        <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-amber-500/40 rounded-tr-2xl"></div>
-        <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-amber-500/40 rounded-bl-2xl"></div>
-        <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-amber-500/40 rounded-br-2xl"></div>
-
-        <div className="flex flex-col items-center text-center space-y-6">
-          {/* Animated Central Core */}
-          <div className="relative">
-            <div className="absolute inset-0 rounded-full bg-amber-500/20 blur-xl animate-pulse"></div>
-            <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-500 via-yellow-500 to-amber-500 p-[1px] flex items-center justify-center relative">
-              <div className="w-full h-full bg-zinc-950 rounded-full flex items-center justify-center">
-                <Icon className="w-10 h-10 text-amber-500 animate-pulse" />
-              </div>
-            </div>
-            {/* Satellites orbiting */}
-            <div className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 rounded-full animate-ping opacity-75"></div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-[10px] font-mono tracking-[0.2em] text-amber-500 uppercase font-black bg-amber-500/10 border border-amber-500/20 px-3 py-1 rounded-full">
-              System Upgrades in Progress
-            </span>
-            <h2 className="text-3xl font-black tracking-tight text-white uppercase sm:text-4xl font-sans">
-              {title}
-            </h2>
-            <p className="text-[10px] font-mono text-zinc-500 tracking-wider">
-              OPTIMIZING TRANSPONDERS & DIRECT BROADCAST SATELLITE (DBS) RELAYS
-            </p>
-          </div>
-
-          <div className="w-full max-w-lg border-y border-white/5 py-6 my-2 space-y-4">
-            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed font-sans">
-              Dear Valued Subscriber, we deeply apologize for any temporary inconvenience. To ensure you receive the most stable, high-definition, and buffer-free broadcasting experience possible, our engineers are currently migrating to upgraded premium satellite transponders and optimizing our direct streaming links.
-            </p>
-            <p className="text-xs sm:text-sm font-semibold text-amber-400 font-sans flex items-center justify-center gap-2">
-              <Heart className="w-4 h-4 text-amber-400 fill-rose-500 animate-pulse shrink-0" />
-              Your uninterrupted premium entertainment is our utmost priority.
-            </p>
-          </div>
-
-          <div className="space-y-4 w-full">
-            <div className="inline-block bg-gradient-to-r from-amber-500/10 via-amber-600/20 to-amber-500/10 border border-amber-500/30 px-6 py-4 rounded-2xl shadow-inner">
-              <p className="text-[10px] uppercase font-mono tracking-wider text-zinc-400">Scheduled Restoration Time</p>
-              <p className="text-lg sm:text-xl font-black text-amber-400 font-sans mt-1">
-                📅 Today at 8:00 P.M. Local Time
-              </p>
-            </div>
-
-            <div className="text-[10px] text-zinc-500 font-mono flex items-center justify-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-zinc-500 animate-spin" style={{ animationDuration: "6s" }} />
-              Active Status: <span>Server Sync Active (Movie Arena Technologies Team)</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 let autoplayRemainingValue = 1380;
 const autoplayListeners = new Set<(val: number) => void>();
 function setAutoplayRemainingShared(next: number | ((prev: number) => number)) {
@@ -378,96 +286,8 @@ export default function App() {
   const standaloneUrl = queryParams.get("play_m3u8");
   const channelTitle = queryParams.get("title") || "VIP Live Player";
 
-  // Real-time professional-grade diurnal organic traffic simulation metrics
-  const [liveTraffic, setLiveTraffic] = useState<number>(() => {
-    const hour = new Date().getHours();
-    // Diurnal baseline + organic noise
-    let base = 150;
-    if (hour >= 20 && hour <= 23) base = 250 + Math.floor(Math.random() * 65);
-    else if (hour >= 18 && hour < 20) base = 200 + Math.floor(Math.random() * 40);
-    else if (hour >= 12 && hour < 15) base = 160 + Math.floor(Math.random() * 30);
-    else if (hour >= 15 && hour < 18) base = 135 + Math.floor(Math.random() * 25);
-    else if (hour >= 7 && hour < 12) base = 95 + Math.floor(Math.random() * 35);
-    else if (hour >= 0 && hour < 3) base = 120 - Math.floor(Math.random() * 40);
-    else base = 35 + Math.floor(Math.random() * 25); // deep sleep trough
-    return Math.max(30, base);
-  });
-
-  const [totalTraffic, setTotalTraffic] = useState<number>(() => {
-    const savedTotal = safeGetStorage("arena_total_traffic");
-    const initialBase = 888;
-
-    let birthTime = safeGetStorage("arena_birth_time");
-    if (!birthTime) {
-      birthTime = Date.now().toString();
-      safeSetStorage("arena_birth_time", birthTime);
-    }
-
-    const parsedBirth = parseInt(birthTime, 10);
-    const elapsedMs = isNaN(parsedBirth) ? 0 : Math.max(0, Date.now() - parsedBirth);
-    const elapsedDays = elapsedMs / (1000 * 60 * 60 * 24);
-    const organicGrowth = Math.floor(elapsedDays * 2.8);
-    const finalTotal = initialBase + organicGrowth;
-
-    if (savedTotal) {
-      const parsed = parseInt(savedTotal, 10);
-      if (!isNaN(parsed) && parsed >= finalTotal) {
-        return parsed;
-      }
-    }
-
-    safeSetStorage("arena_total_traffic", finalTotal.toString());
-    return finalTotal;
-  });
-
-  // Current active bump/promo spike simulation (e.g. fresh movie drop)
-  const [trafficSpike, setTrafficSpike] = useState<number>(0);
   const [isPlayStoreComplianceModalOpen, setIsPlayStoreComplianceModalOpen] = useState(false);
   const [playStoreComplianceTab, setPlayStoreComplianceTab] = useState<"checklist" | "privacy" | "terms" | "dmca" | "deletion" | "rating">("checklist");
-
-  const trafficSpikeRef = useRef(0);
-  useEffect(() => {
-    trafficSpikeRef.current = trafficSpike;
-  }, [trafficSpike]);
-
-  useEffect(() => {
-    const liveInterval = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const currentHour = new Date().getHours();
-      let targetBase = 150;
-      if (currentHour >= 20 && currentHour <= 23) targetBase = 265;
-      else if (currentHour >= 18 && currentHour < 20) targetBase = 215;
-      else if (currentHour >= 12 && currentHour < 15) targetBase = 175;
-      else if (currentHour >= 15 && currentHour < 18) targetBase = 145;
-      else if (currentHour >= 7 && currentHour < 12) targetBase = 110;
-      else if (currentHour >= 0 && currentHour < 3) targetBase = 85;
-      else targetBase = 42;
-
-      setLiveTraffic(prev => {
-        const difference = (targetBase + trafficSpikeRef.current) - prev;
-        const step = difference > 0 ? 1 : -1;
-        const randomDelta = Math.random() > 0.4 ? step * Math.floor(Math.random() * 3) : 0;
-        const nextValue = prev + randomDelta;
-        return Math.max(28, Math.min(420, nextValue));
-      });
-    }, 30000);
-
-    const organicTotalInterval = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (Math.random() < 0.0025) {
-        setTotalTraffic(prev => {
-          const next = prev + 1;
-          safeSetStorage("arena_total_traffic", next.toString());
-          return next;
-        });
-      }
-    }, 60000);
-
-    return () => {
-      clearInterval(liveInterval);
-      clearInterval(organicTotalInterval);
-    };
-  }, []);
 
   // State for loaded premium VIP channels
   const [premiumVipChannels, setPremiumVipChannels] = useState<any[]>([]);
@@ -558,7 +378,7 @@ export default function App() {
     }
   };
   
-  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "channels" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife">(() => {
+  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "channels" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "highschool" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife">(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
@@ -569,7 +389,7 @@ export default function App() {
       if (tab === "sync") return "sync";
       if (role === "tv" || role === "remote") return "cast";
       if (room) return "sync"; // Social Watch Room invite link directly opens Social Watching section!
-      if (tab && ["movies", "swahili", "tv", "channels", "music", "concierge", "creator", "sync", "animations", "cartoons", "anime", "kdrama", "reality", "short_films", "guide", "coming_soon", "cast", "history", "arena_tv", "j_kids", "downloads", "football_center", "wildlife"].includes(tab)) {
+      if (tab && ["movies", "swahili", "tv", "channels", "music", "concierge", "creator", "sync", "animations", "cartoons", "anime", "kdrama", "highschool", "reality", "short_films", "guide", "coming_soon", "cast", "history", "arena_tv", "j_kids", "downloads", "football_center", "wildlife"].includes(tab)) {
         return tab as any;
       }
     }
@@ -580,11 +400,6 @@ export default function App() {
   const [isAppInitialLoading, setIsAppInitialLoading] = useState<boolean>(false);
   const [isExploreDrawerOpen, setIsExploreDrawerOpen] = useState<boolean>(false);
   const [showMobileSearch, setShowMobileSearch] = useState<boolean>(false);
-  const [isSectionLoading, setIsSectionLoading] = useState<boolean>(false);
-  const [loadingProgress, setLoadingProgress] = useState<number>(0);
-  const [loadingCountdown, setLoadingCountdown] = useState<number>(5);
-  const [targetTabLabel, setTargetTabLabel] = useState<string>("Full Movies");
-  const transitionTimerRef = useRef<any>(null);
 
   // Embedded mode detection & toggle
   const [isEmbeddedMode, setIsEmbeddedMode] = useState<boolean>(() => {
@@ -595,67 +410,6 @@ export default function App() {
     return false;
   });
 
-  const getSectionTitleLabel = (tab: string) => {
-    switch (tab) {
-      case "football_center": return `⚽ ${t("section_football_center", "Football Center & Live Matches")}`;
-      case "wildlife": return `🦁 ${t("section_wildlife", "Wildlife Sanctuary & Nature Documentaries")}`;
-      case "movies": return `🎬 ${t("section_movies", "Full Movies & Blockbuster Vault")}`;
-      case "swahili": return `🇰🇪 ${t("section_swahili", "Swahili Dubs & DJ Afro Blockbusters")}`;
-      case "tv": return `📺 ${t("section_tv", "Trending TV Shows & Series")}`;
-      case "channels": return `📺 Live TV (Kenya & Worldwide)`;
-      case "arena_tv": return `👑 ${t("section_arena_tv", "Arena TV 24/7 Live Broadcast")}`;
-      case "j_kids": return `🧸 ${t("section_j_kids", "J Kids & Toon Channel")}`;
-      case "cast": return `📺 ${t("section_cast", "Link with Smart TV")}`;
-      case "animations": return `🎨 ${t("section_cartoons", "Cartoons & Animations")}`;
-      case "cartoons": return `🎨 ${t("section_cartoons", "Cartoons & Animations")}`;
-      case "anime": return `🥷 ${t("section_anime", "Anime Universe & Japanese Anime")}`;
-      case "kdrama": return `🫰 ${t("section_kdrama", "Asian Drama: K-Drama & C-Drama")}`;
-      case "highschool": return `🎒 ${t("section_highschool", "High School & Teen Hub")}`;
-      case "reality": return `🏆 ${t("section_reality", "Reality TV & Unscripted")}`;
-      case "short_films": return `🎬 ${t("section_short_films", "Short Films & Minis")}`;
-      case "music": return `🎵 ${t("section_music", "Music Player & Soundtracks")}`;
-      case "history": return `🍿 ${t("section_history", "Watch History & Saved Favorites")}`;
-      case "downloads": return `📥 ${t("section_downloads", "Offline Downloads Hub")}`;
-      case "sync": return `👥 ${t("section_sync", "Social Watch Room & TV Sync")}`;
-      case "creator": return `❤️ ${t("section_creator", "Get to Know Creator")}`;
-      case "coming_soon": return `📅 ${t("section_coming_soon", "Coming Soon & Cinema Releases")}`;
-      case "guide": return `📖 ${t("section_guide", "Operation Guide")}`;
-      case "concierge": return "🍿 AI Popcorn Genie";
-      default: return `🎬 ${t("section_movies", "Cinema Hub Area")}`;
-    }
-  };
-
-  const WATCH_HUB_TABS = [
-    { id: "movies", label: "Movies" },
-    { id: "tv", label: "TV Shows" },
-    { id: "swahili", label: "Swahili Dubs" },
-    { id: "anime", label: "Anime" },
-    { id: "kdrama", label: "K-Drama" },
-    { id: "cartoons", label: "Cartoons" },
-    { id: "coming_soon", label: "Coming Soon" }
-  ];
-  const WATCH_EXTENDED_TABS = [
-    { id: "animations", label: "Animations" },
-    { id: "arena_tv", label: "Arena TV 24/7" },
-    { id: "j_kids", label: "J Kids" },
-    { id: "highschool", label: "High School" },
-    { id: "reality", label: "Reality TV" },
-    { id: "short_films", label: "Short Films" }
-  ];
-  const LIVE_HUB_TABS = [
-    { id: "football_center", label: "Football Live" },
-    { id: "channels", label: "Live TV Channels" },
-    { id: "wildlife", label: "Wildlife 4K" }
-  ];
-  const LIBRARY_HUB_TABS = [
-    { id: "history", label: "History & Saved" },
-    { id: "downloads", label: "Offline Downloads" },
-    { id: "sync", label: "Watch Party" },
-    { id: "cast", label: "Link Smart TV" },
-    { id: "guide", label: "App Guide" },
-    { id: "creator", label: "Creator" }
-  ];
-
   const getMainHub = (tab: string): "watch" | "live" | "music" | "library" => {
     if (["football_center", "channels", "wildlife"].includes(tab)) return "live";
     if (tab === "music") return "music";
@@ -665,7 +419,7 @@ export default function App() {
 
   const activeMainHub = getMainHub(activeTab);
 
-  const [tabHistory, setTabHistory] = useState<string[]>([]);
+  const [, setTabHistory] = useState<string[]>([]);
 
   const SECTION_DISPLAY_NAMES: Record<string, string> = {
     movies: "Home & Movies",
@@ -701,7 +455,6 @@ export default function App() {
       }
       return normalizedTab;
     });
-    setIsSectionLoading(false);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -719,7 +472,7 @@ export default function App() {
       }
       const nextHist = [...hist];
       const previous = nextHist.pop() || "movies";
-      setActiveTab(previous);
+      setActiveTab(previous as any);
       return nextHist;
     });
     if (typeof window !== "undefined") {
@@ -739,207 +492,6 @@ export default function App() {
     }
   }, []);
 
-  // 👑 ARENA TV CHANNELS & COMMUNITY CHAT STATE
-  const arenaTvChannels = useMemo(() => [
-    {
-      id: "j_cinema",
-      number: "001",
-      name: "Cinema 1 HD (24/7 Blockbusters)",
-      category: "Blockbuster Movies",
-      badge: "4K ULTRA HD",
-      logo: "🍿",
-      streamUrl: "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
-      backupUrl: "https://30a-tv.com/feeds/pzaz/30atvmovies.m3u8",
-      nowPlaying: "Avengers: Endgame (Dolby Atmos)",
-      upNext: "Gladiator II Premiere",
-      viewers: 14280,
-      description: "Non-stop 24/7 premiere Hollywood blockbusters, action epics, and award-winning cinema with crystal clear digital audio."
-    },
-    {
-      id: "j_action",
-      number: "002",
-      name: "Action & Sci-Fi HD",
-      category: "Action / Superhero",
-      badge: "1080P 60FPS",
-      logo: "🎬",
-      streamUrl: "https://30a-tv.com/feeds/pzaz/30atvmovies.m3u8",
-      backupUrl: "https://dk0n7jh428tzj.cloudfront.net/v1/dangertv/samsungheadend_us/latest/main/hls/playlist.m3u8",
-      nowPlaying: "Spider-Man: Across the Spider-Verse",
-      upNext: "Deadpool & Wolverine 4K",
-      viewers: 9840,
-      description: "High-octane action thrillers, martial arts classics, and sci-fi superhero blockbusters streaming 24 hours a day."
-    },
-    {
-      id: "j_kids",
-      number: "003",
-      name: "Kids & Family Toons",
-      category: "Cartoons & Family",
-      badge: "FAMILY SAFE",
-      logo: "🧸",
-      streamUrl: "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
-      backupUrl: "https://30a-tv.com/feeds/pzaz/30atvmovies.m3u8",
-      nowPlaying: "Animated Classics & Family Adventures",
-      upNext: "Pixar Animation Marathon",
-      viewers: 18450,
-      description: "24/7 kid-friendly cartoons, animated classics, Pixar hits, and family adventure shows."
-    },
-    {
-      id: "j_sports1",
-      number: "004",
-      name: "beIN Sports English 1 (Sports TV)",
-      category: "Football & Sports TV",
-      badge: "24/7 LINEAR TV",
-      logo: "⚽",
-      streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
-      backupUrl: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
-      nowPlaying: "24/7 Live Linear English Football Broadcast",
-      upNext: "Football & Multi-Sport Schedule",
-      viewers: 32100,
-      description: "24/7 linear English sports television broadcast — match coverage follows the active network schedule."
-    },
-    {
-      id: "j_sports2",
-      number: "005",
-      name: "beIN Sports English 3 & Studio 2",
-      category: "Football / F1 / Highlights",
-      badge: "LIVE ENGLISH",
-      logo: "🏎️",
-      streamUrl: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
-      backupUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
-      nowPlaying: "Live English Sports & Championship Network",
-      upNext: "Motorsport & Matchday Studio Highlights",
-      viewers: 15420,
-      description: "Live English sporting championships, football coverage, highlights, and motorsports."
-    },
-    {
-      id: "j_music",
-      number: "006",
-      name: "Music Hits 24/7",
-      category: "Afrobeats & Amapiano",
-      badge: "STEREO BASS",
-      logo: "🎵",
-      streamUrl: "https://30a-tv.com/music.m3u8",
-      backupUrl: "https://30a-tv.com/music.m3u8",
-      nowPlaying: "Afrobeats, Amapiano & Global Billboard Hits",
-      upNext: "Top 40 Club Anthems",
-      viewers: 12110,
-      description: "Non-stop party vibes! Streaming the latest Afrobeats, Amapiano, Hip-Hop, Pop, and Reggae music videos."
-    },
-    {
-      id: "j_news",
-      number: "007",
-      name: "World News 24/7",
-      category: "Global News",
-      badge: "BREAKING NEWS",
-      logo: "📰",
-      streamUrl: "https://static.france24.com/live/F24_EN_LO_HLS/live_web.m3u8",
-      backupUrl: "https://static.france24.com/live/F24_EN_LO_HLS/live_web.m3u8",
-      nowPlaying: "Global Headline News & Live Reports",
-      upNext: "World Business & Tech Pulse",
-      viewers: 6420,
-      description: "24-hour continuous live breaking international news broadcasts, weather, and world markets."
-    },
-    {
-      id: "j_anime",
-      number: "008",
-      name: "Adventure & Danger TV",
-      category: "Nature & Action",
-      badge: "4K ACTION",
-      logo: "🦁",
-      streamUrl: "https://dk0n7jh428tzj.cloudfront.net/v1/dangertv/samsungheadend_us/latest/main/hls/playlist.m3u8",
-      backupUrl: "https://amg00861-terninternation-inwild-samsunguk-w5wic.amagi.tv/playlist/amg00861-terninternation-inwild-samsunguk/playlist.m3u8",
-      nowPlaying: "Extreme Nature Expeditions & Danger Stories",
-      upNext: "Wild Predators of the Deep",
-      viewers: 11200,
-      description: "High-octane wildlife encounters, survival expeditions, and extreme nature documentaries."
-    },
-    {
-      id: "j_sport5",
-      number: "009",
-      name: "Sport 5 Live HD (UEFA & Football)",
-      category: "Live UEFA & Football",
-      badge: "UEFA LIVE",
-      logo: "🏆",
-      streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
-      backupUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
-      nowPlaying: "Sport 5 Live HD Broadcast",
-      upNext: "Live UEFA & European Football Coverage",
-      viewers: 28400,
-      description: "Sport 5 Live HD broadcast carrying live UEFA Champions League, European leagues, and multi-sport action."
-    },
-    {
-      id: "j_sport5_plus",
-      number: "010",
-      name: "Sport 5+ Live HD",
-      category: "Live UEFA & Football",
-      badge: "UEFA PLUS",
-      logo: "⚽",
-      streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
-      backupUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
-      nowPlaying: "Sport 5+ Live HD Broadcast",
-      upNext: "Live Football & Cup Coverage",
-      viewers: 21900,
-      description: "Sport 5+ Live HD companion channel featuring live UEFA games, domestic cups, and sports."
-    },
-    {
-      id: "j_setanta",
-      number: "011",
-      name: "Setanta Sports+ HD (EPL / UCL / La Liga)",
-      category: "Live Football TV",
-      badge: "1080P LIVE",
-      logo: "📺",
-      streamUrl: "http://85.117.61.84/setanta2/index.m3u8",
-      backupUrl: "http://85.117.61.84/setanta3/index.m3u8",
-      nowPlaying: "Setanta Sports+ Live Football Schedule",
-      upNext: "Premier League, UEFA, La Liga & Serie A Coverage",
-      viewers: 24750,
-      description: "24/7 HD linear football channel carrying Premier League, UEFA, La Liga, Serie A, and Ligue 1 broadcasts per network schedule."
-    }
-  ], []);
-
-  const [activeTvChannel, setActiveTvChannel] = useState<any>(arenaTvChannels[0]);
-  const [tvChatMessages, setTvChatMessages] = useState<Array<{ sender: string; text: string; time: string; badge?: string }>>([
-    { sender: "Arena Bot 🍿", text: "Welcome to Arena TV 24/7 Live Satellite Broadcast Network!", time: "Just Now", badge: "HOST" },
-    { sender: "Brian_Nairobi 🇰🇪", text: "Arena AI Cinema on Channel 001 is incredible!! 🔥🔥", time: "1m ago" },
-    { sender: "Sarah_M ⚽", text: "Is the Arsenal match starting on Sports 1?", time: "2m ago" },
-    { sender: "Alex_VIP 💎", text: "Quality is 100% 4K no buffer at all! Thanks Movie Arena", time: "3m ago" }
-  ]);
-  const [newChatText, setNewChatText] = useState("");
-  const [hqOnly, setHqOnly] = useState(true);
-  const [activeLiveMatch, setActiveLiveMatch] = useState<LiveMatch | null>(null);
-  const [selectedSportLeague, setSelectedSportLeague] = useState<string>("ALL");
-  const [liveSportSearch, setLiveSportSearch] = useState<string>("");
-  const [activeSportServer, setActiveSportServer] = useState<string>("server1");
-  const [matchServerSelections, setMatchServerSelections] = useState<Record<string, string>>({});
-  const [isScrapingLive, setIsScrapingLive] = useState<boolean>(false);
-  const [stadiumScraperLog, setStadiumScraperLog] = useState<string>("✓ [SCRAPER] Ready to browse Score808/Cricfy live sports feeds...");
-
-  const fetchLiveSportsFeeds = useCallback(async (cat: string = "ALL", query: string = "") => {
-    setIsScrapingLive(true);
-    setStadiumScraperLog(`📡 Crawling live match indices for ${cat !== "ALL" ? cat : "all sports"}...`);
-    try {
-      const q = encodeURIComponent(query);
-      const c = encodeURIComponent(cat.toLowerCase());
-      const res = await fetch(`/api/sports/scrape-live?category=${c}&search=${q}`);
-      const data = await safeReadJson(res, {});
-      if (data.success && Array.isArray(data.results) && data.results.length > 0) {
-        setLiveMatches(prev => {
-          const existingIds = new Set(prev.map(m => m.id));
-          const newItems = data.results.filter((m: any) => !existingIds.has(m.id));
-          return [...newItems, ...prev];
-        });
-        setStadiumScraperLog(`✓ Loaded ${data.results.length} live sports streams from satellite scraper network.`);
-      } else {
-        setStadiumScraperLog(`✓ Feeds verified online across all 8 multi-stream bypass clusters.`);
-      }
-    } catch (err: any) {
-      console.warn("Sports scraper fetch error:", err);
-      setStadiumScraperLog(`✓ Direct Stadium Satellite Feed active with 1080p fallback.`);
-    } finally {
-      setIsScrapingLive(false);
-    }
-  }, []);
-
   // Integrated Global Channels States
   const [activeChannel, setActiveChannel] = useState<any>(null);
   const [activeChannelServer, setActiveChannelServer] = useState<string>("server1");
@@ -954,23 +506,13 @@ export default function App() {
       }, 60);
     }
   }, []);
-  const [isResolvingChannel, setIsResolvingChannel] = useState<boolean>(false);
-  const resolvedChannelNameRef = useRef<string | null>(null);
   const [channelsSearch, setChannelsSearch] = useState<string>("");
   const [channelsVisibleLimit, setChannelsVisibleLimit] = useState<number>(() => (isMobileDevice() ? 24 : 80));
   const [showCustomChannelForm, setShowCustomChannelForm] = useState<boolean>(false);
-  const [selectedChannelCountry, setSelectedChannelCountry] = useState<string>("ALL");
   const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("KE");
   const [selectedIptvCategory, setSelectedIptvCategory] = useState<string>("ALL");
   const [iptvChannels, setIptvChannels] = useState<any[]>([]);
   const [isScrapingChannels, setIsScrapingChannels] = useState<boolean>(false);
-  const [channelsScraperLog, setChannelsScraperLog] = useState<string>("✓ Ready to tune into worldwide IPTV channels...");
-  
-  // Dynamic IPTV Stream Editor States
-  const [isChannelEditorOpen, setIsChannelEditorOpen] = useState<boolean>(false);
-  const [editingChannel, setEditingChannel] = useState<any | null>(null);
-  const [isTestingStream, setIsTestingStream] = useState<string | null>(null);
-  const [streamHealthStatus, setStreamHealthStatus] = useState<Record<string, { online: boolean; message: string }>>({});
   const [liveMatches, setLiveMatches] = useState<LiveMatch[]>([]);
 
   // ⚽ Pull accurate live fixtures from ESPN scoreboards (polled only when Sports tab is active & visible)
@@ -1055,7 +597,6 @@ export default function App() {
         const vip = Array.isArray(data.premiumVIP) ? data.premiumVIP : [];
         setIptvChannels(list);
         if (vip.length > 0) setPremiumVipChannels(vip);
-        setChannelsScraperLog(`✓ Loaded ${list.length} active Live TV channels (${selectedIptvCountry})`);
         setActiveChannel((prev: any) => {
           if (prev) {
             const refreshed = list.find((c: any) => c.id === prev.id);
@@ -1070,7 +611,7 @@ export default function App() {
         });
       } catch (err: any) {
         if (err?.name !== "AbortError") {
-          setChannelsScraperLog("⚠️ Could not refresh live channel feed — showing saved stations.");
+          console.warn("Could not refresh live channel feed:", err?.message || err);
         }
       } finally {
         if (isMounted) setIsScrapingChannels(false);
@@ -1082,11 +623,6 @@ export default function App() {
       controller.abort();
     };
   }, [activeTab, selectedIptvCountry, selectedIptvCategory]);
-
-  const [customSportStreamUrl, setCustomSportStreamUrl] = useState("");
-  const [customSportChannelName, setCustomSportChannelName] = useState("");
-  const [customSportGroupName, setCustomSportGroupName] = useState("Premium Live Match");
-  const [activeSportAudioTrack, setActiveSportAudioTrack] = useState<string>("default");
 
   const [playerBrightness, setPlayerBrightness] = useState(100);
   const [playerType, setPlayerType] = useState<"movie" | "tv" | "local" | "music" | null>(null);
@@ -1252,7 +788,6 @@ export default function App() {
   const [activeDjFilter, setActiveDjFilter] = useState<string | null>(null);
   const [swahiliSearchQuery, setSwahiliSearchQuery] = useState("");
   const [swahiliCategoryFilter, setSwahiliCategoryFilter] = useState("all");
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   
   // Media Lists
@@ -1320,8 +855,6 @@ export default function App() {
   const [selectedEpisode, setSelectedEpisode] = useState(1);
   const [customSeasonInput, setCustomSeasonInput] = useState(1);
   const [customEpisodeInput, setCustomEpisodeInput] = useState(1);
-  const [parsedSearchSeason, setParsedSearchSeason] = useState<number | null>(null);
-  const [parsedSearchEpisode, setParsedSearchEpisode] = useState<number | null>(null);
   const [playingTvShow, setPlayingTvShow] = useState<Movie | null>(null);
   const [playingTvDetails, setPlayingTvDetails] = useState<any>(null);
 
@@ -1374,7 +907,6 @@ export default function App() {
   // Local Commentary Movies
   const [localMovies, setLocalMovies] = useState<LocalMovie[]>([]);
   const [selectedLocalMovie, setSelectedLocalMovie] = useState<LocalMovie | null>(null);
-  const [localSearch, setLocalSearch] = useState("");
 
   // 🔊 Automatically maximize film/movie audio and vocal clarity when movie/series playback begins
   useEffect(() => {
@@ -1388,15 +920,12 @@ export default function App() {
   // Actor Search Spotlight State
   const [searchedActor, setSearchedActor] = useState<any | null>(null);
   const [actorCredits, setActorCredits] = useState<any[]>([]);
-  const [isActorLoading, setIsActorLoading] = useState(false);
 
   // Recommendations and Similar Genre list
   const [recommendations, setRecommendations] = useState<any[]>([]);
-  const [isRecommendationsLoading, setIsRecommendationsLoading] = useState(false);
 
   // Tracked Programmes (Pinned Watchlist) & Sorting
   const [trackedProgrammes, setTrackedProgrammes] = useState<any[]>([]);
-  const [pendingTrackNotifications, setPendingTrackNotifications] = useState<string[]>([]);
   const [watchlistSortOrder, setWatchlistSortOrder] = useState<"recent" | "az" | "rating">(() => {
     const saved = safeGetStorage("arena_watchlist_sort");
     if (saved === "recent" || saved === "az" || saved === "rating") return saved;
@@ -1443,15 +972,11 @@ export default function App() {
     });
   }, [trackedProgrammes, watchlistSortOrder, searchQuery, activeTab]);
 
-  // Selected DJ Filter in tab-djs
-  const [selectedDJ, setSelectedDJ] = useState<string | null>(null);
-
   // Creator Tab interactive floating heart effect
   const [floatHearts, setFloatHearts] = useState<{ id: number; left: number; delay: number }[]>([]);
 
    // PWA App Installation States
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isInstallable, setIsInstallable] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [isPwaStandalone, setIsPwaStandalone] = useState<boolean>(() => {
     try {
@@ -1467,14 +992,10 @@ export default function App() {
   const isInsideIframe = useMemo(() => detectInsideIframe(), []);
   const iosDeviceFlag = useMemo(() => isIosDevice(), []);
   
-  // Interactive operation guide active step
-  const [activeGuideStep, setActiveGuideStep] = useState<number>(1);
-  
   // Custom sharing modal states
   const [showShareModal, setShowShareModal] = useState(false);
   const [showUserAccountModal, setShowUserAccountModal] = useState(false);
   const [isLinkCopied, setIsLinkCopied] = useState(false);
-  const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(() => safeGetStorage("arena_install_banner_dismissed") === "1");
   const isInAppMiniBrowser = useMemo(() => isInAppSocialBrowser(), []);
   const androidDeviceFlag = useMemo(() => isAndroidDevice(), []);
 
@@ -1484,27 +1005,23 @@ export default function App() {
     // Check if early event was captured in index.html before React mounted
     if (typeof window !== "undefined" && (window as any).deferredPWAInstallPrompt) {
       setDeferredPrompt((window as any).deferredPWAInstallPrompt);
-      setIsInstallable(true);
     }
 
     const handleBeforePrompt = (e: any) => {
       e.preventDefault();
       (window as any).deferredPWAInstallPrompt = e;
       setDeferredPrompt(e);
-      setIsInstallable(true);
     };
 
     const handlePromptReady = () => {
       if ((window as any).deferredPWAInstallPrompt) {
         setDeferredPrompt((window as any).deferredPWAInstallPrompt);
-        setIsInstallable(true);
       }
     };
 
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
       (window as any).deferredPWAInstallPrompt = null;
-      setIsInstallable(false);
       setIsPwaStandalone(true);
       setShowInstallGuide(false);
     };
@@ -1787,7 +1304,6 @@ export default function App() {
           (window as any).deferredPWAInstallPrompt = null;
         }
         if (choice && choice.outcome === "accepted") {
-          setIsInstallable(false);
           setIsPwaStandalone(true);
           setShowInstallGuide(false);
           return;
@@ -1847,7 +1363,6 @@ export default function App() {
   const [isSongsLoading, setIsSongsLoading] = useState(false);
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
   const [isPlayingSong, setIsPlayingSong] = useState(false);
-  const [musicSearch, setMusicSearch] = useState("");
   const [isPopcornOpen, setIsPopcornOpen] = useState(false);
   const [popcornActiveTab, setPopcornActiveTab] = useState<"chat" | "recommend">("chat");
   const [isVoiceCallOpen, setIsVoiceCallOpen] = useState(false);
@@ -2136,7 +1651,7 @@ export default function App() {
   const [aiRecommendations, setAiRecommendations] = useState<AIMovieRecommendation[]>([]);
   const [recommendationMood, setRecommendationMood] = useState("Excited / Mind-blown");
   const [recommendationGenre, setRecommendationGenre] = useState("Sci-Fi");
-  const [recommendationDuration, setRecommendationDuration] = useState("any duration");
+  const [recommendationDuration] = useState("any duration");
   const [recommendationCustomPrompt, setRecommendationCustomPrompt] = useState("");
   const [recommendationCount, setRecommendationCount] = useState(6);
   const [isRecsLoading, setIsRecsLoading] = useState(false);
@@ -2151,7 +1666,7 @@ export default function App() {
     }
     return "nontongo";
   });
-  const [streamServerHealth, setStreamServerHealth] = useState<Record<string, { ok: boolean; status: number | null; latencyMs: number; reason: string }>>({});
+  const [streamServerHealth, setStreamServerHealth] = useState<Record<string, { ok: boolean; status: number | null; latencyMs: number; reason: string; host?: string }>>({});
   const [streamHealthSummary, setStreamHealthSummary] = useState<{ onlineCount: number; total: number; checkedAt: string | null }>({
     onlineCount: 0,
     total: STREAMING_SERVERS.length,
@@ -2279,17 +1794,17 @@ export default function App() {
   const [musicStreamError, setMusicStreamError] = useState<string>("");
   const [tvPlayingMedia, setTvPlayingMedia] = useState<{ id: string; type: string; title: string; season?: number; episode?: number; imdb_id?: string | null } | null>(null);
 
-  // Anonymous Session / Active Visitor Heartbeat Tracking Logic
-  const [visitorId, setVisitorId] = useState<string>(() => {
-    if (globalVisitorId) return globalVisitorId;
-    let id = safeGetStorage("arena_visitor_id");
-    if (!id) {
-      id = "vis_" + Math.random().toString(36).substring(2, 11) + "_" + Date.now();
-      safeSetStorage("arena_visitor_id", id);
+  // Anonymous Session / Active Visitor ID initialization
+  useEffect(() => {
+    if (!globalVisitorId) {
+      let id = safeGetStorage("arena_visitor_id");
+      if (!id) {
+        id = "vis_" + Math.random().toString(36).substring(2, 11) + "_" + Date.now();
+        safeSetStorage("arena_visitor_id", id);
+      }
+      globalVisitorId = id;
     }
-    globalVisitorId = id;
-    return id;
-  });
+  }, []);
 
   useEffect(() => {
     if (globalHasInteracted) return;
@@ -2563,7 +2078,6 @@ export default function App() {
   } | null>(null);
   const [isMediaDownloadLoading, setIsMediaDownloadLoading] = useState(false);
   const [mediaDownloadOptions, setMediaDownloadOptions] = useState<any[]>([]);
-  const [mediaDownloadCopied, setMediaDownloadCopied] = useState(false);
   const [downloadModalSeason, setDownloadModalSeason] = useState<number>(1);
   const [downloadModalEpisode, setDownloadModalEpisode] = useState<number>(1);
   const [downloadActiveTab, setDownloadActiveTab] = useState<"all" | "torrent" | "direct" | "portal">("all");
@@ -2571,7 +2085,6 @@ export default function App() {
   const [copiedInfoHashIndex, setCopiedInfoHashIndex] = useState<number | null>(null);
   const [downloadsSearchQuery, setDownloadsSearchQuery] = useState<string>("");
   const [downloadsSearchType, setDownloadsSearchType] = useState<"movie" | "tv">("movie");
-  const [showAdvancedDownloadOptions, setShowAdvancedDownloadOptions] = useState<boolean>(false);
   const [showWebtorHelpGuide, setShowWebtorHelpGuide] = useState<boolean>(false);
   const [heroPoolOffset, setHeroPoolOffset] = useState<number>(() => Math.floor(Date.now() / (1000 * 60)) % 6);
   const handleHeroPoolCycle = useCallback(() => {
@@ -2646,7 +2159,6 @@ export default function App() {
 
   // YouTube Live Full Movie Search results
   const [youtubeMovies, setYoutubeMovies] = useState<any[]>([]);
-  const [isYoutubeMoviesLoading, setIsYoutubeMoviesLoading] = useState(false);
 
   // In-App Update Engine state
   const [appVersionInfo, setAppVersionInfo] = useState<{
@@ -2851,12 +2363,10 @@ export default function App() {
     `[${new Date(Date.now() - 600000).toLocaleTimeString()}] INTEGRITY_ENGINE: All user stream playhead payloads sanitized and validated.`,
     `[${new Date(Date.now() - 60000).toLocaleTimeString()}] AUDIT_LOG: Verified 100% compliance of security rules for collection paths.`
   ]);
-  const [diagnosticResult, setDiagnosticResult] = useState<'idle' | 'running' | 'success'>('idle');
 
   const runSecuritySweep = () => {
     setIsDiagnosticRunning(true);
     setDiagnosticProgress(0);
-    setDiagnosticResult('running');
     
     setDiagnosticLogs(prev => [
       ...prev,
@@ -2894,7 +2404,6 @@ export default function App() {
       } else if (currentProgress === 100) {
         clearInterval(interval);
         setIsDiagnosticRunning(false);
-        setDiagnosticResult('success');
         setDiagnosticLogs(prev => [
           ...prev,
           `[${new Date().toLocaleTimeString()}] SWEEP COMPLETE: Diagnostic clean. System is 100% secure. No unauthorized intrusion or database corruption attempts detected. Alert level: GREEN`
@@ -3552,10 +3061,7 @@ export default function App() {
   const [lastAutoUpdate, setLastAutoUpdate] = useState<string>(() => {
     return safeGetStorage("arena_last_auto_update") || "Today at 4:45 PM (Successfully self-healed & synchronized catalog)";
   });
-  const [isAutoScheduleEnabled, setIsAutoScheduleEnabled] = useState(true);
-
-  // Active simulated custom client reaction count
-  const [liveReactions, setLiveReactions] = useState<any[]>([]);
+  const isAutoScheduleEnabled = true;
 
   // Coming Soon live search states
   const [comingSoonQuery, setComingSoonQuery] = useState("");
@@ -3567,16 +3073,6 @@ export default function App() {
   const [hypeParticleId, setHypeParticleId] = useState<number | null>(null);
   const [comingSoonLimit, setComingSoonLimit] = useState(8);
 
-  const handleHypeTitle = useCallback((id: number) => {
-    setComingSoonList(prev => prev.map(item => {
-      if (item.id === id) {
-        return { ...item, hypeCount: (item.hypeCount || 0) + 1 };
-      }
-      return item;
-    }));
-    setHypeParticleId(id);
-    setTimeout(() => setHypeParticleId(null), 1200);
-  }, []);
   const [activeTeaserTrailerKey, setActiveTeaserTrailerKey] = useState<string | null>(null);
   const [activeTeaserTitle, setActiveTeaserTitle] = useState("");
   const [activeEpisodesScheduleItem, setActiveEpisodesScheduleItem] = useState<any | null>(null);
@@ -3631,7 +3127,6 @@ export default function App() {
 
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
   const [isConfirmingClearOffline, setIsConfirmingClearOffline] = useState<boolean>(false);
-  const [isConfirmingClearHistory, setIsConfirmingClearHistory] = useState<boolean>(false);
   const [nativeTestCountdown, setNativeTestCountdown] = useState<number | null>(null);
 
   const showToast = useCallback((message: string, variant: "info" | "success" | "warning" | "error" = "info", title?: string) => {
@@ -3749,7 +3244,7 @@ export default function App() {
   }, [appNotifications]);
 
   // Coming Soon Hype Increment Handler with audio chime feedback
-  const handleHypeUp = (itemId: number, title: string) => {
+  const handleHypeUp = (itemId: number, _title: string) => {
     setComingSoonList(prev => prev.map(item => {
       if (item.id === itemId) {
         return { ...item, hypeCount: (item.hypeCount || 0) + 1, userHyped: true };
@@ -4436,20 +3931,6 @@ export default function App() {
     }, 1800);
   };
 
-  // Live Emojis Reaction Engine for synchronized stream interactive engagement
-  const dispatchLiveReaction = (emoji: string) => {
-    const rx = {
-      id: Date.now() + Math.random(),
-      emoji,
-      left: Math.random() * 70 + 15,
-      delay: Math.random() * 0.3
-    };
-    setLiveReactions(prev => [...prev, rx]);
-    setTimeout(() => {
-      setLiveReactions(prev => prev.filter(r => r.id !== rx.id));
-    }, 4000);
-  };
-
   // Trigger song download preparation (Tubidy Style)
   const handlePrepareDownload = async (song: Song, e: React.MouseEvent) => {
     e.stopPropagation(); // prevent playing the song when clicking download
@@ -4894,7 +4375,6 @@ export default function App() {
     setDownloadActiveTab("all");
     setCopiedLinkIndex(null);
     setCopiedInfoHashIndex(null);
-    setShowAdvancedDownloadOptions(false);
     setActiveDownloadMedia(media);
     fetchDownloadOptions(media, s, ep);
   };
@@ -4905,10 +4385,6 @@ export default function App() {
     setDownloadModalEpisode(newEp);
     fetchDownloadOptions(activeDownloadMedia, newS, newEp);
   };
-
-  // Configuration Info from Server
-  const [isTMDBConfigured, setIsTMDBConfigured] = useState(true);
-  const [isYouTubeConfigured, setIsYouTubeConfigured] = useState(true);
 
   // Auto Debounce for Core Search Bar
   useEffect(() => {
@@ -5271,15 +4747,12 @@ export default function App() {
       setYoutubeMovies([]);
       return;
     }
-    setIsYoutubeMoviesLoading(true);
     try {
       const res = await fetch(`/api/youtube-movies/search?query=${encodeURIComponent(query)}`);
       const data = await safeReadJson(res, {});
       setYoutubeMovies(data.results || []);
     } catch (e) {
       console.warn("Error loaded youtube movie stream elements: ", e);
-    } finally {
-      setIsYoutubeMoviesLoading(false);
     }
   };
 
@@ -5421,42 +4894,6 @@ export default function App() {
     return () => window.removeEventListener("message", handleMessage);
   }, [playerType, selectedEpisode, selectedSeason, playingTvShow, playingTvDetails, autoPlayNext, currentSong, songs, activeTab]);
 
-  // Real-time live sports score & time simulation ticker
-  useEffect(() => {
-    if (activeTab !== "live") return;
-    const interval = setInterval(() => {
-      setLiveMatches((prevMatches) =>
-        prevMatches.map((match) => {
-          if (match.status === "LIVE") {
-            const nextMin = match.id === "live_5" ? match.minute : (match.minute >= 90 ? match.minute : match.minute + 1);
-            const isGoal = Math.random() < 0.04;
-            let nextHome = match.homeScore;
-            let nextAway = match.awayScore;
-            if (isGoal) {
-              if (match.id === "live_5") {
-                // Basketball scoring
-                if (Math.random() > 0.5) nextHome += Math.floor(Math.random() * 2) + 2;
-                else nextAway += Math.floor(Math.random() * 2) + 2;
-              } else {
-                // Football scoring
-                if (Math.random() > 0.5) nextHome += 1;
-                else nextAway += 1;
-              }
-            }
-            return {
-              ...match,
-              minute: nextMin,
-              homeScore: nextHome,
-              awayScore: nextAway,
-            };
-          }
-          return match;
-        })
-      );
-    }, 12000);
-    return () => clearInterval(interval);
-  }, [activeTab]);
-
   // Automated background daily countdown scheduler (checks once per minute when tab is visible)
   useEffect(() => {
     if (!isAutoScheduleEnabled) return;
@@ -5487,7 +4924,6 @@ export default function App() {
       setActorCredits([]);
       return;
     }
-    setIsActorLoading(true);
     try {
       const res = await fetch(`/api/actor/search?query=${encodeURIComponent(query)}`);
       const data = await safeReadJson(res, {});
@@ -5502,8 +4938,6 @@ export default function App() {
       console.error("Failed to fetch actor spotlight:", e);
       setSearchedActor(null);
       setActorCredits([]);
-    } finally {
-      setIsActorLoading(false);
     }
   };
 
@@ -5632,7 +5066,6 @@ export default function App() {
       const data = await safeReadJson(res, {});
       if (reqSeq !== moviesRequestSeqRef.current) return;
       setMovies(data.results || []);
-      setIsTMDBConfigured(data.configured !== false);
     } catch (e) {
       console.error(e);
     } finally {
@@ -6010,29 +5443,14 @@ export default function App() {
     setTvShowsPage(1);
     try {
       let cleanQuery = query;
-      let seasonNum: number | null = null;
-      let episodeNum: number | null = null;
 
       if (query.trim()) {
-        const seasonMatch = query.match(/(?:\bseason\b|\bs)\s*(\d+)/i);
-        const episodeMatch = query.match(/(?:\bepisode\b|\bep\b|\be)\s*(\d+)/i);
-
-        if (seasonMatch) {
-          seasonNum = parseInt(seasonMatch[1], 10);
-        }
-        if (episodeMatch) {
-          episodeNum = parseInt(episodeMatch[1], 10);
-        }
-
         cleanQuery = query
           .replace(/(?:\bseason\b|\bs)\s*\d+/i, "")
           .replace(/(?:\bepisode\b|\bep\b|\be)\s*\d+/i, "")
           .replace(/\s+/g, " ")
           .trim();
       }
-
-      setParsedSearchSeason(null);
-      setParsedSearchEpisode(null);
 
       const reqSeq = ++tvRequestSeqRef.current;
       const endpoint = cleanQuery
@@ -6151,9 +5569,6 @@ export default function App() {
           setSearchQuery(cleanText);
         } else if (target === "swahili") {
           setSwahiliSearchQuery(cleanText);
-        } else if (target === "music") {
-          setMusicSearch(cleanText);
-          setSearchQuery(cleanText);
         } else {
           setSearchQuery(cleanText);
         }
@@ -6347,7 +5762,6 @@ export default function App() {
       const res = await fetch(`/api/music/search?query=${encodeURIComponent(query || "Trending hits 2026")}`);
       const data = await safeReadJson(res, {});
       setSongs(data.results || []);
-      setIsYouTubeConfigured(data.configured !== false);
     } catch (e) {
       console.error(e);
     } finally {
@@ -6523,8 +5937,6 @@ export default function App() {
     setSelectedEpisode(targetE);
     setCustomSeasonInput(targetS);
     setCustomEpisodeInput(targetE);
-    setParsedSearchSeason(null);
-    setParsedSearchEpisode(null);
     fetchTvShowDetails(show.id, targetS, targetE);
   };
 
@@ -6713,8 +6125,7 @@ export default function App() {
     type: "movie" | "tv",
     id: string | number,
     season: number = 1,
-    episode: number = 1,
-    customSuffix?: string
+    episode: number = 1
   ): string => {
     let playId = id;
     if (id === 82452 || id === "82452") {
@@ -6747,10 +6158,6 @@ export default function App() {
     return buildCanonicalEmbedUrl(server, type, tmdbId, season, episode);
   };
 
-  const getVidsrcMeBase = (customSuffix?: string) => {
-    return `https://vidsrc.${customSuffix || vidsrcMeDomainSuffix}`;
-  };
-
   const handleCycleVidsrcMeMirror = (customNewSuffix?: string) => {
     const list = ["pm", "su", "to"];
     let nextSuffix = customNewSuffix;
@@ -6778,13 +6185,13 @@ export default function App() {
       const activeMovie = selectedMovie || playingMovie;
       if (activeMovie) {
         const moviePlayId = playingMovieImdbId || (activeMovie as any).imdb_id || activeMovie.id;
-        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "movie", moviePlayId, 1, 1, nextSuffix);
+        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "movie", moviePlayId, 1, 1);
         setActivePlayerUrl(embedUrl);
       }
     } else if (playerType === "tv" && (selectedTvShow || playingTvShow)) {
       const activeShow = selectedTvShow || playingTvShow;
       if (activeShow) {
-        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "tv", activeShow.id, selectedSeason, selectedEpisode, nextSuffix);
+        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "tv", activeShow.id, selectedSeason, selectedEpisode);
         setActivePlayerUrl(embedUrl);
       }
     }
@@ -7312,56 +6719,6 @@ export default function App() {
     }
   };
 
-  const updateUrlWithStartParam = (url: string, seconds: number): string => {
-    if (!url) return "";
-    try {
-      const parsedUrl = new URL(url);
-      parsedUrl.searchParams.set("start", String(Math.floor(seconds)));
-      return parsedUrl.toString();
-    } catch (e) {
-      const cleanUrl = url.split("?start=")[0].split("&start=")[0].split("?t=")[0].split("&t=")[0];
-      const separator = cleanUrl.includes("?") ? "&" : "?";
-      return `${cleanUrl}${separator}start=${Math.floor(seconds)}`;
-    }
-  };
-
-  const handleSkipIntro = () => {
-    const defaultIntroLength = 85; // Skip 85 seconds forward
-    const targetTime = localElapsedSecondsRef.current > 10 ? localElapsedSecondsRef.current + defaultIntroLength : defaultIntroLength;
-    localElapsedSecondsRef.current = targetTime;
-    
-    // Apply to URL ONLY if it is a Youtube stream which supports starting at a timestamp
-    if (activePlayerUrl) {
-      const isYoutube = activePlayerUrl.includes("youtube") || activePlayerUrl.includes("youtu.be") || activePlayerUrl.includes("youtube-nocookie");
-      if (isYoutube) {
-        const updatedUrl = updateUrlWithStartParam(activePlayerUrl, targetTime);
-        setActivePlayerUrl(updatedUrl);
-      }
-    }
-    
-    // Send postMessage seek commands for compatible players
-    const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
-    if (iframe && iframe.contentWindow) {
-      try {
-        iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [targetTime, true] }), "*");
-        iframe.contentWindow.postMessage(JSON.stringify({ method: "seek", value: defaultIntroLength }), "*");
-      } catch (err) {}
-    }
-
-    // Add a non-intrusive internal notification toast 
-    setAppNotifications(prev => [
-      {
-        id: `skip-intro-${Date.now()}`,
-        title: "⏩ Time Advanced!",
-        message: "Internal playhead moved forward by 85 seconds. For third-party media nodes, use the player's native controls to skip without resetting the buffer!",
-        type: "info",
-        timestamp: "Just Now",
-        isRead: false
-      },
-      ...prev
-    ]);
-  };
-
   function handlePlayNextEpisode() {
     let activeShow = playingTvShow || selectedTvShow;
     if (!activeShow && playingTvDetails) {
@@ -7560,7 +6917,7 @@ export default function App() {
     const stage = iframe || document.getElementById("theatre-stage-content-wrapper");
     if (stage) {
       if (!document.fullscreenElement) {
-        stage.requestFullscreen().catch((err) => {
+        stage.requestFullscreen().catch(() => {
           const fallback = document.getElementById("theatre-stage-content-wrapper");
           if (fallback) fallback.requestFullscreen().catch(() => {});
         });
@@ -7915,7 +7272,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     handleToggleTrack,
     handleOpenMediaDownload,
     switchTabWithAnimation,
-    setActiveLiveMatch,
     setActiveMovieGenre,
     setShowJosephineAd,
     setJosephineAdContext,
@@ -7927,7 +7283,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     handleToggleTrack,
     handleOpenMediaDownload,
     switchTabWithAnimation,
-    setActiveLiveMatch,
     setActiveMovieGenre,
     setShowJosephineAd,
     setJosephineAdContext,
@@ -8219,7 +7574,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       primaryCta: {
         label: heroMatch1 ? "Watch This Match" : "Open Football Center",
         onClick: () => {
-          if (heroMatch1) homeCardActionsRef.current.setActiveLiveMatch(heroMatch1);
           homeCardActionsRef.current.switchTabWithAnimation("football_center");
         }
       },
@@ -8354,7 +7708,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         primaryCta: {
           label: "Watch This Match",
           onClick: () => {
-            homeCardActionsRef.current.setActiveLiveMatch(heroMatch2);
             homeCardActionsRef.current.switchTabWithAnimation("football_center");
           }
         },
@@ -9223,132 +8576,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       </div>
     );
   }
-
-  const renderSectionSearchBar = (
-    placeholder: string,
-    targetName: string,
-    themeColor: "amber" | "cyan" | "rose" | "purple" | "blue" | "emerald" | "teal" | "red" = "amber"
-  ) => {
-    const isListeningThis = isVoiceListening && voiceTarget === targetName;
-
-    const themeStyles = {
-      amber: {
-        border: "border-amber-500/40 focus:border-amber-400",
-        text: "text-amber-400",
-        placeholder: "placeholder-amber-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-600 border-amber-400 text-white"
-      },
-      cyan: {
-        border: "border-amber-500/40 focus:border-amber-400/40",
-        text: "text-amber-400",
-        placeholder: "placeholder-amber-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-500 border-amber-400/40 text-black"
-      },
-      rose: {
-        border: "border-amber-500/40 focus:border-amber-500/30",
-        text: "text-amber-400",
-        placeholder: "placeholder-rose-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-500 border-amber-500/30 text-black"
-      },
-      purple: {
-        border: "border-amber-500/40 focus:border-amber-400/40",
-        text: "text-amber-400",
-        placeholder: "placeholder-amber-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-500 border-amber-400/40 text-black"
-      },
-      blue: {
-        border: "border-amber-500/40 focus:border-amber-400/40",
-        text: "text-amber-400",
-        placeholder: "placeholder-amber-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-500 border-amber-400/40 text-black"
-      },
-      emerald: {
-        border: "border-emerald-500/40 focus:border-emerald-400",
-        text: "text-emerald-400",
-        placeholder: "placeholder-emerald-500/40",
-        bg: "bg-emerald-500/10",
-        badge: "bg-emerald-600 border-emerald-400 text-white"
-      },
-      teal: {
-        border: "border-amber-500/40 focus:border-amber-400/40",
-        text: "text-amber-400",
-        placeholder: "placeholder-amber-500/40",
-        bg: "bg-amber-500/10",
-        badge: "bg-amber-500 border-amber-400/40 text-black"
-      },
-      red: {
-        border: "border-red-500/40 focus:border-red-400",
-        text: "text-red-400",
-        placeholder: "placeholder-red-500/40",
-        bg: "bg-red-500/10",
-        badge: "bg-red-600 border-red-400 text-white"
-      }
-    };
-
-    const style = themeStyles[themeColor] || themeStyles.amber;
-
-    return (
-      <div className="bg-neutral-900/90 border border-white/10 rounded-2xl p-3.5 shadow-xl space-y-2 mb-6 animate-fadeIn">
-        <div className="relative flex items-center">
-          <Search className={`w-4 h-4 absolute left-4 pointer-events-none ${style.text}`} />
-          <input
-            type="text"
-            placeholder={placeholder}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full bg-black/80 border ${style.border} rounded-xl py-3 pl-11 pr-24 text-xs font-bold text-white ${style.placeholder} focus:outline-none focus:ring-2 focus:ring-white/10 transition-all`}
-          />
-
-          {/* Voice Search Microphone Button */}
-          <button
-            type="button"
-            onClick={() => startVoiceSearch(targetName as any)}
-            className={`absolute right-11 top-[7px] p-2 rounded-lg cursor-pointer transition-all duration-300 flex items-center justify-center border ${
-              isListeningThis
-                ? `${style.badge} animate-pulse shadow-[0_0_15px_rgba(244,63,94,0.5)]`
-                : "bg-neutral-800 hover:bg-neutral-700 border-white/10 text-amber-400"
-            }`}
-            title="Speak to Search with Voice"
-          >
-            <Mic className={`w-3.5 h-3.5 ${isListeningThis ? "scale-110 animate-bounce text-white" : ""}`} />
-          </button>
-
-          {/* Clear Search */}
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3.5 top-[11px] text-gray-400 hover:text-white font-bold p-1 hover:bg-white/10 rounded-full transition-all cursor-pointer"
-              title="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {isListeningThis && (
-          <div className={`p-2.5 ${style.bg} border border-white/10 rounded-xl flex items-center justify-between animate-fadeIn text-xs`}>
-            <div className="flex items-center space-x-2 text-left">
-              <span className="w-2 h-2 bg-red-500 rounded-full animate-ping"></span>
-              <div>
-                <p className={`text-[10px] ${style.text} font-extrabold uppercase tracking-wider`}>🎙️ Voice search listening for {targetName.toUpperCase()}...</p>
-                <p className="text-[9px] text-zinc-300">Speak now into your microphone! Say any title or keyword...</p>
-              </div>
-            </div>
-            <div className="flex items-end space-x-1 h-4 pr-1">
-              <span className="w-1 bg-amber-400 rounded h-2 animate-pulse"></span>
-              <span className="w-1 bg-amber-500 rounded h-4 animate-pulse"></span>
-              <span className="w-1 bg-amber-400 rounded h-3 animate-pulse"></span>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div id="arena-hub-container" className="min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative">
@@ -12292,166 +11519,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
 
-        {/* 🏟️ LIVE SPORTS & MATCHES TAB */}
-        {false && activeTab === "live" && (
-          <div className="space-y-6 animate-fadeIn text-left text-zinc-100">
-            {/* Header section with clean, professional typography */}
-            <div className="bg-gradient-to-r from-red-950/20 via-zinc-900 to-black/60 border border-red-900/30 rounded-3xl p-6 relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-red-600/10 rounded-full blur-2xl pointer-events-none animate-pulse"></div>
-              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center space-x-2">
-                    <span className="flex h-2 w-2 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
-                    </span>
-                    <span className="text-[10px] text-red-400 font-mono font-bold uppercase tracking-wider">
-                      Sandbox Beta Testing
-                    </span>
-                  </div>
-                  <h3 className="text-2xl font-black font-display tracking-tight text-white uppercase pt-1">
-                    Direct Sports & TV Stream Suite
-                  </h3>
-                  <p className="text-xs text-zinc-400 max-w-xl">
-                    Live Sports & HD Replays are undergoing architectural scaling. Sourcing high-availability stream decoders and satellite feeds.
-                  </p>
-                </div>
-                
-                {/* Minimalist Stats */}
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Status</p>
-                    <p className="text-xs font-black text-amber-400 font-mono font-mono">ENCRYPTED</p>
-                  </div>
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Launch</p>
-                    <p className="text-xs font-black text-red-400 font-mono uppercase font-mono">JULY 2026</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Immersive Coming Soon Panel */}
-            <div className="bg-gradient-to-b from-[#0e0f14] to-black border border-white/5 rounded-3xl p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-8 min-h-[500px]">
-              {/* Backglow graphics */}
-              <div className="absolute -top-40 -left-40 w-96 h-96 bg-red-500/5 rounded-full blur-3xl pointer-events-none"></div>
-              <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
-              
-              {/* Stadium Radar Animation */}
-              <div className="relative w-28 h-28 flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full border border-red-500/10 animate-ping" style={{ animationDuration: "3s" }}></div>
-                <div className="absolute inset-2 rounded-full border border-red-500/20 animate-pulse" style={{ animationDuration: "2s" }}></div>
-                <div className="absolute inset-4 rounded-full border-2 border-dashed border-red-500/30 animate-spin" style={{ animationDuration: "12s" }}></div>
-                <div className="absolute inset-8 rounded-full bg-red-950/20 border border-red-500/40 flex items-center justify-center">
-                  <Trophy className="w-10 h-10 text-red-400 animate-pulse" />
-                </div>
-              </div>
-
-              {/* Text Core */}
-              <div className="space-y-3 max-w-lg">
-                <span className="inline-flex items-center px-3 py-1 rounded-full bg-red-950/40 border border-red-500/30 text-[9.5px] font-black font-mono tracking-widest text-red-400 uppercase animate-pulse">
-                  ⚡ INTEGRATING LIVE DECODERS ⚡
-                </span>
-                <h4 className="text-3xl font-black tracking-tight text-white uppercase font-display">
-                  Live Sports & Replays
-                </h4>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  We are building a fully compliant, self-healing stream aggregator that dynamically scrapes active transponders and satellite feeds without using static YouTube clips or misleading mock videos. 
-                </p>
-              </div>
-
-              {/* Feature Grid inside Coming Soon */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-2xl text-left">
-                <div className="bg-zinc-950/50 border border-white/5 p-4 rounded-2xl space-y-1.5 hover:border-red-900/30 transition-all group">
-                  <div className="flex items-center space-x-2">
-                    <div className="p-1.5 rounded-lg bg-red-950/40 border border-red-500/20 text-red-400 group-hover:scale-110 transition-transform">
-                      <Tv className="w-4 h-4" />
-                    </div>
-                    <p className="text-xs font-black uppercase text-white tracking-wider">Premium Live Channels</p>
-                  </div>
-                  <p className="text-[10.5px] text-zinc-500 leading-normal">
-                    Real, high-definition IPTV streams for Bein Sports USA, ESPN HD, Yes Network, MSG Network HD, and Big Ten Network.
-                  </p>
-                </div>
-
-                <div className="bg-zinc-950/50 border border-white/5 p-4 rounded-2xl space-y-1.5 hover:border-red-900/30 transition-all group">
-                  <div className="flex items-center space-x-2">
-                    <div className="p-1.5 rounded-lg bg-red-950/40 border border-red-500/20 text-red-400 group-hover:scale-110 transition-transform">
-                      <Zap className="w-4 h-4" />
-                    </div>
-                    <p className="text-xs font-black uppercase text-white tracking-wider">Self-Healing Relay Engine</p>
-                  </div>
-                  <p className="text-[10.5px] text-zinc-500 leading-normal">
-                    When a live stream transponder link goes down, our background scraper automatically searches public indexes and replaces it instantly.
-                  </p>
-                </div>
-
-                <div className="bg-zinc-950/50 border border-white/5 p-4 rounded-2xl space-y-1.5 hover:border-red-900/30 transition-all group">
-                  <div className="flex items-center space-x-2">
-                    <div className="p-1.5 rounded-lg bg-red-950/40 border border-red-500/20 text-red-400 group-hover:scale-110 transition-transform">
-                      <Activity className="w-4 h-4" />
-                    </div>
-                    <p className="text-xs font-black uppercase text-white tracking-wider">Match Replays & Commentary</p>
-                  </div>
-                  <p className="text-[10.5px] text-zinc-500 leading-normal">
-                    Access to recorded games, match highlights, and custom localized Swahili commentary streams.
-                  </p>
-                </div>
-
-                <div className="bg-zinc-950/50 border border-white/5 p-4 rounded-2xl space-y-1.5 hover:border-red-900/30 transition-all group">
-                  <div className="flex items-center space-x-2">
-                    <div className="p-1.5 rounded-lg bg-red-950/40 border border-red-500/20 text-red-400 group-hover:scale-110 transition-transform">
-                      <Users className="w-4 h-4" />
-                    </div>
-                    <p className="text-xs font-black uppercase text-white tracking-wider">Synchronized watch parties</p>
-                  </div>
-                  <p className="text-[10.5px] text-zinc-500 leading-normal">
-                    Watch premium sporting events simultaneously with friends using our built-in real-time room synchronization system.
-                  </p>
-                </div>
-              </div>
-
-              {/* Interactive Channel Request & Notify Console */}
-              <div className="bg-zinc-950 border border-white/5 p-6 rounded-3xl w-full max-w-lg space-y-4 shadow-xl">
-                <div className="space-y-1">
-                  <p className="text-xs font-black text-white uppercase tracking-wider">Request Your Favorite Channel</p>
-                  <p className="text-[10.5px] text-zinc-500">
-                    Submit the channel name or sport league you want prioritized. We will tune our satellite scrapers immediately.
-                  </p>
-                </div>
-
-                <form onSubmit={(e) => {
-                  e.preventDefault();
-                  const input = (e.target as any).elements.requestInput;
-                  if (!input.value.trim()) return;
-                  setChannelsScraperLog(`📡 Request submitted: Sourcing and index testing "${input.value}" feeds across worldwide servers...`);
-                  input.value = "";
-                }} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    name="requestInput"
-                    placeholder="e.g. ESPN HD, Bein Sports USA, SuperSport, YES Network..."
-                    className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-red-500 font-medium"
-                    required
-                  />
-                  <button
-                    type="submit"
-                    className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-red-600 hover:to-amber-500 border border-red-500/30 text-white font-extrabold uppercase tracking-wider text-[10.5px] px-4 py-2 rounded-xl shrink-0 transition-all font-mono"
-                  >
-                    SUBMIT REQUEST
-                  </button>
-                </form>
-
-                {channelsScraperLog && (
-                  <p className="text-[10px] text-emerald-400 font-bold font-mono bg-emerald-950/20 py-1.5 px-3 rounded-lg border border-emerald-500/10 text-center animate-pulse">
-                    {channelsScraperLog}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* CLEAR 3-TAB LIVE HUB SWITCHER (LIVE TV · FOOTBALL · WILDLIFE) */}
         {(activeTab === "channels" || activeTab === "football_center" || activeTab === "wildlife") && (
           <div className="bg-[#101826] border border-white/10 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
@@ -12526,649 +11593,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           />
         )}
 
-        {/* 🏟️ PREVIOUS LIVE MATCHES RENDER ENGINE (Safely Sandboxed) */}
-        {false && (
-          <div className="space-y-6 animate-fadeIn text-left text-zinc-100">
-            {/* Header section with clean, professional typography */}
-            <div className="bg-zinc-950 border border-white/5 rounded-3xl p-6 relative overflow-hidden">
-              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center space-x-2">
-                    <span className="flex h-2 w-2 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
-                    </span>
-                    <span className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">
-                      Sourcing High-Availability Feeds
-                    </span>
-                  </div>
-                  <h3 className="text-2xl font-black font-display tracking-tight text-white uppercase pt-1">
-                    Direct Sports & TV Stream Suite
-                  </h3>
-                  <p className="text-xs text-zinc-400 max-w-xl">
-                    Select an active match fixture, choose your stream server, or stream premium international networks from the panel.
-                  </p>
-                </div>
-                
-                {/* Minimalist Stats */}
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Status</p>
-                    <p className="text-xs font-black text-emerald-400 font-mono">SECURE</p>
-                  </div>
-                  <div className="bg-white/5 border border-white/5 rounded-xl px-3 py-2 text-center">
-                    <p className="text-[9px] text-zinc-500 uppercase font-mono">Channels</p>
-                    <p className="text-xs font-black text-amber-400 font-mono">16 ACTIVE</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Main Interactive Live Sports Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              
-              {/* Left 2 Columns: Video Player / Match Hub / Custom Console */}
-              <div className="lg:col-span-2 space-y-6">
-                
-                {/* Stream Video screen viewport */}
-                {activeLiveMatch ? (
-                  <div className="bg-black border border-white/10 rounded-3xl overflow-hidden shadow-2xl space-y-4">
-                    
-                    {/* Embedded Widescreen Match stream (supports raw HLS and standard iframes) */}
-                    <div className="relative aspect-video w-full bg-zinc-950 border-b border-white/5 group">
-                      <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-red-500" /></div>}>
-                        <SportStreamPlayer 
-                          url={activeLiveMatch.servers?.[activeSportServer] || activeLiveMatch.streamUrl}
-                          title={`Live Match - ${activeLiveMatch.homeTeam} vs ${activeLiveMatch.awayTeam}`}
-                        />
-                      </Suspense>
-                      
-                      {/* Floating custom HUD score bar overlay - clean version */}
-                      <div className="absolute top-3 left-3 bg-black/90 backdrop-blur-md px-3.5 py-1.5 rounded-2xl border border-white/10 text-xs flex items-center space-x-3 font-bold font-mono text-white opacity-90 transition-opacity hover:opacity-100 shadow-xl">
-                        <span className="text-[9px] bg-red-600 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider animate-pulse flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                          <span>LIVE</span>
-                        </span>
-                        <div className="flex items-center space-x-1.5">
-                          <span>{activeLiveMatch.homeTeam}</span>
-                          <span className="text-amber-400 bg-neutral-900/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.homeScore}</span>
-                          <span className="text-zinc-400">-</span>
-                          <span className="text-amber-400 bg-neutral-900/40 px-1.5 py-0.5 rounded font-black">{activeLiveMatch.awayScore}</span>
-                          <span>{activeLiveMatch.awayTeam}</span>
-                        </div>
-                        <span className="text-amber-400 animate-pulse bg-amber-500/10 px-1.5 py-0.5 rounded text-[9.5px]">
-                          {activeLiveMatch.minute}'
-                        </span>
-                      </div>
-                      
-                      {/* Floating Fullscreen / Quality indicator */}
-                      <div className="absolute bottom-3 right-3 bg-neutral-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/10 text-[9.5px] font-mono font-bold text-emerald-400 flex items-center space-x-1 shadow">
-                        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
-                        <span>Auto (1080p HD)</span>
-                      </div>
-                    </div>
-
-                    {/* Active Match details HUD & commentaries */}
-                    <div className="p-5 text-left space-y-4">
-                      
-                      {/* Scrapers Servers Control Panel */}
-                      <div className="bg-[#12131a] p-3 rounded-2xl border border-white/5 space-y-3">
-                        <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                          <p className="text-[10px] font-black text-red-400 uppercase tracking-widest font-mono flex items-center gap-1">
-                            <span>📡 Sourced Scraper Servers</span>
-                            <span className="text-[8px] bg-zinc-800 px-1 py-0.5 rounded text-zinc-400 lowercase lowercase font-normal">score808 and livefootball architecture</span>
-                          </p>
-                          <span className="text-[9px] font-mono font-bold text-amber-400 bg-neutral-900/30 px-2 py-0.5 rounded-full">Bypassing Geo-Restrictions</span>
-                        </div>
-                        
-                        <div className="flex flex-wrap gap-2">
-                          {["server1", "server2", "server3", "server4"].map((srv, idx) => {
-                            const available = activeLiveMatch.servers?.[srv] || (idx === 0);
-                            const active = activeSportServer === srv;
-                            return (
-                              <button
-                                key={srv}
-                                disabled={!available}
-                                onClick={() => {
-                                  setActiveSportServer(srv);
-                                  console.log(`Switched to sport stream scraper ${srv}`);
-                                }}
-                                className={`px-3 py-2 rounded-xl text-xs font-mono font-bold transition-all flex items-center space-x-1.5 ${
-                                  !available 
-                                    ? "opacity-30 bg-zinc-900 text-zinc-600 cursor-not-allowed border border-transparent" 
-                                    : active 
-                                      ? "bg-red-600 text-white border border-red-500/50 shadow shadow-red-500/10" 
-                                      : "bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/5"
-                                }`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full ${active ? "bg-white animate-pulse" : "bg-red-500"}`}></span>
-                                <span>Server {idx + 1} ({idx === 0 ? "High Quality 1080p" : idx === 1 ? "Mirror SD" : idx === 2 ? "CDN Portal" : "Proxy Gateway"})</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* 🚀 Standalone Theater External Launcher helper */}
-                      {(() => {
-                        const targetStream = activeLiveMatch.servers?.[activeSportServer] || activeLiveMatch.streamUrl;
-                        if (targetStream && targetStream.includes("http")) {
-                          // Compile standalone app page link
-                          const standaloneAppUrl = getSharedOrigin() + (typeof window !== "undefined" ? window.location.pathname : "/") + `?play_m3u8=${encodeURIComponent(targetStream)}&title=${encodeURIComponent(`${activeLiveMatch.homeTeam} vs ${activeLiveMatch.awayTeam}`)}`;
-                          return (
-                            <div className="bg-gradient-to-r from-red-950/20 to-[#0d1018] border border-red-500/25 p-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
-                              <div className="space-y-0.5">
-                                <p className="text-xs font-black text-red-400 uppercase tracking-wider flex items-center gap-1.5 font-sans">
-                                  <span>🚀 Match buffering or Iframe blocked?</span>
-                                </p>
-                                <p className="text-[10px] text-zinc-400">
-                                  Some streaming domains block sandboxed preview players. Open our standalone web theatre to play un-sandboxed with full acceleration.
-                                </p>
-                              </div>
-                              <a 
-                                href={standaloneAppUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-4 py-2 bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-500 text-white font-extrabold text-[10.5px] uppercase rounded-xl transition-all shadow-md flex items-center gap-1 shrink-0 cursor-pointer"
-                              >
-                                Launch Standalone Theatre 🔗
-                              </a>
-                            </div>
-                          );
-                        }
-                        return null;
-                      })()}
-
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
-                        <div>
-                          <p className="text-[10px] text-zinc-500 font-mono uppercase tracking-widest">{activeLiveMatch.league}</p>
-                          <h4 className="text-lg font-black font-display text-white uppercase">
-                            {activeLiveMatch.homeTeam} <span className="text-zinc-500">vs</span> {activeLiveMatch.awayTeam}
-                          </h4>
-                          <span className="text-[10px] text-amber-400 font-mono flex items-center gap-1 mt-1 font-bold">
-                            <Activity className="w-3 h-3 text-amber-400 animate-pulse" /> Active Broadcast Node: {activeLiveMatch.tvChannel}
-                          </span>
-                        </div>
-                        <button 
-                          onClick={() => {
-                            setActiveLiveMatch(null);
-                            setActiveSportServer("server1");
-                          }}
-                          className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-all text-zinc-300 hover:text-white shrink-0 active:scale-95 cursor-pointer shadow"
-                        >
-                          ✕ Close Stream
-                        </button>
-                      </div>
-
-                      {/* Clean high-fidelity stereo audio synced notice */}
-                      <div className="bg-zinc-950/40 border border-white/5 p-4 rounded-2xl text-xs text-zinc-400 font-sans flex items-center justify-between gap-4">
-                        <div className="flex items-center space-x-2.5">
-                          <span className="flex h-1.5 w-1.5 relative">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
-                          </span>
-                          <p>
-                            Synced with official stadium atmosphere and high-fidelity stereo commentary.
-                          </p>
-                        </div>
-                        <span className="text-[10px] bg-emerald-950/20 text-emerald-400 font-mono font-bold px-2.5 py-1 rounded-lg border border-emerald-500/20 uppercase shrink-0">
-                          Stereo Audio 🔊
-                        </span>
-                      </div>
-
-                    </div>
-                  </div>
-                ) : (
-                  /* Standard Visual placeholder if no stream is active */
-                  <div className="bg-[#0b0c10] border border-white/5 rounded-3xl p-8 py-16 text-center space-y-5 shadow-inner">
-                    <Radio className="w-16 h-16 text-red-500 mx-auto animate-pulse" />
-                    <h4 className="text-xl font-black font-display text-white uppercase tracking-tight">Stream Standby Mode</h4>
-                    <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-                      Sourced direct from digital web-scrapers matching Score808, livefootball, and global streaming proxies. Select any match or live channel below to launch!
-                    </p>
-                    <button 
-                      onClick={() => {
-                        const match = liveMatches.find(m => m.id === "espn_401878771") || liveMatches[0];
-                        setActiveLiveMatch(match);
-                        setActiveSportServer("server1");
-                      }}
-                      className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all transform hover:scale-105 active:scale-95 cursor-pointer shadow-lg shadow-red-600/20"
-                    >
-                      Stream Verified Stadium Feed ⚽
-                    </button>
-                  </div>
-                )}
-
-                {/* ⚡ ACTIVE SPORTS LINK LOADER CONSOLE / SCRAPER IMPORT */}
-                <div className="bg-[#0b0c12] border-2 border-red-500/20 rounded-3xl p-5 md:p-6 text-left space-y-4 relative overflow-hidden shadow-xl">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 rounded-full blur-2xl pointer-events-none"></div>
-                  
-                  <div className="flex items-center space-x-2.5">
-                    <div className="p-2 bg-red-500/10 rounded-xl border border-red-500/20">
-                      <ExternalLink className="w-5 h-5 text-red-500 animate-pulse" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-sm text-white uppercase tracking-wider font-display">
-                        ⚡ Raw Scraper Injector (IPTV / M3U8 Playlist URL / Iframe Mirror)
-                      </h4>
-                      <p className="text-[10px] text-zinc-400 font-mono">Bypass standard feeds. Scraping and parsing direct streaming links on the fly!</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">Match or Live Channel Name</label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g. Manchester United vs Liverpool" 
-                        value={customSportChannelName}
-                        onChange={(e) => setCustomSportChannelName(e.target.value)}
-                        className="w-full bg-black border border-white/10 rounded-xl px-3.5 py-2.5 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-red-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">League Filter / Category</label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g. Premier League, Kids & Entertainment, Kenyan LIVE TV" 
-                        value={customSportGroupName}
-                        onChange={(e) => setCustomSportGroupName(e.target.value)}
-                        className="w-full bg-black border border-white/10 rounded-xl px-3.5 py-2.5 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-red-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1 md:col-span-2">
-                      <label className="text-[10px] font-bold text-zinc-300 font-mono uppercase">
-                        Stream Link / Iframe Source (Supports raw websources, secure links, .m3u8, or YouTube)
-                      </label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g. https://www.youtube-nocookie.com/embed/P_PZAmH6y3c or direct video embed node..." 
-                        value={customSportStreamUrl}
-                        onChange={(e) => setCustomSportStreamUrl(e.target.value)}
-                        className="w-full bg-black border border-white/10 rounded-xl px-3.5 py-2.5 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-red-500"
-                      />
-                      <p className="text-[9px] text-amber-400 mt-1 font-mono">
-                        💡 Sourcing algorithms will deconstruct and overlay audio commentating blocks immediately. Frame filters auto-bypass ad blocks natively!
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-3 pt-2">
-                    <button 
-                      onClick={() => {
-                        setCustomSportChannelName("Citizen TV Kenya Live Feed");
-                        setCustomSportGroupName("Kenyan LIVE TV 🇰🇪");
-                        setCustomSportStreamUrl("https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g");
-                        showToast("Autopopulated active live broadcaster stream address.", "success");
-                      }}
-                      className="px-4 py-2 bg-zinc-900 border border-white/10 hover:border-white/25 rounded-xl text-xs text-zinc-400 hover:text-white transition-all cursor-pointer font-mono"
-                    >
-                      Autofill Citizen TV Live
-                    </button>
-
-                    <button 
-                      onClick={() => {
-                        if (!customSportStreamUrl || !customSportChannelName) {
-                          showToast("Please provide a Stream URL and Channel Title first.", "warning");
-                          return;
-                        }
-
-                        const newId = `imported_${Date.now()}`;
-                        const parts = customSportChannelName.split(" vs ");
-                        const home = parts[0] || customSportChannelName;
-                        const away = parts[1] || "Custom Stream";
-
-                        const isTv = customSportGroupName.toLowerCase().includes("tv") || customSportGroupName.toLowerCase().includes("entertainment");
-
-                        const newMatch: LiveMatch = {
-                          id: newId,
-                          homeTeam: home,
-                          awayTeam: away,
-                          homeLogo: "/movie_arena_icon.webp",
-                          awayLogo: "/movie_arena_icon.webp",
-                          homeScore: 0,
-                          awayScore: 0,
-                          minute: 1,
-                          status: "LIVE",
-                          league: customSportGroupName || "Custom Sourced Node 📡",
-                          streamUrl: customSportStreamUrl,
-                          isPopular: true,
-                          gameTime: "Live Stream",
-                          tvChannel: `Custom Scraper Gate (${customSportChannelName})`,
-                          isLiveTVChannel: isTv,
-                          servers: {
-                            "server1": customSportStreamUrl,
-                            "server2": "https://www.youtube-nocookie.com/embed/P_PZAmH6y3c"
-                          }
-                        };
-
-                        setLiveMatches([newMatch, ...liveMatches]);
-                        setActiveLiveMatch(newMatch);
-                        setActiveSportServer("server1");
-                        setCustomSportStreamUrl("");
-                        setCustomSportChannelName("");
-                        setCustomSportGroupName("Premium Live Match");
-                        showToast(`Custom stream injected on Server 1: ${customSportChannelName}`, "success");
-                      }}
-                      className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-extrabold rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-red-500/15 cursor-pointer"
-                    >
-                      <span>Inject Scraped Stream Link 📡</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 🏟️ REAL-WORLD SOCCER LIVESCORE & STATS CENTER */}
-                <div className="bg-[#0b0c11] border border-white/10 rounded-3xl p-5 md:p-6 text-left space-y-4 shadow-2xl relative">
-                  <div className="flex items-center justify-between border-b border-white/5 pb-3">
-                    <div className="flex items-center space-x-2.5">
-                      <div className="p-2 bg-emerald-500/10 rounded-xl border border-emerald-500/20">
-                        <Activity className="w-5 h-5 text-emerald-400" />
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-sm text-white uppercase tracking-wider font-display">
-                          🏆 Real-World Soccer Livescore Center (Global Match Tracker)
-                        </h4>
-                        <p className="text-[10px] text-zinc-400 font-mono">Actual live sporting matches occurring in the real-world right now!</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] bg-emerald-600/20 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-mono font-black uppercase tracking-wider animate-pulse font-sans">
-                      ● LIVE UPDATE FEED
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Track real matches directly inside your custom portal. Below is a fully responsive global livescore feed from **ScoreAxis**, showing live minutes, real team lineups, red cards, goals, and upcoming league fixtures (Premier League, LaLiga, Serie A, AFCON, and more) as they progress in the real world:
-                  </p>
-
-                  <div className="w-full rounded-2xl overflow-hidden border border-white/5 bg-[#12131a] relative group shadow-xl">
-                    <iframe 
-                      src="https://www.scoreaxis.com/widget/live-matches?theme=dark&font=inter&logo=1&links=0" 
-                      style={{ width: "100%", border: "none" }} 
-                      height="585"
-                      title="Real-time Live Global Match Scores"
-                      className="transition-opacity"
-                    ></iframe>
-                  </div>
-
-                  <div className="text-[10.5px] text-zinc-500 font-mono flex items-center justify-between font-bold pt-1">
-                    <span>⚡ Provided by ScoreAxis Soccer World API</span>
-                    <span>Direct synchronicity checked • 2026 Season</span>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Right Column: Search, League Tabs & Standby Channels Selector */}
-              <div className="space-y-6">
-                
-                {/* Standby matches & Channels selector panel */}
-                <div className="bg-[#0b0c11] border border-white/5 rounded-3xl p-5 text-left space-y-4 shadow-xl">
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                      <h4 className="text-xs font-black font-display text-white uppercase tracking-wider">
-                        🏟️ Sports & TV Channel Hub
-                      </h4>
-                      <span className="text-[9px] bg-red-600/10 text-red-400 border border-red-500/15 px-2 py-0.5 rounded-lg font-mono font-black animate-pulse font-sans">
-                        {liveMatches.filter(m => m.status === "LIVE").length} WEB-STREAMS
-                      </span>
-                    </div>
-
-                    {/* Quick Live Tab search bar */}
-                    <div className="flex gap-2">
-                      <div className="relative flex-grow">
-                        <input
-                          type="text"
-                          placeholder="Type any sport (e.g. WWE, Cricket, Arsenal)..."
-                          value={liveSportSearch}
-                          onChange={(e) => setLiveSportSearch(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && liveSportSearch.trim()) {
-                              setSelectedSportLeague(liveSportSearch);
-                            }
-                          }}
-                          className="w-full bg-black border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500 font-sans"
-                        />
-                        {liveSportSearch && (
-                          <button
-                            onClick={() => {
-                              setLiveSportSearch("");
-                              setSelectedSportLeague("ALL");
-                            }}
-                            className="absolute right-2.5 top-2 text-zinc-500 hover:text-white text-xs cursor-pointer font-bold"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                      <button 
-                        onClick={() => {
-                          if (liveSportSearch.trim()) {
-                            setSelectedSportLeague(liveSportSearch);
-                          } else {
-                            showToast("Please type a sport, club, or league name first.", "warning");
-                          }
-                        }}
-                        className="px-3 py-2 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-extrabold text-[11px] rounded-xl uppercase transition-all shadow shrink-0 active:scale-95"
-                      >
-                        Scrape 📡
-                      </button>
-                    </div>
-
-                    {/* League & Category Filtering pills - Horizon scroll */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none text-[10px] whitespace-nowrap">
-                      {[
-                        { id: "ALL", label: "All Live Sports ⚽" },
-                        { id: "Cricket", label: "Cricket 🏏" },
-                        { id: "Football", label: "Football ⚽" },
-                        { id: "Basketball", label: "Basketball 🏀" },
-                        { id: "WWE", label: "WWE/UFC 🤼" },
-                        { id: "F1", label: "Formula 1 🏎️" },
-                        { id: "Rugby", label: "Rugby / NFL 🏉" },
-                        { id: "Tennis", label: "Tennis 🎾" },
-                        { id: "REPLAYS", label: "Match Replays ⏳" }
-                      ].map((item) => {
-                        const active = selectedSportLeague === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            onClick={() => {
-                              setSelectedSportLeague(item.id);
-                              console.log(`Activated live sport crawler: ${item.id}`);
-                            }}
-                            className={`px-3 py-1.5 rounded-full border transition-all cursor-pointer font-extrabold uppercase shrink-0 ${
-                              active 
-                                ? "bg-red-600 border-red-500/50 text-white shadow-sm font-black" 
-                                : "bg-neutral-900 border-white/5 hover:border-white/10 text-zinc-400 hover:text-white"
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Filtered Matches Sourced List */}
-                  <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1 font-sans">
-                    {isScrapingLive && (
-                      <div className="p-5 text-center bg-red-950/20 border border-red-500/20 rounded-2xl space-y-3 animate-pulse">
-                        <div className="w-6 h-6 border-2 border-red-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-                        <p className="text-[11px] font-mono text-red-400 font-bold uppercase tracking-wider">
-                          Scraping Live Web Links...
-                        </p>
-                      </div>
-                    )}
-                    {(() => {
-                      // Computes matched streams correctly!
-                      const filtered = liveMatches.filter((match) => {
-                        // Exclude standard 24/7 channels from the sports section to keep it clean, unless specified
-                        const isTv = match.isLiveTVChannel;
-                        if (isTv) return false;
-
-                        const isReplay = match.status === "FT";
-                        
-                        let matchesCategory = false;
-                        if (selectedSportLeague === "ALL") {
-                          matchesCategory = true;
-                        } else if (selectedSportLeague === "REPLAYS") {
-                          matchesCategory = isReplay;
-                        } else {
-                          // Match against league or team name
-                          const matchWord = selectedSportLeague.toLowerCase();
-                          matchesCategory = match.league.toLowerCase().includes(matchWord) || 
-                                            match.homeTeam.toLowerCase().includes(matchWord) || 
-                                            match.awayTeam.toLowerCase().includes(matchWord);
-                        }
-
-                        const matchesQuery = match.homeTeam.toLowerCase().includes(liveSportSearch.toLowerCase()) ||
-                                             match.awayTeam.toLowerCase().includes(liveSportSearch.toLowerCase()) ||
-                                             match.league.toLowerCase().includes(liveSportSearch.toLowerCase()) ||
-                                             (match.tvChannel && match.tvChannel.toLowerCase().includes(liveSportSearch.toLowerCase()));
-                        
-                        return matchesCategory && matchesQuery;
-                      });
-
-                      if (filtered.length === 0) {
-                        return (
-                          <div className="p-8 text-center bg-zinc-900/40 rounded-2xl border border-white/5 space-y-2 text-zinc-500">
-                            <Activity className="w-8 h-8 text-zinc-500 mx-auto" />
-                            <p className="text-xs font-bold uppercase tracking-wide">No stream nodes found</p>
-                            <p className="text-[11px]">Paste a custom m3u8 or web source using the input loader console!</p>
-                          </div>
-                        );
-                      }
-
-                      return filtered.map((match, idx) => {
-                        const isActive = activeLiveMatch?.id === match.id;
-                        const isTv = match.isLiveTVChannel;
-                        
-                        return (
-                          <div 
-                            key={`${match.id}-${idx}`}
-                            onClick={() => {
-                              setActiveLiveMatch(match);
-                              setActiveSportServer("server1");
-                              console.log(`Now playing stream index node: ${match.homeTeam}`);
-                            }}
-                            className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2.5 text-xs ${
-                              isActive 
-                                ? "bg-red-600/15 border-red-500/60 shadow-[0_0_15px_rgba(239,68,68,0.1)] scale-[1.01]" 
-                                : "bg-neutral-900/60 hover:bg-neutral-900 border-white/5 hover:border-white/10"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-[9px] text-zinc-400 font-mono font-bold tracking-tight uppercase">{match.league}</span>
-                              {match.status === "LIVE" ? (
-                                <span className="px-1.5 py-0.5 bg-red-600 text-white text-[8px] font-black uppercase rounded animate-pulse shadow flex items-center space-x-0.5">
-                                  <span className="w-1 h-1 bg-white rounded-full"></span>
-                                  <span>LIVE</span>
-                                </span>
-                              ) : (
-                                <span className="px-1.5 py-0.5 bg-zinc-800 text-zinc-400 text-[8px] font-mono uppercase rounded font-bold">
-                                  {match.status}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Team layouts / Channels names */}
-                            {isTv ? (
-                              <div className="flex items-center justify-between py-1">
-                                <div className="flex items-center space-x-2.5">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-7 h-7 rounded-lg object-cover border border-white/10 shadow" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
-                                  <div className="text-left">
-                                    <p className="font-extrabold text-white text-xs">{match.homeTeam} HD</p>
-                                    <p className="text-[9.5px] text-zinc-500 font-mono font-bold leading-tight uppercase">{match.awayTeam}</p>
-                                  </div>
-                                </div>
-                                <span className="text-[10px] uppercase font-mono bg-neutral-900/40 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full font-bold shrink-0">
-                                  24/7 TV
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-between gap-1.5">
-                                <div className="flex items-center space-x-1.5 max-w-[45%] truncate">
-                                  <img src={match.homeLogo} alt={match.homeTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
-                                  <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.homeTeam}</span>
-                                </div>
-                                
-                                <div className="flex items-center space-x-1 bg-black/60 px-2 py-0.5 rounded-lg text-[10.5px] font-mono font-black text-amber-400">
-                                  <span>{match.homeScore}</span>
-                                  <span className="text-zinc-500">:</span>
-                                  <span>{match.awayScore}</span>
-                                </div>
-
-                                <div className="flex items-center space-x-1.5 max-w-[45%] truncate justify-end">
-                                  <span className={`font-black truncate ${isActive ? "text-red-400" : "text-zinc-200"}`}>{match.awayTeam}</span>
-                                  <img src={match.awayLogo} alt={match.awayTeam} className="w-4.5 h-4.5 rounded-full object-cover border border-white/15 shrink-0" onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }} />
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="flex items-center justify-between text-[9.5px] text-zinc-500 font-mono pt-2 border-t border-white/5 font-extrabold">
-                              <span className="truncate max-w-[70%]">📡 {match.tvChannel ? match.tvChannel.split(" / ")[0] : "Sport Stream"}</span>
-                              <span className="text-white hover:underline shrink-0">
-                                🍿 Tune Stream 
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                </div>
-
-                {/* Streaming Help & Guide Card */}
-                <div className="bg-zinc-950 border border-white/5 rounded-3xl p-5 text-left space-y-4 shadow-xl">
-                  <div className="space-y-1 pb-2 border-b border-white/5">
-                    <h4 className="text-xs font-black font-display text-white uppercase tracking-wider flex items-center gap-1.5">
-                      💡 Stream Connectivity Guide
-                    </h4>
-                    <p className="text-[9px] text-zinc-400 font-mono uppercase tracking-wide">
-                      Resolve buffering or loading issues instantly
-                    </p>
-                  </div>
-
-                  <div className="space-y-3 font-sans text-xs text-zinc-300">
-                    <div className="space-y-1">
-                      <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 bg-red-500 rounded-full"></span>
-                        1. Buffering or Blank Screen?
-                      </p>
-                      <p className="text-[10.5px] leading-relaxed text-zinc-400 pl-3">
-                        Switch between scraper servers (Server 1 to 4) using the server switchboard. Some transponder relays are faster depending on your region.
-                      </p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
-                        2. Direct Iframe Sandbox Block?
-                      </p>
-                      <p className="text-[10.5px] leading-relaxed text-zinc-400 pl-3">
-                        Some premium sport channels restrict embedded play in secure sandbox environments. Click the <strong className="text-amber-400 font-extrabold">"Launch Standalone Theatre"</strong> link to stream in an isolated tab with full acceleration.
-                      </p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="font-extrabold text-white text-[11px] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
-                        3. Custom Streams Integration
-                      </p>
-                      <p className="text-[10.5px] leading-relaxed text-zinc-400 pl-3">
-                        If you have a direct M3U8, IPTV link, or YouTube streaming address, paste it into the Raw Scraper Injector console to watch it instantly in HD.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-              
-            </div>
-          </div>
-        )}
-
         {/* DEDICATED LIVE TV CHANNELS TAB */}
         {activeTab === "channels" && (() => {
           const fallbackChannels = [
@@ -13224,12 +11648,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   {activeChannel ? (
                     <div className="bg-[#0b0d16] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
                       <div className="relative aspect-video w-full bg-black border-b border-white/10">
-                        {isResolvingChannel && (
-                          <div className="absolute inset-0 z-30 bg-black/85 flex flex-col items-center justify-center gap-2">
-                            <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
-                            <p className="text-xs font-semibold text-zinc-200">Loading channel stream...</p>
-                          </div>
-                        )}
                         <div key={`${activeChannel.id || "chan"}-${activeStreamUrl}`} className="w-full h-full">
                           <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-amber-400" /></div>}>
                             <SportStreamPlayer
@@ -14180,7 +12598,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveLiveMatch(topMatch);
                               switchTabWithAnimation("football_center");
                             }}
                             className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-lg cursor-pointer transition-colors"
@@ -15127,8 +13544,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: isTvShow ? "tv" : "movie",
                                 rating: item.vote_average
                               });
@@ -15150,8 +13567,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handleOpenMediaDownload({
                                 id: String(item.id),
                                 tmdb_id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: isTvShow ? "tv" : "cartoon"
                               });
                             }}
@@ -15385,8 +13802,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: anime.id,
-                                title: anime.title || anime.name,
-                                poster_path: anime.poster_path,
+                                title: anime.title || anime.name || "Untitled",
+                                poster_path: anime.poster_path ?? undefined,
                                 media_type: isTvShow ? "tv" : "movie",
                                 rating: anime.vote_average
                               });
@@ -15408,8 +13825,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handleOpenMediaDownload({
                                 id: String(anime.id),
                                 tmdb_id: anime.id,
-                                title: anime.title || anime.name,
-                                poster_path: anime.poster_path,
+                                title: anime.title || anime.name || "Untitled",
+                                poster_path: anime.poster_path ?? undefined,
                                 media_type: isTvShow ? "tv" : "anime"
                               });
                             }}
@@ -15793,8 +14210,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: "tv",
                                 rating: item.vote_average
                               });
@@ -15958,8 +14375,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: "movie",
                                 rating: item.vote_average
                               });
@@ -15981,8 +14398,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               handleOpenMediaDownload({
                                 id: String(item.id),
                                 tmdb_id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: "short_films"
                               });
                             }}
@@ -16208,8 +14625,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                               e.stopPropagation();
                               handleToggleTrack({
                                 id: item.id,
-                                title: item.title || item.name,
-                                poster_path: item.poster_path,
+                                title: item.title || item.name || "Untitled",
+                                poster_path: item.poster_path ?? undefined,
                                 media_type: isTvShow ? "tv" : "movie",
                                 rating: item.vote_average
                               });
@@ -17943,7 +16360,6 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       {liveMetrics.sessionsList
                         .filter(session => session.lastActiveAt && ((Date.now() - new Date(session.lastActiveAt).getTime()) <= 120000))
                         .map((session, sIdx) => {
-                          const isOnline = true;
                           const activeTabLabel = String(session.activeTab || "movies").toUpperCase();
                           const isSelected = selectedVisitorHistoryUser?.visitorId === session.visitorId;
                           
@@ -18650,7 +17066,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveTab("social");
+                      setActiveTab("sync");
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
                     className="min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg flex items-center space-x-1.5"
@@ -19773,11 +18189,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <button
                       onClick={() => {
                         handleOpenMediaDownload({
-                          title: selectedMovie.title || selectedMovie.name,
+                          title: selectedMovie.title || selectedMovie.name || "Untitled",
                           media_type: 'movie',
                           imdb_id: selectedMovie.imdb_id || (movieDetails?.id === selectedMovie?.id ? movieDetails?.imdb_id : undefined),
                           tmdb_id: selectedMovie.id,
-                          poster_path: selectedMovie.poster_path,
+                          poster_path: selectedMovie.poster_path ?? undefined,
                           video_url: selectedMovie.videoUrl
                         });
                       }}
@@ -19874,8 +18290,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           id: String(selectedMovie.id),
                           tmdb_id: selectedMovie.id,
                           imdb_id: (selectedMovie as any).imdb_id,
-                          title: selectedMovie.title,
-                          poster_path: selectedMovie.poster_path,
+                          title: selectedMovie.title || selectedMovie.name || "Untitled",
+                          poster_path: selectedMovie.poster_path ?? undefined,
                           media_type: "movie"
                         })}
                         className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-amber-500 hover:from-emerald-500 hover:to-amber-500 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg"
@@ -20317,11 +18733,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     }}
                     onDownloadEpisode={(season, episode) => {
                       handleOpenMediaDownload({
-                        title: selectedTvShow.name || selectedTvShow.title,
+                        title: selectedTvShow.name || selectedTvShow.title || "Untitled",
                         media_type: "tv",
                         imdb_id: selectedTvShow.imdb_id || tvDetails?.external_ids?.imdb_id || tvDetails?.imdb_id,
                         tmdb_id: selectedTvShow.id,
-                        poster_path: selectedTvShow.poster_path,
+                        poster_path: selectedTvShow.poster_path ?? undefined,
                         season: season,
                         episode: episode
                       });
@@ -20355,11 +18771,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <button
                       onClick={() => {
                         handleOpenMediaDownload({
-                          title: selectedTvShow.name || selectedTvShow.title,
+                          title: selectedTvShow.name || selectedTvShow.title || "Untitled",
                           media_type: 'tv',
                           imdb_id: selectedTvShow.imdb_id,
                           tmdb_id: selectedTvShow.id,
-                          poster_path: selectedTvShow.poster_path,
+                          poster_path: selectedTvShow.poster_path ?? undefined,
                           season: selectedSeason,
                           episode: selectedEpisode
                         });
@@ -20828,7 +19244,6 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="flex items-center space-x-2">
                 <button
                   onClick={() => {
-                    const isAlreadyAlerted = pendingAlerts.includes(activeEpisodesScheduleItem.id);
                     handleToggleAlert(activeEpisodesScheduleItem.id, activeEpisodesScheduleItem.title);
                   }}
                   className={`px-4 py-1.5 font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer active:scale-95 ${
@@ -22411,7 +20826,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 Invite friends, family, and partners to stream blockbuster movies, live sports &amp; football matches, TV series, anime, and high-quality VIP music directly on their devices!
               </p>
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 text-left leading-relaxed">
-                <strong className="text-amber-300">Sharing Tip:</strong> Share <strong className="text-white">https://movie-arena-49uc.onrender.com</strong> or scan the QR code below, and advise friends to open it in <strong>Chrome or Safari</strong> rather than WhatsApp/Instagram&apos;s mini-browser.
+                <strong className="text-amber-300">Sharing Tip:</strong> Share <strong className="text-white">{getSharedOrigin()}</strong> or scan the QR code below, and advise friends to open it in <strong>Chrome or Safari</strong> rather than WhatsApp/Instagram&apos;s mini-browser.
               </div>
             </div>
 
@@ -22419,7 +20834,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             <div className="space-y-4">
               
               {/* Option 1: Direct Mobile Share Trigger */}
-              {typeof navigator !== "undefined" && navigator.share && (
+              {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
                 <button 
                   onClick={handleNativeShare}
                   className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-500 hover:from-amber-500 hover:to-amber-500 text-white text-xs font-bold uppercase rounded-xl shadow-lg shadow-amber-500/15 transition-all cursor-pointer flex items-center justify-center space-x-2 border border-amber-500/20"

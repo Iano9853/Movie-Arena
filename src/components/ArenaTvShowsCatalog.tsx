@@ -1,4 +1,3 @@
-import React from "react";
 import KidsTvShowCatalog from "./KidsTvShowCatalog";
 import { NICKELODEON_SHOWS, TvShowItem } from "../data/nickelodeonShowsData";
 

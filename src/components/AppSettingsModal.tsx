@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
-  X, Languages, Check, Sliders, Film, Sparkles, Server, 
-  Tv, Volume2, Globe, Shield, Info, Sun, Moon, Zap, 
-  Subtitles, Gauge, BatteryCharging, LayoutGrid, VolumeX, Eye, Briefcase, Wifi
+  X, Check, Sliders, Film, Sparkles, Server, 
+  Tv, Volume2, Globe, Shield, Sun, Moon, Zap, 
+  Subtitles, Gauge, BatteryCharging, LayoutGrid, Eye, Briefcase, Wifi
 } from "lucide-react";
 import { SUPPORTED_LANGUAGES, LanguageOption, getTranslation } from "../translations";
 import { STREAMING_SERVERS, normalizeServerId } from "../lib/streamingServers";

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { Volume2, VolumeX, SkipForward, Film, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
+import { Volume2, VolumeX, SkipForward, Film } from "lucide-react";
 import { safeGetStorage, safeSetStorage } from "../lib/safeWeb";
 
 interface ArenaIntroAnimationProps {

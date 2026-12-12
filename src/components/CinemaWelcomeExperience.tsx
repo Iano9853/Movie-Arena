@@ -1,18 +1,15 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Film, 
   Sparkles, 
   Crown, 
-  Zap, 
   Tv, 
   Volume2, 
   VolumeX, 
   Play, 
-  CheckCircle2, 
   Award,
-  ChevronRight,
-  Clapperboard
+  ChevronRight
 } from "lucide-react";
 
 interface CinemaWelcomeExperienceProps {

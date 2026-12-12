@@ -85,7 +85,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
             onToggleTrack({
               id: movie.id,
               title: displayTitle,
-              poster_path: movie.poster_path,
+              poster_path: movie.poster_path ?? undefined,
               media_type: isTvItem ? "tv" : "movie",
               rating: movie.vote_average
             });
@@ -109,7 +109,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
               id: String(movie.id),
               tmdb_id: movie.id,
               title: displayTitle,
-              poster_path: movie.poster_path,
+              poster_path: movie.poster_path ?? undefined,
               media_type: isTvItem ? "tv" : "movie"
             });
           }}

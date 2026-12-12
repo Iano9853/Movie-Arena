@@ -631,7 +631,7 @@ export default function ArenaChannelPlayer({
     const hrs = Math.floor(safe / 3600);
     const mins = Math.floor((safe % 3600) / 60);
     const secs = safe % 60;
-    const parts = [];
+    const parts: string[] = [];
     if (hrs > 0) parts.push(hrs.toString().padStart(2, "0"));
     parts.push(mins.toString().padStart(2, "0"));
     parts.push(secs.toString().padStart(2, "0"));

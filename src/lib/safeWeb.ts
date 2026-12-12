@@ -7,7 +7,7 @@ import {
   getRedirectResult,
 } from "firebase/auth";
 
-export const PUBLIC_SHARE_URL = "https://movie-arena-49uc.onrender.com";
+export const PUBLIC_SHARE_URL = "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
 
 export const DEFAULT_APP_ORIGIN = PUBLIC_SHARE_URL;
 

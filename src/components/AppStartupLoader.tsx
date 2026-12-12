@@ -1,4 +1,3 @@
-import React from "react";
 import Cinematic3DStartupIntro from "./Cinematic3DStartupIntro";
 
 interface AppStartupLoaderProps {

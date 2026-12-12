@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   User as UserIcon, 
   Lock, 
   Eye, 
   EyeOff, 
-  Mail, 
-  Phone, 
   LogOut, 
   Plus, 
   Trash, 
@@ -17,7 +15,6 @@ import {
   Flame, 
   Upload, 
   MessageSquare, 
-  Tv, 
   Link, 
   AlertTriangle, 
   Bot, 
@@ -28,7 +25,6 @@ import {
   X, 
   FileCode,
   CheckCircle,
-  HelpCircle,
   FolderHeart
 } from "lucide-react";
 import { auth, db, googleProvider } from "../lib/firebase";
@@ -38,7 +34,6 @@ import {
   signOut, 
   sendPasswordResetEmail,
   sendEmailVerification,
-  updatePassword,
   updateProfile,
   onAuthStateChanged
 } from "firebase/auth";
@@ -50,30 +45,23 @@ import {
   updateDoc, 
   collection, 
   addDoc, 
-  getDocs, 
   onSnapshot, 
   query, 
-  where, 
-  deleteDoc, 
-  serverTimestamp, 
-  arrayUnion, 
-  arrayRemove,
-  orderBy,
-  limit
+  where
 } from "firebase/firestore";
 import { logFirestoreError, OperationType } from "../lib/firebaseErrors";
-import { UserProfile, Playlist, MoviePlaylist, CouplingRoom, PaymentVerification, SupportTicket, Song, Movie, LocalMovie } from "../types";
+import { UserProfile, Playlist, MoviePlaylist, CouplingRoom, PaymentVerification, SupportTicket, Song } from "../types";
 
 interface FirebaseHubProps {
   onPlaySong: (song: Song) => void;
-  onPlayMovie: (movie: any) => void;
-  songsList: Song[];
+  onPlayMovie?: (movie: any) => void;
+  songsList?: Song[];
   moviesList: any[];
   onProfileSync?: (profile: UserProfile | null) => void;
   showInlineAuthOnly?: boolean;
 }
 
-export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, moviesList, onProfileSync, showInlineAuthOnly }: FirebaseHubProps) {
+export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, showInlineAuthOnly }: FirebaseHubProps) {
   // Authentication states
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -105,8 +93,7 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
   // Playlists States
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
-  const [moviePlaylists, setMoviePlaylists] = useState<MoviePlaylist[]>([]);
-  const [newMoviePlaylistName, setNewMoviePlaylistName] = useState("");
+  const [, setMoviePlaylists] = useState<MoviePlaylist[]>([]);
 
   // MPESA Screenshots and Payment
   const [amountPaid, setAmountPaid] = useState("250");
@@ -114,7 +101,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
   const [isUploadingPayment, setIsUploadingPayment] = useState(false);
 
   // Coupling State
-  const [rooms, setRooms] = useState<CouplingRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState<CouplingRoom | null>(null);
   const [joiningRoomId, setJoiningRoomId] = useState("");
   const [selectedHostMovie, setSelectedHostMovie] = useState<any>(null);
@@ -186,9 +172,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
 
-  // Sync Timer for rooms
-  const syncTimerRef = useRef<any>(null);
-
   // Current logged in user profile sync listener
   useEffect(() => {
     let activeUnsubs: Array<() => void> = [];
@@ -212,7 +195,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           changeProfileAndSync(null);
           setPlaylists([]);
           setMoviePlaylists([]);
-          setRooms([]);
           setTickets([]);
           return;
         }
@@ -220,6 +202,9 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
         // Enforce verified admin claim logic
         const emailLower = currUser.email?.toLowerCase() || "";
         const isAdminAccount = currUser.emailVerified && (emailLower === "mutindiian16@gmail.com" || emailLower === "mutinditechnologies@gmail.com");
+        if (isAdminAccount) {
+          try { await currUser.getIdToken(true); } catch {}
+        }
         const userRef = doc(db, "users", currUser.uid);
         
         // Check and update device session limit safely ONCE upon login
@@ -247,12 +232,15 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
         const unsubDoc = onSnapshot(userRef, (snap) => {
           if (snap.exists()) {
             const data = snap.data() as UserProfile;
-            changeProfileAndSync({ ...data, uid: currUser.uid });
+            if (isAdminAccount && data.role !== "admin") {
+              updateDoc(userRef, { role: "admin", status: "active" }).catch(() => {});
+            }
+            changeProfileAndSync({ ...data, uid: currUser.uid, role: isAdminAccount ? "admin" : data.role });
             setPlaylists(data.playlists || []);
             setMoviePlaylists(data.moviePlaylists || []);
           } else {
             // Document does not exist yet (create default profile)
-            const resolvedRole = isAdminAccount ? "admin" : signupRole;
+            const resolvedRole = isAdminAccount ? "admin" : (signupRole === "employee" ? "employee" : "customer");
             const newProfile: UserProfile = {
               uid: currUser.uid,
               fullName: currUser.displayName || "Movie Arena Streamer",
@@ -277,15 +265,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           setDbError("Database is registering or is offline. Offline listening and anonymous modes remain fully functional!");
         });
 
-        // Load active Room List with robust error handler
-        const unsubRooms = onSnapshot(query(collection(db, "rooms"), orderBy("updatedAt", "desc"), limit(20)), (snap) => {
-          const list: CouplingRoom[] = [];
-          snap.forEach((d) => list.push({ id: d.id, ...d.data() } as CouplingRoom));
-          setRooms(list);
-        }, (err) => {
-          logFirestoreError(err, OperationType.LIST, "rooms");
-        });
-
         // Load User tickets with robust error handler
         const unsubTickets = onSnapshot(
           query(collection(db, "support"), where("userUid", "==", currUser.uid)),
@@ -299,13 +278,12 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
           }
         );
 
-        activeUnsubs.push(unsubDoc, unsubRooms, unsubTickets);
+        activeUnsubs.push(unsubDoc, unsubTickets);
       } else {
         setUser(null);
         changeProfileAndSync(null);
         setPlaylists([]);
         setMoviePlaylists([]);
-        setRooms([]);
         setTickets([]);
       }
     });
@@ -423,20 +401,21 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
         console.warn("Verification email notice:", verErr);
       }
 
-      // Generate customized code for staff
-      const generatedCode = signupRole === "employee" ? `ARENA-STAFF-${Math.random().toString(36).substring(2,6).toUpperCase()}` : "";
+      // Generate customized code for staff (never write role: "admin" before email verification)
+      const assignedRole = signupRole === "employee" ? "employee" : "customer";
+      const generatedCode = assignedRole === "employee" ? `ARENA-STAFF-${Math.random().toString(36).substring(2,6).toUpperCase()}` : "";
 
       const defaultProfile: UserProfile = {
         uid: currUser.uid,
         fullName: fullName.trim() || "VIP Guest",
         email: cleanEmail,
         phone: phone,
-        role: signupRole,
+        role: assignedRole,
         subscriptionType: "trial",
-        status: signupRole === "employee" ? "pending_approval" : "active",
+        status: assignedRole === "employee" ? "pending_approval" : "active",
         trialExpiry: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
         premiumExpiry: "",
-        points: signupRole === "employee" ? 0 : 20,
+        points: assignedRole === "employee" ? 0 : 20,
         referralCode: generatedCode,
         referredBy: referralCode || "",
         playlists: [],
@@ -601,50 +580,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
     setNewPlaylistName("");
   };
 
-  const handleCreateMoviePlaylist = async () => {
-    if (!profile) return;
-    if (moviePlaylists.length >= 3) {
-      setError("Maximum of 3 custom movie lists is supported.");
-      return;
-    }
-    if (!newMoviePlaylistName.trim()) return;
-
-    const updated = [...moviePlaylists, { id: Math.random().toString(36).substring(5), name: newMoviePlaylistName, movies: [] }];
-    await updateDoc(doc(db, "users", profile.uid), { moviePlaylists: updated });
-    setNewMoviePlaylistName("");
-  };
-
-  // Playlists Modification
-  const handleAddSongToPlaylist = async (playlistId: string, song: Song) => {
-    if (!profile) return;
-    const target = playlists.find(p => p.id === playlistId);
-    if (target && target.songs.length >= 250) {
-      setError("Each music playlist is capped at 250 songs.");
-      return;
-    }
-    const updated = playlists.map(p => {
-      if (p.id === playlistId) {
-        const index = p.songs.findIndex(s => s.id === song.id);
-        if (index === -1) {
-          return { ...p, songs: [...p.songs, song] };
-        }
-      }
-      return p;
-    });
-    await updateDoc(doc(db, "users", profile.uid), { playlists: updated });
-  };
-
-  const handleRemoveSongFromPlaylist = async (playlistId: string, songId: string) => {
-    if (!profile) return;
-    const updated = playlists.map(p => {
-      if (p.id === playlistId) {
-        return { ...p, songs: p.songs.filter(s => s.id !== songId) };
-      }
-      return p;
-    });
-    await updateDoc(doc(db, "users", profile.uid), { playlists: updated });
-  };
-
   const handleDeletePlaylist = async (playlistId: string) => {
     if (!profile) return;
     const updated = playlists.filter(p => p.id !== playlistId);
@@ -713,15 +648,6 @@ export default function FirebaseHub({ onPlaySong, onPlayMovie, songsList, movies
 
   const handleLeaveRoom = () => {
     setActiveRoom(null);
-  };
-
-  const handleSyncStateObj = async (isPlaying: boolean, time: number) => {
-    if (!activeRoom || activeRoom.hostUid !== profile?.uid) return;
-    await updateDoc(doc(db, "rooms", activeRoom.id), {
-      playbackState: isPlaying ? "playing" : "paused",
-      currentTime: time,
-      updatedAt: new Date().toISOString()
-    });
   };
 
   // Support Tickets Complaining and Gemini AI Auto-Responses

@@ -449,14 +449,14 @@ app.use((req, res, next) => {
 });
 
 // PWA Headers & Service Worker Scope Authorization (prevent stale HTML/SW/manifest caches across devices)
-app.get("/manifest.json", (req, res, next) => {
+app.get("/manifest.json", (_req, res, next) => {
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
 });
-app.get("/sw.js", (req, res, next) => {
+app.get("/sw.js", (_req, res, next) => {
   res.setHeader("Service-Worker-Allowed", "/");
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
@@ -564,8 +564,6 @@ function isSafePublicUrl(urlStr: string): boolean {
   }
 }
 
-const isValidPublicUrl = isSafePublicUrl;
-
 async function assertSafeExternalUrl(urlStr: string): Promise<URL | null> {
   if (!isSafePublicUrl(urlStr)) return null;
   const parsed = new URL(urlStr.trim());
@@ -667,9 +665,66 @@ interface SyncRoomState {
   connectedDeviceName?: string;
 }
 
-const syncRooms = new Map<string, SyncRoomState>();
+const ROOM_DATA_DIR = path.join(process.cwd(), "data");
+const SYNC_ROOMS_FILE = path.join(ROOM_DATA_DIR, "tv_sync_rooms.json");
+const SOCIAL_ROOMS_FILE = path.join(ROOM_DATA_DIR, "social_rooms.json");
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+
+function loadPersistedRoomMap<T>(filePath: string, getTimestamp: (v: T) => number): Map<string, T> {
+  const out = new Map<string, T>();
+  try {
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const cutoff = Date.now() - ROOM_TTL_MS;
+        for (const [k, v] of Object.entries(parsed)) {
+          if (ROOM_ID_REGEX.test(k) && v && typeof v === "object") {
+            const ts = getTimestamp(v as T);
+            if (!ts || ts >= cutoff) {
+              out.set(k, v as T);
+            }
+          }
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn(`[Room Persistence Load Warning (${path.basename(filePath)})]:`, err?.message || err);
+  }
+  return out;
+}
+
+const persistTimers = new Map<string, NodeJS.Timeout>();
+function schedulePersistRoomMap<T>(filePath: string, map: Map<string, T>, getTimestamp: (v: T) => number) {
+  const existingTimer = persistTimers.get(filePath);
+  if (existingTimer) clearTimeout(existingTimer);
+  const timer = setTimeout(async () => {
+    persistTimers.delete(filePath);
+    try {
+      await fs.promises.mkdir(ROOM_DATA_DIR, { recursive: true });
+      const cutoff = Date.now() - ROOM_TTL_MS;
+      const obj: Record<string, T> = {};
+      for (const [k, v] of map.entries()) {
+        const ts = getTimestamp(v);
+        if (!ts || ts >= cutoff) {
+          obj[k] = v;
+        } else {
+          map.delete(k);
+        }
+      }
+      const tmpPath = `${filePath}.${process.pid}.tmp`;
+      await fs.promises.writeFile(tmpPath, JSON.stringify(obj), "utf8");
+      await fs.promises.rename(tmpPath, filePath);
+    } catch (err: any) {
+      console.warn(`[Room Persistence Save Warning (${path.basename(filePath)})]:`, err?.message || err);
+    }
+  }, 400);
+  timer.unref?.();
+  persistTimers.set(filePath, timer);
+}
 
 const ROOM_ID_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
+const syncRooms = loadPersistedRoomMap<SyncRoomState>(SYNC_ROOMS_FILE, (v) => v?.lastUpdated || 0);
 
 // GET /api/sync/poll/:room (Open to paired Smart TV browsers & phone remotes using the 6-digit PIN)
 app.get("/api/sync/poll/:room", (req, res) => {
@@ -679,8 +734,10 @@ app.get("/api/sync/poll/:room", (req, res) => {
   }
   const isTvPing = req.query.tv === "1" || req.query.tv === "true";
   let state = syncRooms.get(room);
+  let shouldPersist = false;
 
   if (isTvPing) {
+    const now = Date.now();
     if (!state) {
       if (syncRooms.size >= 1000) {
         const oldestKey = syncRooms.keys().next().value;
@@ -691,16 +748,25 @@ app.get("/api/sync/poll/:room", (req, res) => {
         activeMedia: null,
         playbackState: "paused",
         currentTime: 0,
-        lastUpdated: Date.now(),
+        lastUpdated: now,
         tvActive: true,
-        tvLastSeen: Date.now(),
+        tvLastSeen: now,
         remoteConnected: false
       };
+      shouldPersist = true;
     } else {
+      const prevPing = state.tvLastSeen || 0;
       state.tvActive = true;
-      state.tvLastSeen = Date.now();
+      state.tvLastSeen = now;
+      if (now - prevPing > 60000) {
+        state.lastUpdated = now;
+        shouldPersist = true;
+      }
     }
     syncRooms.set(room, state);
+    if (shouldPersist) {
+      schedulePersistRoomMap(SYNC_ROOMS_FILE, syncRooms, (v) => v?.lastUpdated || 0);
+    }
   }
 
   const responseState: SyncRoomState = state
@@ -779,6 +845,7 @@ app.post("/api/sync/action", (req, res) => {
   existing.lastUpdated = Date.now();
 
   syncRooms.set(cleanRoom, existing);
+  schedulePersistRoomMap(SYNC_ROOMS_FILE, syncRooms, (v) => v?.lastUpdated || 0);
   res.json({ success: true, state: existing });
 });
 
@@ -1399,11 +1466,6 @@ const getYoutubeApiKeys = (): string[] => {
   const filteredList = Array.from(new Set(list)).filter(key => !quotaExceededKeys.has(key));
   return filteredList;
 };
-const getYoutubeApiKey = () => {
-  const keys = getYoutubeApiKeys();
-  return keys[0] || "";
-};
-const isYouTubeConfigured = () => getYoutubeApiKeys().length > 0;
 
 function isAsianOrAnime(item: any): boolean {
   if (!item) return false;
@@ -1699,7 +1761,7 @@ function normalizeSearchQuery(query: any): string {
 }
 
 // Health check endpoint
-app.get("/api/health", (req, res) => {
+app.get("/api/health", (_req, res) => {
   return res.json({ status: "ok", service: "movie-arena", timestamp: new Date().toISOString() });
 });
 
@@ -1725,14 +1787,16 @@ interface StreamNodeStatus {
   reason: string;
 }
 
-let cachedStreamHealth: {
+interface StreamHealthSnapshot {
   checkedAt: string;
   checkedAtMs: number;
   onlineCount: number;
   total: number;
   servers: Record<string, StreamNodeStatus>;
-} | null = null;
-let pendingStreamProbe: Promise<typeof cachedStreamHealth> | null = null;
+}
+
+let cachedStreamHealth: StreamHealthSnapshot | null = null;
+let pendingStreamProbe: Promise<StreamHealthSnapshot> | null = null;
 
 async function probeAllStreamServers() {
   const results = await Promise.all(
@@ -4048,7 +4112,7 @@ app.get("/api/movies/popular", async (req, res) => {
       const popularData = await popularRes.json();
       const trendingData = await trendingRes.json();
       
-      const combined = [];
+      const combined: any[] = [];
       const popularResults = popularData.results || [];
       const trendingResults = trendingData.results || [];
       
@@ -4081,7 +4145,7 @@ app.get("/api/movies/popular", async (req, res) => {
   }
 });
 
-app.get("/api/movies/upcoming", async (req, res) => {
+app.get("/api/movies/upcoming", async (_req, res) => {
   try {
     const curatedUpcoming = [
       {
@@ -5232,7 +5296,7 @@ app.get("/api/tv/popular", async (req, res) => {
       const popularData = await popularRes.json();
       const trendingData = await trendingRes.json();
       
-      const combined = [];
+      const combined: any[] = [];
       const popularResults = popularData.results || [];
       const trendingResults = trendingData.results || [];
       
@@ -5959,51 +6023,6 @@ app.get("/api/music/search", async (req, res) => {
     return res.status(500).json({ error: "Unable to process request right now." });
   }
 });
-
-// Cache store for default scraped DJ Afro movies so DJ hub has a huge library on load
-let defaultDjMoviesCache: any[] = [];
-let defaultDjMoviesLastFetched = 0;
-
-async function getOrFetchDefaultDjMovies(): Promise<any[]> {
-  const now = Date.now();
-  // Cache for 1 hour
-  if (defaultDjMoviesCache.length > 0 && (now - defaultDjMoviesLastFetched) < 3600000) {
-    return defaultDjMoviesCache;
-  }
-
-  const queries = [
-    "DJ Afro Swahili full movie",
-    "DJ Smith Swahili Kihindi movie",
-    "DJ Afro Karate movie",
-    "DJ Migo Swahili action movie",
-    "DJ Afro comedy Swahili movie",
-    "DJ Young Swahili movie"
-  ];
-
-  const aggregated: any[] = [];
-  const existingIds = new Set<string>();
-
-  for (const q of queries) {
-    try {
-      const scraped = await scrapeYoutubeSearch(q);
-      for (const item of scraped) {
-        if (!existingIds.has(item.youtubeId)) {
-          existingIds.add(item.youtubeId);
-          aggregated.push(item);
-        }
-      }
-    } catch (e) {
-      console.warn(`Error fetching default DJ movies for "${q}":`, e);
-    }
-  }
-
-  if (aggregated.length > 0) {
-    defaultDjMoviesCache = aggregated;
-    defaultDjMoviesLastFetched = now;
-  }
-
-  return defaultDjMoviesCache;
-}
 
 // Categorized query seeds for multi-page DJ movie loading
 const DJ_GENRE_PAGE_QUERIES: Record<string, string[][]> = {
@@ -6825,7 +6844,7 @@ app.post("/api/ai/recommendations", requireFirebaseAuth, async (req, res) => {
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://moviearena.app",
+            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
             "X-Title": "Movie Arena AI"
           },
           body: JSON.stringify({
@@ -7789,7 +7808,7 @@ const APP_SEMVER = "2.8.0";
 const APP_BUILD_TIME = new Date().toISOString();
 
 // System Version Endpoint for In-App Live Updates
-app.get("/api/system/version", (req, res) => {
+app.get("/api/system/version", (_req, res) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
@@ -9406,7 +9425,7 @@ const generate4DigitCode = () => {
 };
 
 // 1. Authenticate with PesaPal v3
-app.post("/api/pesapal/authenticate", requireFirebaseAuth, async (req, res) => {
+app.post("/api/pesapal/authenticate", requireFirebaseAuth, async (_req, res) => {
   if (!PESAPAL_CONSUMER_KEY || !PESAPAL_CONSUMER_SECRET) {
     return res.json({
       success: true,
@@ -9538,7 +9557,7 @@ app.post("/api/pesapal/submit-mpesa-code", requireFirebaseAuth, async (req, res)
 });
 
 // 4. Get all payment activations for Admin Dashboard (Admin-only)
-app.get("/api/pesapal/activations", requireAdminAuth, (req, res) => {
+app.get("/api/pesapal/activations", requireAdminAuth, (_req, res) => {
   return res.json({
     success: true,
     activations: pesapalActivationsDb,
@@ -9947,7 +9966,7 @@ Example response:
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://moviearena.app",
+            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
             "X-Title": "Movie Arena AI"
           },
           body: JSON.stringify({
@@ -10206,7 +10225,7 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
 });
 
 // Admin System Code Archiving and Backup Endpoint (Protected strictly with verified Administrator Authorization Guard)
-app.get("/api/admin/download-code", requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+app.get("/api/admin/download-code", requireFirebaseAuth, requireAdminAuth, async (_req, res) => {
   const archivePath = path.join("/tmp", "movie_arena_code.zip");
 
   // Exclude node_modules, dist, .git, user payment data, secrets (.env*), and private keys using argument arrays (no shell invocation)
@@ -10308,7 +10327,7 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://moviearena.app",
+            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
             "X-Title": "Movie Arena AI Support"
           },
           body: JSON.stringify({
@@ -10352,7 +10371,7 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
 // ==========================================
 
 function sanitizeVerificationLink(rawUrl: unknown, fallbackOrigin: string): string {
-  const defaultOrigin = process.env.APP_URL || "https://movie-arena-49uc.onrender.com";
+  const defaultOrigin = process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
   const trustedOrigins = new Set<string>();
   for (const candidate of [fallbackOrigin, defaultOrigin, "https://project-a9b1b3f1-a8af-4833-a9f.firebaseapp.com"]) {
     try {
@@ -10388,7 +10407,7 @@ function buildBrandedHtmlEmail(options: {
   const recipientEmail = escapeHtml(String(options.recipientEmail || ""));
   const rawVerificationUrl = sanitizeVerificationLink(
     options.verificationUrl,
-    options.appUrl || process.env.APP_URL || "https://movie-arena-49uc.onrender.com"
+    options.appUrl || process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"
   );
   const verificationUrl = escapeHtml(rawVerificationUrl);
   const currentYear = new Date().getFullYear();
@@ -10690,13 +10709,6 @@ app.post("/api/auth/send-verification-email", requireFirebaseAuth, async (req, r
 
 
 // ==========================================
-// 📡 SPORTS & IPTV REAL-TIME SCRAPERS (NEW)
-// ==========================================
-
-let lastIptvFetch = 0;
-let cachedIptvChannels: any[] = [];
-
-// ==========================================
 // 📡 STABLE PREMIUM WORLDWIDE MATCH PLAYLISTS & fallback SEEDS
 // ==========================================
 const BULLETPROOF_CHANNELS: any[] = [
@@ -10751,7 +10763,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ntv_kenya",
     name: "NTV Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg",
     category: "News",
     country: "KE",
@@ -10767,7 +10779,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "kameme_tv_ke",
     name: "Kameme TV Kenya (24/7 Direct HD)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8",
     category: "News",
     country: "KE",
@@ -10817,7 +10829,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ktn_news_ke",
     name: "KTN News Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCKVsdeoHExltrWMuK0hOWmg",
     category: "News",
     country: "KE",
@@ -10831,7 +10843,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ramogi_tv_ke",
     name: "Ramogi TV Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://citizen.digital/tv/ramogi-tv-13",
     category: "News",
     country: "KE",
@@ -10847,7 +10859,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "tv47_kenya",
     name: "TV47 Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC_zA9UIWE1fB-jfFk_DBSYw",
     category: "News",
     country: "KE",
@@ -10861,7 +10873,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "kbc_channel1_ke",
     name: "KBC Channel 1 Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCc7N_foXM1R7SDHbS3iackQ",
     category: "News",
     country: "KE",
@@ -10877,7 +10889,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bbc_news_world",
     name: "BBC News World HD",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8",
     category: "News",
     country: "UK",
@@ -10890,7 +10902,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sky_news_world",
     name: "Sky News Live HD",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://skynewsau-live.akamaized.net/hls/live/2002689/skynewsau-extra1/master.m3u8",
     category: "News",
     country: "UK",
@@ -10903,7 +10915,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "france_24_eng",
     name: "France 24 English 1080p",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8",
     category: "News",
     country: "FR",
@@ -10916,7 +10928,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "al_jazeera_eng",
     name: "Al Jazeera English 1080p",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8",
     category: "News",
     country: "INT",
@@ -10929,7 +10941,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "dw_news_english",
     name: "DW News English 1080p",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01644-amg01644c1-amgplt0343.playout.now3.amagi.tv/ts-eu-w1-n2/playlist/amg01644-amg01644c1-amgplt0343/playlist.m3u8",
     category: "News",
     country: "DE",
@@ -10942,7 +10954,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bloomberg_tv_live",
     name: "Bloomberg Originals 1080p",
     group: "Finance & Business",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://86fdc85a.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfQmxvb21iZXJnT3JpZ2luYWxzX0hMUw/playlist.m3u8",
     category: "News",
     country: "US",
@@ -10955,7 +10967,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cnbc_uk_live",
     name: "CNBC UK Business Live",
     group: "Finance & Business",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01079-nbcuuk-amg01079c2-samsung-gb-1258.playouts.now.amagi.tv/playlist.m3u8",
     category: "News",
     country: "UK",
@@ -10968,7 +10980,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "gb_news_uk_live",
     name: "GB News Live UK",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01076-lightningintern-gbnewsau-samsungau-et7fz.amagi.tv/playlist/amg01076-lightningintern-gbnewsau-samsungau/playlist.m3u8",
     category: "News",
     country: "UK",
@@ -10980,7 +10992,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "scripps_news_us",
     name: "Scripps News USA HD",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://content.uplynk.com/channel/4bb4901b934c4e029fd4c1abfc766c37.m3u8",
     category: "News",
     country: "US",
@@ -10992,7 +11004,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cna_asia_news",
     name: "CNA Asia English News",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index.m3u8",
     category: "News",
     country: "INT",
@@ -11004,7 +11016,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ln24sa_south_africa",
     name: "LN24SA South Africa 1080p",
     group: "Africa Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cdnstack.internetmultimediaonline.org/ln24/ln24.stream/playlist.m3u8",
     category: "News",
     country: "ZA",
@@ -11016,7 +11028,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "news_central_nigeria",
     name: "News Central Nigeria HD",
     group: "Africa Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://wf.newscentral.ng:8443/hls/stream.m3u8",
     category: "News",
     country: "NG",
@@ -11030,7 +11042,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nickelodeon_live_hd",
     name: "Nickelodeon USA Live (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8",
     category: "Kids",
     country: "US",
@@ -11043,7 +11055,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nick_jr_live_hd",
     name: "Nick Jr. USA Live (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8",
     category: "Kids",
     country: "US",
@@ -11057,7 +11069,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "spongebob_en_live",
     name: "SpongeBob SquarePants (English 24/7)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-63f87d057533d80008ab9549.m3u8",
     category: "Kids",
     country: "US",
@@ -11070,7 +11082,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nicktoons_live_hd",
     name: "Nicktoons Live (English 1080p)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-654ca7f92c1d3300086b608c.m3u8",
     category: "Kids",
     country: "CA",
@@ -11083,7 +11095,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "totally_turtles_en",
     name: "Totally Turtles Live (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-5d0c16d686454ead733d08f8.m3u8",
     category: "Kids",
     country: "US",
@@ -11095,7 +11107,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "pop_kids_uk",
     name: "Pop Kids UK (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8",
     category: "Kids",
     country: "UK",
@@ -11108,7 +11120,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "tvokids_ca",
     name: "TVOKids Canada (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://fastly.live.brightcove.com/6369851620112/us-east-1/15364602001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoicGZncmlmLmVncmVzcy50N2M3emwiLCJhY2NvdW50X2lkIjoiMTUzNjQ2MDIwMDEiLCJlaG4iOiJmYXN0bHkubGl2ZS5icmlnaHRjb3ZlLmNvbSIsImlzcyI6ImJsaXZlLXBsYXliYWNrLXNvdXJjZS1hcGkiLCJzdWIiOiJwYXRobWFwdG9rZW4iLCJhdWQiOlsiMTUzNjQ2MDIwMDEiXSwianRpIjoiNjM2OTg1MTYyMDExMiJ9.zRE6fD9JwdbNLUIK5zgvlTAvXCQ3HeeE5p0yH0Pd3-Q/playlist-hls.m3u8",
     category: "Kids",
     country: "CA",
@@ -11120,7 +11132,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "abc_entertains_au",
     name: "ABC Entertains Kids (Australia EN)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://c.mjh.nz/abc-me.m3u8",
     category: "Kids",
     country: "AU",
@@ -11132,7 +11144,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "disney_channel_hd",
     name: "Disney Channel Live HD (English)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "http://4.30.180.36:8420/disneychannel/index.m3u8?token=test",
     category: "Kids",
     country: "US",
@@ -11146,7 +11158,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "disney_junior_hd",
     name: "TG Junior Kids Live (English HD)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d3i6upqaqzosi1.cloudfront.net/tg/jr_us/tg_jr_us.m3u8",
     category: "Kids",
     country: "US",
@@ -11160,7 +11172,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "pbs_kids_live_hd",
     name: "PBS Kids Live 720p",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8",
     category: "Kids",
     country: "US",
@@ -11172,7 +11184,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cartoon_network_usa",
     name: "Cartoon Network Live HD",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://vodzong.mjunoon.tv:8087/streamtest/cartoon-network-87/live/87H/chunks.m3u8",
     category: "Kids",
     country: "US",
@@ -11185,7 +11197,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cartoon_cartoons_247",
     name: "Cartoon Cartoons 24/7 (1080p)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8",
     category: "Kids",
     country: "US",
@@ -11198,7 +11210,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "tiny_pop_uk",
     name: "Tiny Pop Kids UK Live",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01753-narrativeuk-amg01753c1-lg-gb-1830.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-tinypop-lggb/playlist.m3u8",
     category: "Kids",
     country: "UK",
@@ -11211,7 +11223,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "smurf_tv_live",
     name: "Smurf TV Live HD",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://stream.ads.ottera.tv/playlist.m3u8?network_id=4065",
     category: "Kids",
     country: "US",
@@ -11224,7 +11236,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "toongoggles_kids",
     name: "ToonGoggles Cartoons HD",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg01329-otterainc-toongoggles-samsungau-ad-4c.amagi.tv/playlist/amg01329-otterainc-toongoggles-samsungau/playlist.m3u8",
     category: "Kids",
     country: "US",
@@ -11237,7 +11249,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "skwad_play_kids",
     name: "Skwad Play Kids & Gaming HD",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://stream-us-east-1.getpublica.com/playlist.m3u8?network_id=71",
     category: "Kids",
     country: "US",
@@ -11249,7 +11261,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "jungle_book_kids",
     name: "The Jungle Book TV 1080p",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cc-4bhi5osabejc9.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-4bhi5osabejc9/junglebook.m3u8",
     category: "Kids",
     country: "US",
@@ -11261,7 +11273,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "teletubbies_live",
     name: "Teletubbies Live TV",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://dv8lsrd8fecw9.cloudfront.net/master.m3u8",
     category: "Kids",
     country: "UK",
@@ -11273,7 +11285,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "super_simple_songs_kids",
     name: "Super Simple Songs Kids",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://janson-supersimplesongs-1-us.roku.wurl.tv/playlist.m3u8",
     category: "Kids",
     country: "US",
@@ -11285,7 +11297,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "zoomoo_kids",
     name: "ZooMoo Animal Kids TV",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://zoomoo-samsungau.amagi.tv/playlist.m3u8",
     category: "Kids",
     country: "INT",
@@ -11297,7 +11309,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "3abn_kids_live",
     name: "3ABN Kids & Family HD",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://3abn.bozztv.com/3abn2/Kids_live/smil:Kids_live.smil/playlist.m3u8",
     category: "Kids",
     country: "US",
@@ -11309,7 +11321,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "botflix_kids_live",
     name: "Botflix Kids Animation 1080p",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://hls.botflix.tv/kids/index.m3u8",
     category: "Kids",
     country: "US",
@@ -11323,7 +11335,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cindie_cinema_hd",
     name: "CINDIE Cinema 1080p",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cc-hqw8u5r1nshjc.akamaized.net/scheduler/scheduleMaster/352.m3u8",
     category: "Movies",
     country: "US",
@@ -11336,7 +11348,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "free_movies_24h",
     name: "24 Hour Free Movies HD",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
     category: "Movies",
     country: "US",
@@ -11349,7 +11361,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "30a_movies_hd",
     name: "30A Movies HD",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://30a-tv.com/feeds/pzaz/30atvmovies.m3u8",
     category: "Movies",
     country: "US",
@@ -11362,7 +11374,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "amc_thrillers_hd",
     name: "AMC Thrillers Live TV",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amc-rushbyamc-1-us.vizio.wurl.tv/playlist.m3u8",
     category: "Movies",
     country: "US",
@@ -11375,7 +11387,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bounce_xl_hd",
     name: "Bounce XL Entertainment 1080p",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01438-ewscrippscompan-bouncexl-tablo/playlist.m3u8",
     category: "Entertainment",
     country: "US",
@@ -11387,7 +11399,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "failarmy_uk_live",
     name: "FailArmy Comedy UK Live",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://failarmy-international-gb.samsung.wurl.tv/playlist.m3u8",
     category: "Entertainment",
     country: "UK",
@@ -11399,7 +11411,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "absolute_reality_us",
     name: "Absolute Reality by WE TV",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amc-absolutereality-1-us.plex.wurl.tv/playlist.m3u8",
     category: "Entertainment",
     country: "US",
@@ -11411,7 +11423,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "realities_13_hd",
     name: "13 Realities TV 1080p",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://origin.dpsgo.com/ssai/event/g7_JOM0ORki9SR5RKHe-Kw/master.m3u8",
     category: "Entertainment",
     country: "US",
@@ -11423,7 +11435,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "box_247_tv",
     name: "247 Box Entertainment HD",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://hls.247box.live/hls/stream.m3u8",
     category: "Entertainment",
     country: "US",
@@ -11437,12 +11449,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "afrobeat_tv_live",
     name: "Afrobeat TV Live HD",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
-    streamUrl: "https://stream.ecable.tv/afrobeats/index.m3u8",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8",
     category: "Music",
     country: "INT",
     servers: {
-      server1: "https://stream.ecable.tv/afrobeats/index.m3u8",
+      server1: "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8",
       server2: "https://585b674743bbb.streamlock.net/9050/9050/playlist.m3u8"
     }
   },
@@ -11450,7 +11462,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "70_80_music_tv",
     name: "70s & 80s Classic Music 1080p",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://585b674743bbb.streamlock.net/9050/9050/playlist.m3u8",
     category: "Music",
     country: "EU",
@@ -11463,20 +11475,20 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "tunebox_360_music",
     name: "360TuneBox Global Hits HD",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://dash3.antik.sk/live/test_360_tunebox_medium_atk/playlist.m3u8",
     category: "Music",
     country: "EU",
     servers: {
       server1: "https://dash3.antik.sk/live/test_360_tunebox_medium_atk/playlist.m3u8",
-      server2: "https://stream.ecable.tv/afrobeats/index.m3u8"
+      server2: "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8"
     }
   },
   {
     id: "9xm_music_hd",
     name: "9XM Music Hits HD",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://wiselp.wiseplayout.com/9XM/master.m3u8",
     category: "Music",
     country: "IN",
@@ -11489,7 +11501,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "9x_jalwa_hd",
     name: "9X Jalwa Classic Hits HD",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://wiselp.wiseplayout.com/9X_Jalwa/master.m3u8",
     category: "Music",
     country: "IN",
@@ -11504,7 +11516,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bbc_earth_hd_channel",
     name: "BBC Earth Live HD",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg00793-amg00793c6-vizio-us-2670.playouts.now.amagi.tv/playlist/amg00793-bbcstudios-bbcearthaall-vizious/playlist.m3u8",
     category: "Documentary",
     country: "US",
@@ -11517,7 +11529,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "curiosity_now_hd",
     name: "Curiosity NOW Nature & Science 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://eafbca58.wurl.com/master/319dc4325e352117ff2ba16d22f2fb8968990c39/U2VsZWN0VFZfQ3VyaW9zaXR5Tk9XVVNfSExT/playlist.m3u8",
     category: "Documentary",
     country: "US",
@@ -11530,7 +11542,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "documentary_plus_hd",
     name: "Documentary+ Films 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://ef79b15c8c7c46c7a9de9d33001dbd07.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-859-DOCUMENTARYPLUS-DOCUMENTARYPLUS/mt/documentaryplus/859/hls/master/playlist.m3u8",
     category: "Documentary",
     country: "US",
@@ -11542,7 +11554,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "docubay_tv_hd",
     name: "DocuBay International 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cc-mgr91yrk4pehy.akamaized.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-mgr91yrk4pehy/playlist.m3u8",
     category: "Documentary",
     country: "INT",
@@ -11554,7 +11566,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "wildearth_safari_live",
     name: "WildEarth African Safari Live",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://dqga3jatxofgx.cloudfront.net/WildEarth.m3u8",
     category: "Documentary",
     country: "ZA",
@@ -11566,7 +11578,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cgtn_documentary_hd",
     name: "CGTN Documentary Live",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg00405-rakutentv-cgtndocumentary-rakuten-0ql8j.amagi.tv/master.m3u8",
     category: "Documentary",
     country: "INT",
@@ -11578,7 +11590,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "autentic_travel_uk",
     name: "Autentic Travel Live UK",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cb0c87cc605942ff9766a4e6744bbadc.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AutenticTravel/playlist.m3u8",
     category: "Documentary",
     country: "UK",
@@ -11592,7 +11604,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "fifa_plus_live",
     name: "FIFA+ Global Football HD",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
     category: "Sports",
     country: "INT",
@@ -11605,7 +11617,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bein_sports_usa",
     name: "beIN SPORTS XTRA HD",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://bein-xtra-bein.amagi.tv/playlist.m3u8",
     category: "Sports",
     country: "US",
@@ -11618,7 +11630,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "fox_sports_news_live",
     name: "Fox Sports Live Desk 1080p",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
     category: "Sports",
     country: "AU",
@@ -11631,7 +11643,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "talksport_uk_live",
     name: "talkSPORT UK Live Studio",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8",
     category: "Sports",
     country: "UK",
@@ -11644,7 +11656,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nbc_sports_now",
     name: "NBC Sports NOW HD",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d4whmvwm0rdvi.cloudfront.net/10007/99993008/hls/master.m3u8?ads.xumo_channelId=99993008",
     category: "Sports",
     country: "US",
@@ -11657,7 +11669,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "fite_247_sports",
     name: "FITE 24/7 Combat Sports 1080p",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d3d85c7qkywguj.cloudfront.net/scheduler/scheduleMaster/263.m3u8",
     category: "Sports",
     country: "US",
@@ -11669,7 +11681,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "africa24_sport_hd",
     name: "Africa 24 Sport 1080p",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
     category: "Sports",
     country: "AF",
@@ -11682,7 +11694,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sport5_live_hd",
     name: "Sport 5 Live HD",
     group: "Live Football TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
     category: "Sports",
     country: "INT",
@@ -11695,7 +11707,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sport5_plus_hd",
     name: "Sport 5+ Live HD",
     group: "Live Football TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
     category: "Sports",
     country: "INT",
@@ -11708,7 +11720,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bein_en_1_live",
     name: "beIN Sports English 1 HD",
     group: "Live Football TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
     category: "Sports",
     country: "INT",
@@ -11721,7 +11733,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bein_en_2_live",
     name: "beIN Sports English 2 HD",
     group: "Live Football TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
     category: "Sports",
     country: "INT",
@@ -11734,7 +11746,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sportsgrid_en_live",
     name: "SportsGrid Live 1080p",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
     category: "Sports",
     country: "US",
@@ -11747,7 +11759,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "tsn_sports_en_live",
     name: "TSN Sports Live (English)",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
     category: "Sports",
     country: "CA",
@@ -11762,7 +11774,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cnn_international_live",
     name: "CNN International Live HD",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://turnerlive.warnermediacdn.com/hls/live/586495/cnngo/cnn_slate/VIDEO_0_3564000.m3u8",
     category: "News",
     country: "US",
@@ -11775,7 +11787,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cbs_news_247",
     name: "CBS News 24/7 USA Live",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8",
     category: "News",
     country: "US",
@@ -11787,7 +11799,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nbc_news_now",
     name: "NBC News NOW USA Live",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d1si3n1st4nkgb.cloudfront.net/10502/88896001/hls/master.m3u8?ads.xumo_channelId=88896001",
     category: "News",
     country: "US",
@@ -11799,7 +11811,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "nasa_plus_live",
     name: "NASA+ Official Space TV 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8",
     category: "Documentary",
     country: "US",
@@ -11811,7 +11823,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "cbs_sports_golazo",
     name: "CBS Sports Golazo Football Network",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-63a0e33a45264d000850ed7e.m3u8",
     category: "Sports",
     country: "US",
@@ -11823,7 +11835,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "pluto_action_movies",
     name: "Action Cinema 24/7 (English HD)",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-561d7d484dc7c8770484914a.m3u8",
     category: "Movies",
     country: "US",
@@ -11835,7 +11847,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "pluto_comedy_movies",
     name: "Comedy Cinema 24/7 (English HD)",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-5a4d3a00ad95e4718ae8d8db.m3u8",
     category: "Movies",
     country: "US",
@@ -11847,7 +11859,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "mtv_biggest_pop",
     name: "MTV Biggest Pop Music HD",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://jmp2.uk/plu-5d14fd1a252d35decbc4080c.m3u8",
     category: "Music",
     country: "US",
@@ -11859,7 +11871,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "retrocrush_anime",
     name: "RetroCrush Classic Anime (English)",
     group: "Movies & Cinema",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://linear-899.frequency.stream/dist/cineverse/899/hls/master/playlist.m3u8",
     category: "Movies",
     country: "US",
@@ -11871,7 +11883,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "vevo_retro_rock",
     name: "Vevo Retro Rock 1080p",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d2hdqrshyzxswl.cloudfront.net/Vevo_Retro_Rock.m3u8",
     category: "Music",
     country: "US",
@@ -11883,7 +11895,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "adventure_earth_uk",
     name: "Adventure Earth Wildlife 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://a57e9c69976649b582a8d7604c00e69a.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AdventureEarth/playlist.m3u8",
     category: "Documentary",
     country: "UK",
@@ -11895,7 +11907,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "space_live_sen",
     name: "Space Live by sen (Earth 4K/HD)",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amg00376-magellan-amg00376c13-vizio-us-1392.playouts.now.amagi.tv/playlist/amg00376-magellantv-spacesciencenowmainus-vizious/playlist.m3u8",
     category: "Documentary",
     country: "UK",
@@ -11907,7 +11919,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "autentic_history_ca",
     name: "Autentic History 1080p",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://9e754fa707344ccca6d84955c8fcaf36.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AutenticHistory/playlist.m3u8",
     category: "Documentary",
     country: "CA",
@@ -11919,7 +11931,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "stingray_kpop_ca",
     name: "Stingray Today's K-Pop 1080p",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://lotus.stingray.com/manifest/ose-317ads-montreal/samsungtvplus/master.m3u8",
     category: "Music",
     country: "CA",
@@ -11931,7 +11943,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "stingray_pop_ca",
     name: "Stingray Pop Adult Music 1080p",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://lotus.stingray.com/manifest/ose-104ads-montreal/samsungtvplus/master.m3u8",
     category: "Music",
     country: "CA",
@@ -11943,7 +11955,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sky_news_au",
     name: "Sky News Australia Live HD",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://skynewsau-live-premium.akamaized.net/hls/live/2105299/skynews/live.m3u8",
     category: "News",
     country: "AU",
@@ -11955,7 +11967,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ten_bold_au",
     name: "10 Bold Australia Live HD",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://dce3793146fef017.mediapackage.us-west-2.amazonaws.com/out/v1/55cdf73af7894775ba6de8f57482b66a/CMAF_HLS/index.m3u8",
     category: "Entertainment",
     country: "AU",
@@ -11967,7 +11979,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "trace_urban_au",
     name: "Trace Urban & Hip-Hop 1080p",
     group: "Music & Concerts",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://lightning-traceurban-samsungau.amagi.tv/playlist.m3u8",
     category: "Music",
     country: "AU",
@@ -11979,7 +11991,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "adn_tv_fr",
     name: "ADN TV+ Animation (France)",
     group: "Kids & Cartoons",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://d3b73b34o7cvkq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-gz2sgqzp076kf/adn.m3u8",
     category: "Kids",
     country: "FR",
@@ -11991,7 +12003,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "arte_germany_hd",
     name: "arte Culture & Docs HD (Germany)",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://dash4.antik.sk/live/test_arte_avc_25p/playlist.m3u8",
     category: "Documentary",
     country: "DE",
@@ -12003,7 +12015,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "ard_alpha_de",
     name: "ARD-alpha Knowledge TV (Germany)",
     group: "Documentary & Discovery",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://mcdn.br.de/br/fs/ard_alpha/hls/de/master.m3u8",
     category: "Documentary",
     country: "DE",
@@ -12015,7 +12027,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "trt_world_en",
     name: "TRT World English 1080p",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://tv-trtworld.medya.trt.com.tr/master.m3u8",
     category: "News",
     country: "TR",
@@ -12027,7 +12039,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "arirang_korea_en",
     name: "Arirang TV Korea (English 1080p)",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8",
     category: "Entertainment",
     country: "KR",
@@ -12039,7 +12051,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "aaj_tak_hd",
     name: "Aaj Tak Live News HD (India)",
     group: "Global News",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8",
     category: "News",
     country: "IN",
@@ -12051,7 +12063,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "mbc_persia_ae",
     name: "MBC Persia Entertainment 1080p (UAE)",
     group: "Entertainment",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-persia/818ee8e4b592dc497608f066d825bfb4/index.m3u8",
     category: "Movies",
     country: "AE",
@@ -12063,7 +12075,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "sabc_news_za",
     name: "SABC News South Africa 1080p",
     group: "Africa Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://sabconetanw.cdn.mangomolo.com/news/smil:news.stream.smil/master.m3u8",
     category: "News",
     country: "ZA",
@@ -12075,7 +12087,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "bcs_starcross_ng",
     name: "BCS StarCross TV Nigeria HD",
     group: "Africa Live TV",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_001/Stream/playlist.m3u8",
     category: "Entertainment",
     country: "NG",
@@ -12087,7 +12099,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     id: "red_bull_tv_int",
     name: "Red Bull TV Global 1080p",
     group: "Sports Network",
-    logo: "/movie_arena_logo.png",
+    logo: "/movie_arena_512.png",
     streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
     category: "Sports",
     country: "INT",
@@ -12096,60 +12108,6 @@ const BULLETPROOF_CHANNELS: any[] = [
     }
   }
 ];
-
-// =========================================================================
-// 🕵️‍♂️ AUTOMATED PREMIUM IPTV SCRAPER & CRAWLER BOT (Ingest-Leech-Restream-Check)
-// =========================================================================
-const PREMIUM_CRAWL_CONFIG: Record<string, { queries: string[]; category: "kids" | "documentary" }> = {
-  nickelodeon_usa: {
-    queries: ["Nickelodeon US", "Nickelodeon HD", "Nickelodeon", "Nick USA"],
-    category: "kids"
-  },
-  nick_jr_hd: {
-    queries: ["Nick Jr. US", "Nick Jr HD", "Nick Jr", "NickJr"],
-    category: "kids"
-  },
-  disney_junior_hd: {
-    queries: ["Disney Junior US", "Disney Junior", "Disney Jr US", "Disney Junior HD"],
-    category: "kids"
-  },
-  disney_hd_channel: {
-    queries: ["Disney Channel US", "Disney Channel HD", "Disney Channel", "Disney US"],
-    category: "kids"
-  },
-  cartoon_network_usa: {
-    queries: ["Cartoon Network US", "Cartoon Network HD", "Cartoon Network", "Cartoon Network USA"],
-    category: "kids"
-  },
-  jimjam_kids_live: {
-    queries: ["JimJam Europe", "JimJam", "Jim Jam"],
-    category: "kids"
-  },
-  toonami_animation: {
-    queries: ["Toonami US", "Toonami HD", "Toonami", "Toonami UK"],
-    category: "kids"
-  },
-  nat_geo_hd_channel: {
-    queries: ["National Geographic US", "National Geographic HD", "National Geographic", "Nat Geo"],
-    category: "documentary"
-  },
-  nat_geo_wild_hd: {
-    queries: ["Nat Geo Wild US", "Nat Geo Wild HD", "Nat Geo Wild", "NatGeo Wild"],
-    category: "documentary"
-  },
-  wild_planet_nature: {
-    queries: ["Animal Planet US", "Animal Planet", "Wild Planet", "WildEarth"],
-    category: "documentary"
-  }
-};
-
-async function scrapeAndValidatePremiumChannels() {
-  console.log("📡 [PREMIUM CRAWLER] Premium crawling is safely bypassed to preserve premium-exclusive direct-broadcast server routes.");
-}
-
-// Active in-memory lists continuously monitored & self-corrected by our validator bot
-let cachedLiveMatches: any[] = [];
-let lastSportsScrapeTime = 0;
 
 let cachedSportsCategoryChannels: any[] = [];
 let lastSportsCategoryFetch = 0;
@@ -12259,7 +12217,7 @@ async function scrapeSportsCategoryIptv(): Promise<any[]> {
           id: idMatch ? idMatch[1] : `sports_ch_${Math.floor(Math.random() * 1000000)}`,
           name: parsedName,
           group: groupTitleMatch ? groupTitleMatch[1] : "Sports Live",
-          logo: logoMatch ? logoMatch[1] : "/movie_arena_logo.png"
+          logo: logoMatch ? logoMatch[1] : "/movie_arena_512.png"
         };
       } else if (trimmed.startsWith("http") && currentChannel) {
         const lowerUrl = trimmed.toLowerCase();
@@ -12339,7 +12297,7 @@ async function scrapeCountryIptv(countryCode: string): Promise<any[]> {
           id: idMatch ? idMatch[1] : `${code}_ch_${Math.floor(Math.random() * 100000)}`,
           name: parsedName,
           group: groupName,
-          logo: logoMatch ? logoMatch[1] : "/movie_arena_logo.png"
+          logo: logoMatch ? logoMatch[1] : "/movie_arena_512.png"
         };
       } else if (trimmed.startsWith("http") && currentChannel) {
         currentChannel.streamUrl = trimmed;
@@ -12378,12 +12336,7 @@ async function scrapeCountryIptv(countryCode: string): Promise<any[]> {
   }
 }
 
-// ==========================================
-// 📡 24/7 BACKGROUND STREAM HEALTH CORRECTOR & SCRAPER BOT
-// ==========================================
-async function runBackgroundStreamValidatorBot() {
-  console.log("📡 [VALIDATION BOT] Standard 24/7 stream manifest health checks active...");
-}
+// Live broadcaster resolver cache (5-minute TTL)
 
 // 5-minute cache for dynamically resolved live official broadcaster streams (strictly no third-party loops)
 const liveChannelEmbedCache: Record<string, { embedUrl: string; watchUrl: string; isLive: boolean; resolvedAt: number }> = {};
@@ -12504,11 +12457,99 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
   };
 }
 
+// Non-blocking background health status map for BULLETPROOF_CHANNELS (avoids adding latency to /api/iptv/channels)
+const curatedStreamHealth = new Map<string, { ok: boolean; checkedAt: number }>();
+let curatedHealthSweepInFlight = false;
+
+function toSecureClientStreamUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return trimmed;
+  if (trimmed.startsWith("http://")) {
+    return `/api/proxy-m3u8?url=${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
+}
+
+function sanitizeChannelTransport(chan: any): any {
+  const serversObj = (chan?.servers && typeof chan.servers === "object") ? { ...chan.servers } : {};
+  let primaryUrl = String(chan?.streamUrl || "");
+
+  // If background validator knows primary URL is down, auto-promote a healthy backup server
+  const primaryStatus = curatedStreamHealth.get(primaryUrl);
+  if (primaryStatus && !primaryStatus.ok) {
+    const healthyBackup = Object.values(serversObj).find((u) => {
+      if (typeof u !== "string" || !u) return false;
+      const st = curatedStreamHealth.get(u);
+      return st ? st.ok : false;
+    }) as string | undefined;
+    if (healthyBackup) {
+      primaryUrl = healthyBackup;
+    }
+  }
+
+  for (const [k, v] of Object.entries(serversObj)) {
+    if (typeof v === "string") {
+      serversObj[k] = toSecureClientStreamUrl(v);
+    }
+  }
+
+  return {
+    ...chan,
+    streamUrl: toSecureClientStreamUrl(primaryUrl),
+    servers: serversObj
+  };
+}
+
+function triggerBackgroundCuratedHealthSweep(): void {
+  if (curatedHealthSweepInFlight) return;
+  const now = Date.now();
+  const sample = curatedStreamHealth.get(BULLETPROOF_CHANNELS[0]?.streamUrl || "");
+  if (sample && now - sample.checkedAt < 15 * 60 * 1000 && curatedStreamHealth.size >= 40) {
+    return;
+  }
+  curatedHealthSweepInFlight = true;
+  (async () => {
+    try {
+      const m3uUrls = Array.from(
+        new Set(
+          BULLETPROOF_CHANNELS.flatMap((c) => [c.streamUrl, ...Object.values(c.servers || {})])
+            .filter((u): u is string => typeof u === "string" && u.startsWith("http") && /\.(m3u8?)(\?|$)/i.test(u))
+        )
+      );
+      for (let i = 0; i < m3uUrls.length; i += 4) {
+        const batch = m3uUrls.slice(i, i + 4);
+        await Promise.all(
+          batch.map(async (u) => {
+            try {
+              const parsed = new URL(u);
+              const res = await fetch(u, {
+                method: "GET",
+                headers: getUpstreamStreamHeaders(parsed),
+                signal: AbortSignal.timeout(4500)
+              });
+              const body = res.ok ? await res.text().catch(() => "") : "";
+              const ok = res.ok && (body.includes("#EXTM3U") || body.includes("#EXT-X-"));
+              curatedStreamHealth.set(u, { ok, checkedAt: Date.now() });
+            } catch {
+              curatedStreamHealth.set(u, { ok: false, checkedAt: Date.now() });
+            }
+          })
+        );
+      }
+    } finally {
+      curatedHealthSweepInFlight = false;
+    }
+  })().catch(() => {
+    curatedHealthSweepInFlight = false;
+  });
+}
+
 // GET /api/iptv/channels - Returns curated HTTPS IPTV channels + live iptv-org playlists filtered by country/category/search
 app.get("/api/iptv/channels", async (req, res) => {
   const country = (req.query.country || "ALL").toString().toUpperCase().trim();
   const category = (req.query.category || "ALL").toString().toUpperCase().trim();
   const search = (req.query.search || "").toString().toLowerCase().trim();
+  triggerBackgroundCuratedHealthSweep();
 
   try {
     const rawBaseChannels = BULLETPROOF_CHANNELS.filter((c) => {
@@ -12524,7 +12565,16 @@ app.get("/api/iptv/channels", async (req, res) => {
         c.name.toLowerCase().includes(search) ||
         (c.group || "").toLowerCase().includes(search) ||
         chCategory.toLowerCase().includes(search);
-      return matchCountry && matchCategory && matchSearch;
+      if (!(matchCountry && matchCategory && matchSearch)) return false;
+
+      // Omit curated HLS-only channels only if all configured URLs were verified dead in background sweep
+      const candidateUrls = [c.streamUrl, ...Object.values(c.servers || {})].filter(
+        (u): u is string => typeof u === "string" && u.startsWith("http") && /\.(m3u8?)(\?|$)/i.test(u)
+      );
+      if (candidateUrls.length > 0 && candidateUrls.every((u) => curatedStreamHealth.get(u)?.ok === false)) {
+        return false;
+      }
+      return true;
     });
 
     const baseChannels = await Promise.all(
@@ -12553,7 +12603,7 @@ app.get("/api/iptv/channels", async (req, res) => {
               id: `iptv_cat_${scraped.length}`,
               name: parsedName,
               group: groupMatch ? groupMatch[1] : `${category} Live TV`,
-              logo: logoMatch ? logoMatch[1] : "/movie_arena_logo.png",
+              logo: logoMatch ? logoMatch[1] : "/movie_arena_512.png",
               category
             };
           } else if (trimmed.startsWith("https://") && cur) {
@@ -12637,27 +12687,29 @@ app.get("/api/iptv/channels", async (req, res) => {
     const normalizeName = (raw: string) =>
       raw.toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|\b(?:kenya|tv|live|hd|official|direct|royal media)\b|!/g, "").replace(/\s+/g, " ").trim();
     for (const ch of baseChannels) {
-      const key = normalizeName(ch.name || ch.id || "") || (ch.id || "").toLowerCase();
+      const safeCh = sanitizeChannelTransport(ch);
+      const key = normalizeName(safeCh.name || safeCh.id || "") || (safeCh.id || "").toLowerCase();
       seenNames.add(key);
-      if (ch.streamUrl) seenUrls.add(ch.streamUrl.trim());
-      combined.push(ch);
+      if (safeCh.streamUrl) seenUrls.add(safeCh.streamUrl.trim());
+      combined.push(safeCh);
     }
     for (const ch of filteredScraped) {
-      const key = normalizeName(ch.name || ch.id || "") || (ch.id || "").toLowerCase();
-      const urlKey = (ch.streamUrl || "").trim();
+      const safeCh = sanitizeChannelTransport(ch);
+      const key = normalizeName(safeCh.name || safeCh.id || "") || (safeCh.id || "").toLowerCase();
+      const urlKey = (safeCh.streamUrl || "").trim();
       if (!key || seenNames.has(key) || (urlKey && seenUrls.has(urlKey))) continue;
       seenNames.add(key);
       if (urlKey) seenUrls.add(urlKey);
-      combined.push(ch);
+      combined.push(safeCh);
       if (combined.length >= 100) break;
     }
 
     const rawVip = BULLETPROOF_CHANNELS.filter((c) =>
       ["News", "Sports", "Documentary", "Kids", "Movies", "Music"].includes(c.category)
     ).slice(0, 18);
-    const premiumVIP = await Promise.all(
+    const premiumVIP = (await Promise.all(
       rawVip.map((c) => (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId || c.officialPageUrl) ? resolveLiveYouTubeChannel(c) : Promise.resolve(c)))
-    );
+    )).map(sanitizeChannelTransport);
 
     return res.json({
       success: true,
@@ -12671,8 +12723,8 @@ app.get("/api/iptv/channels", async (req, res) => {
     console.warn("[IPTV Channels Error]", err?.message || err);
     return res.json({
       success: true,
-      channels: BULLETPROOF_CHANNELS.slice(0, 20),
-      premiumVIP: BULLETPROOF_CHANNELS.slice(0, 16),
+      channels: BULLETPROOF_CHANNELS.slice(0, 20).map(sanitizeChannelTransport),
+      premiumVIP: BULLETPROOF_CHANNELS.slice(0, 16).map(sanitizeChannelTransport),
       country,
       category,
       count: Math.min(BULLETPROOF_CHANNELS.length, 20)
@@ -14444,7 +14496,7 @@ app.get("/api/proxy-segment", async (req, res) => {
 });
 
 // 📱 GOOGLE PLAY STORE DIGITAL ASSET LINKS & TWA COMPLIANCE ENDPOINT
-app.get("/.well-known/assetlinks.json", (req, res) => {
+app.get("/.well-known/assetlinks.json", (_req, res) => {
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.json([
@@ -14462,7 +14514,7 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
 });
 
 // 📋 PLAY STORE DATA SAFETY & ACCOUNT DELETION COMPLIANCE API
-app.get("/api/compliance/status", (req, res) => {
+app.get("/api/compliance/status", (_req, res) => {
   res.json({
     status: "compliant",
     playStoreReady: true,
@@ -14481,8 +14533,11 @@ app.get("/api/compliance/status", (req, res) => {
   });
 });
 
-// Real-time Social Watch Party Room State In-Memory Cache (Multi-Tenant Failproof Sync)
-const socialRoomsStore = new Map<string, any>();
+// Real-time Social Watch Party Room State Persistent Cache
+const socialRoomsStore = loadPersistedRoomMap<any>(SOCIAL_ROOMS_FILE, (v) => {
+  const ts = v?.updatedAt ? Date.parse(v.updatedAt) : 0;
+  return Number.isFinite(ts) ? ts : 0;
+});
 
 app.post("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
   try {
@@ -14545,6 +14600,10 @@ app.post("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
     }
 
     socialRoomsStore.set(roomId, updated);
+    schedulePersistRoomMap(SOCIAL_ROOMS_FILE, socialRoomsStore, (v) => {
+      const ts = v?.updatedAt ? Date.parse(v.updatedAt) : 0;
+      return Number.isFinite(ts) ? ts : 0;
+    });
     return res.json({ success: true, room: updated });
   } catch (err: any) {
     console.error("[Social Room POST Error]:", err?.message || err);
@@ -14569,6 +14628,16 @@ app.get("/api/social/rooms/:id", requireFirebaseAuth, (req, res) => {
 
 // Configure Vite middleware and static serving
 const startServer = async () => {
+  // Always return JSON 404 for unknown /api/* endpoints instead of falling through to SPA HTML
+  app.use("/api", (req, res) => {
+    return res.status(404).json({
+      error: "API endpoint not found",
+      method: req.method,
+      path: req.originalUrl,
+      status: 404
+    });
+  });
+
   const runningCompiledBundle = (process.argv[1] || "").replace(/\\/g, "/").endsWith("dist/server.cjs");
   const isProdMode = process.env.NODE_ENV === "production" || (runningCompiledBundle && process.env.NODE_ENV !== "development");
 
@@ -14577,7 +14646,7 @@ const startServer = async () => {
       server: { middlewareMode: true, hmr: false },
       appType: "spa",
     });
-    app.get("/@vite/client", async (req, res, next) => {
+    app.get("/@vite/client", async (_req, res, next) => {
       try {
         const result = await vite.transformRequest("/@vite/client");
         if (result?.code) {
@@ -14671,10 +14740,11 @@ const startServer = async () => {
     }));
     app.get('/{*splat}', (req, res) => {
       if (
+        req.path.startsWith("/api/") ||
         req.path.startsWith("/assets/") ||
         /\.(js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(req.path)
       ) {
-        return res.status(404).send("Asset not found");
+        return res.status(404).send("Not found");
       }
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       res.setHeader("Pragma", "no-cache");

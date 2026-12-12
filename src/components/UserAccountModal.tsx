@@ -4,32 +4,20 @@ import {
   User as UserIcon, 
   Lock, 
   Mail, 
-  Phone, 
   LogOut, 
-  Sparkles, 
   Crown, 
   CheckCircle, 
   Bookmark, 
   History, 
-  Download, 
   Settings, 
   X, 
   ShieldCheck, 
   Play, 
-  ChevronRight, 
-  Coins, 
-  Flame, 
-  Film, 
-  Tv, 
-  Heart,
   Eye,
   EyeOff,
   RefreshCw,
-  Award,
   FileText,
   Trash2,
-  AlertTriangle,
-  Wifi,
   Gauge,
   Zap,
   Activity
@@ -43,15 +31,13 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
-  onAuthStateChanged,
-  deleteUser
+  onAuthStateChanged
 } from "firebase/auth";
 import { 
   doc, 
   setDoc, 
   getDoc, 
   updateDoc, 
-  deleteDoc,
   serverTimestamp 
 } from "firebase/firestore";
 import { logFirestoreError, OperationType } from "../lib/firebaseErrors";
@@ -63,7 +49,7 @@ import {
   getAppOrigin,
 } from "../lib/safeWeb";
 import PlayStoreComplianceModal from "./PlayStoreComplianceModal";
-import { UserProfile, WatchHistoryItem } from "../types";
+import { WatchHistoryItem } from "../types";
 
 interface UserAccountModalProps {
   isOpen: boolean;
@@ -127,9 +113,6 @@ export default function UserAccountModal({
   const [isDataSaver, setIsDataSaver] = useState<boolean>(() => {
     return safeGetStorage("arena_data_saver") === "true";
   });
-  const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">(() => {
-    return (safeGetStorage("arena_image_quality") as any) || "medium";
-  });
   const [pingSpeed, setPingSpeed] = useState<number | null>(null);
   const [isTestingSpeed, setIsTestingSpeed] = useState(false);
 
@@ -139,7 +122,6 @@ export default function UserAccountModal({
     safeSetStorage("arena_data_saver", next ? "true" : "false");
     if (next) {
       safeSetStorage("arena_image_quality", "low");
-      setImageQuality("low");
     }
     window.dispatchEvent(new CustomEvent("arena_data_saver_changed", { detail: { enabled: next } }));
   };
@@ -151,11 +133,6 @@ export default function UserAccountModal({
           ? Boolean(e.detail.enabled)
           : safeGetStorage("arena_data_saver") === "true";
       setIsDataSaver(enabled);
-      if (enabled) {
-        setImageQuality("low");
-      } else {
-        setImageQuality(((safeGetStorage("arena_image_quality") as any) || "medium"));
-      }
     };
     window.addEventListener("arena_data_saver_changed", syncDataSaver);
     window.addEventListener("storage", syncDataSaver);
