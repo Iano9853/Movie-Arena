@@ -102,6 +102,8 @@ const JosephineTechAdModal = lazy(() => import("./components/JosephineTechAdModa
 const SportStreamPlayer = lazy(() => import("./components/SportStreamPlayer"));
 const ArenaTvShowsCatalog = lazy(() => import("./components/ArenaTvShowsCatalog"));
 const JKidsShowsCatalog = lazy(() => import("./components/JKidsShowsCatalog"));
+const ChristmasSnowOverlay = lazy(() => import("./components/ChristmasSnowOverlay"));
+import { ChristmasBrandHat, ChristmasFestiveScene } from "./components/ChristmasHeaderScene";
 const stadiumWatermarkImg = "/assets/watermarks/stadium.webp";
 const wildlifeWatermarkImg = "/assets/watermarks/wildlife.webp";
 const musicWatermarkImg = "/assets/watermarks/music.webp";
@@ -8581,6 +8583,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
   return (
     <div id="arena-hub-container" className="min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative">
+      {/* Gentle 3D Perspective Falling Snow (Auto-pauses during playback, hidden tabs, Data Saver, or Low Power Mode) */}
+      {!playerType && !lowPowerMode && !isDataSaver && (
+        <Suspense fallback={null}>
+          <ChristmasSnowOverlay paused={Boolean(playerType || lowPowerMode || isDataSaver)} />
+        </Suspense>
+      )}
       
       {/* 🏝️ / 💿 DYNAMIC ISLAND (Guest/Signed-out) & ROTATING TRACK DISC (Signed-in) */}
       {isMusicDockReady && (
@@ -10531,9 +10539,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       {!playerType && (
         <>
       {/* Clean Slate-Navy Cinema Top Navigation Header */}
-      <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-white/10 w-full">
-        <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Left: Back/Home Controls + Cinema Winged Brand Mark + Inline Desktop Search */}
+      <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-sky-400/20 w-full">
+        <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+          {/* Left: Back/Home Controls + Festive Holiday Brand Mark + Inline Desktop Search */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             {(activeTab !== "movies" || searchQuery.trim() !== "" || activeMovieGenre || activeMovieSort) && (
               <div className="flex items-center gap-1.5 shrink-0">
@@ -10562,18 +10570,23 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleGoHome}
-              className="flex items-center gap-2.5 cursor-pointer shrink-0 whitespace-nowrap text-left"
-            >
-              <div className="w-9 h-9 overflow-hidden rounded-xl flex items-center justify-center border border-sky-400/50 bg-[#101826] shrink-0 shadow-sm">
-                <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
-              </div>
-              <span className="text-sm sm:text-base font-display font-black tracking-tight text-white whitespace-nowrap">
-                MOVIE <span className="text-sky-400">ARENA</span>
-              </span>
-            </button>
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer shrink-0 whitespace-nowrap text-left"
+              >
+                <div className="w-9 h-9 overflow-hidden rounded-xl flex items-center justify-center border border-sky-400/50 bg-[#101826] shrink-0 shadow-sm">
+                  <img src="/movie_arena_icon.webp" alt="Movie Arena" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                </div>
+                <span className="relative inline-block text-sm sm:text-base font-display font-black tracking-tight text-white whitespace-nowrap pt-0.5">
+                  <ChristmasBrandHat className="w-6 h-5 -top-3 -left-2 -rotate-12 absolute" />
+                  MOVIE <span className="text-sky-400">ARENA</span>
+                </span>
+              </button>
+
+              <ChristmasFestiveScene className="hidden sm:inline-flex" />
+            </div>
 
             {isEmbeddedMode && (
               <button
@@ -10595,7 +10608,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 e.preventDefault();
                 handleInstantSearch(searchQuery);
               }}
-              className="hidden md:flex items-center flex-1 max-w-xs lg:max-w-sm relative ml-1"
+              className="hidden md:flex lg:hidden xl:flex items-center flex-1 max-w-[200px] 2xl:max-w-xs relative ml-1"
             >
               <input
                 type="text"
@@ -10622,7 +10635,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
 
           {/* Center-Right (Desktop): Mockup Category Links + Browse All Drawer Trigger */}
-          <nav className="hidden lg:flex items-center gap-5 shrink-0" aria-label="Primary Hubs">
+          <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 shrink-0" aria-label="Primary Hubs">
             {[
               { id: "movies", label: "Movies" },
               { id: "channels", label: "Live TV" },
@@ -10660,12 +10673,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </button>
           </nav>
 
-          {/* Right: Action Controls (Mobile Search, Install App, Birthday, Notifications, Profile) */}
+          {/* Right: Action Controls (Mobile/Compact Search, Install App, Birthday, Notifications, Profile) */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowMobileSearch((prev) => !prev)}
-              className="md:hidden min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-200 rounded-xl flex items-center justify-center cursor-pointer"
+              className="flex md:hidden lg:flex xl:hidden min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-200 rounded-xl items-center justify-center cursor-pointer"
               aria-label="Search catalog"
               title="Search"
             >
@@ -10684,7 +10697,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App"}
             >
               <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-sky-400"}`} />
-              <span className="hidden sm:inline">{isPwaStandalone ? "Installed" : "Install App"}</span>
+              <span className="hidden sm:inline lg:hidden xl:inline">{isPwaStandalone ? "Installed" : "Install App"}</span>
             </button>
 
             {/* Small Birthday Celebration Icon Button next to Install App */}
@@ -10819,9 +10832,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         </div>
 
-        {/* Mobile Expandable Search Input (Hidden by default to preserve vertical screen budget) */}
+        {/* Mobile / Compact Expandable Search Input */}
         {showMobileSearch && (
-          <div className="md:hidden pb-2.5 pt-1 max-w-7xl mx-auto">
+          <div className="xl:hidden pb-2.5 pt-1 max-w-7xl mx-auto">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -10898,6 +10911,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
       {/* Main Container Workspace Grid */}
       <main id="main-content-workspace" className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 pb-24 md:pb-8">
+        {/* Mobile Holiday Diorama Strip (displays full Santa, Reindeers, Tree & Presents cleanly on narrow phones) */}
+        {!isEmbeddedMode && (
+          <div className="sm:hidden flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#101826] via-[#132238] to-[#101826] border border-sky-400/20 overflow-hidden">
+            <span className="text-[11px] font-display font-bold text-slate-100 whitespace-nowrap">
+              Season&apos;s Greetings
+            </span>
+            <ChristmasFestiveScene compact />
+          </div>
+        )}
         {catalogWakeMessage && (
           <div className="bg-sky-500/15 border border-sky-500/35 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-sky-200 animate-fadeIn">
             <Loader2 className="w-4 h-4 animate-spin text-sky-400 shrink-0" />

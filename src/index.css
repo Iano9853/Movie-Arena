@@ -174,11 +174,32 @@ button, a, [role="button"] {
   }
 }
 
+@keyframes xmasSleighGlide {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50% { transform: translate3d(0, -1.6px, 0); }
+}
+
+@keyframes xmasTwinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
+}
+
+.xmas-sleigh-glide {
+  animation: xmasSleighGlide 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.xmas-twinkle {
+  animation: xmasTwinkle 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ping,
   .animate-pulse,
   .animate-bounce,
-  .animate-ambient-glow {
+  .animate-ambient-glow,
+  .xmas-sleigh-glide,
+  .xmas-twinkle {
     animation: none !important;
   }
 }
