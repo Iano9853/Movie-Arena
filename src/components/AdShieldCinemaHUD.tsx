@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { 
-  Shield, Check, Play, Pause, Volume2, VolumeX, 
-  Languages, Subtitles, HelpCircle as GuideIcon, Sparkles, Laptop, Film, Zap
+  Shield, Check, Play, Pause, Volume2,
+  Languages, Subtitles, HelpCircle as GuideIcon, Sparkles, Laptop, Film
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
@@ -13,6 +13,10 @@ interface AdShieldCinemaHUDProps {
   onLanguageChange?: (lang: string) => void;
   onSubtitleChange?: (sub: string) => void;
   onPlayToggle?: (playing: boolean) => void;
+  isPlaying?: boolean;
+  isAdShieldLocked?: boolean;
+  brightnessLevel?: number;
+  externalSection?: "audio" | "subs" | "ambient" | "help" | null;
   onFullscreenToggle?: () => void;
   onSeekBackward?: () => void;
   isStrictAdblockActive?: boolean;
@@ -35,12 +39,16 @@ interface AdShieldCinemaHUDProps {
 }
 
 export default function AdShieldCinemaHUD({ 
-  title, 
+  title: _title, 
   onBrightnessChange, 
   onAdShieldToggle,
   onLanguageChange,
   onSubtitleChange,
   onPlayToggle,
+  isPlaying: parentIsPlaying,
+  isAdShieldLocked: parentShieldLocked,
+  brightnessLevel,
+  externalSection,
   onFullscreenToggle,
   onSeekBackward,
   isAmbientGlowActive = true,
@@ -59,17 +67,19 @@ export default function AdShieldCinemaHUD({
   aiDirectorLog = "AI Director: Standby",
   onReplayIntro
 }: AdShieldCinemaHUDProps) {
-  // Toggle states
-  const [shieldActive, setShieldActive] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [volume, setVolume] = useState(300); // Default to 300% Super Cinema Boost for loud, punchy film audio
+  const [localShieldActive, setLocalShieldActive] = useState(false);
+  const [localIsPlaying, setLocalIsPlaying] = useState(true);
+  const shieldActive = typeof parentShieldLocked === "boolean" ? parentShieldLocked : localShieldActive;
+  const isPlaying = typeof parentIsPlaying === "boolean" ? parentIsPlaying : localIsPlaying;
+
+  const [volume, setVolume] = useState(300);
   const [isDialogueClarifierActive, setIsDialogueClarifierActive] = useState(true);
-  const [brightness, setBrightness] = useState(100);
+  const [localBrightness, setLocalBrightness] = useState(100);
+  const brightness = typeof brightnessLevel === "number" ? brightnessLevel : localBrightness;
   const [selectedLanguage, setSelectedLanguage] = useState("Original (English)");
   const [selectedSubtitle, setSelectedSubtitle] = useState("Off");
 
   useEffect(() => {
-    // Automatically apply 300% volume gain boost on cinema player load
     setMasterAudioGain(3.0);
     setDialogueClarifier(true);
   }, []);
@@ -77,18 +87,18 @@ export default function AdShieldCinemaHUD({
   const handleVolumeBoost = (val: number) => {
     setVolume(val);
     setMasterAudioGain(val / 100);
-    triggerAlert(`🔊 Cinema Master Sound Booster: ${val}% Gain Active! (Maximized for clear dialogue)`);
+    triggerAlert(`Sound boost set to ${val}%`);
   };
 
   const handleQuickMaxSound = () => {
     const maxVal = maximizeMovieVolume();
     setVolume(maxVal);
     setIsDialogueClarifierActive(true);
-    triggerAlert("⚡ MAXIMUM CINEMA SOUND ACTIVATED! 300% Gain & Vocal Clarifier ON! If watching on an embed server, also slide its internal player volume to 100%!");
+    triggerAlert("Max Sound (400%) & Clear Voice active.");
   };
   
-  // Tab panels in selector console
-  const [activeMenu, setActiveMenu] = useState<"audio" | "subs" | "help" | "ambient" | null>(null);
+  const [internalMenu, setInternalMenu] = useState<"audio" | "subs" | "help" | "ambient" | null>(externalSection ?? null);
+  const activeMenu = externalSection !== undefined ? externalSection : internalMenu;
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const alertTimeoutRef = useRef<any>(null);
 
@@ -97,24 +107,24 @@ export default function AdShieldCinemaHUD({
     if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
     alertTimeoutRef.current = setTimeout(() => {
       setAlertMsg(null);
-    }, 3000);
+    }, 2800);
   };
 
   const handleShieldToggle = () => {
     const nextState = !shieldActive;
-    setShieldActive(nextState);
+    setLocalShieldActive(nextState);
     if (onAdShieldToggle) {
       onAdShieldToggle(nextState);
     }
     triggerAlert(
       nextState 
-        ? "🛡️ AD SHIELD LOCKED: Accidental touch-blocker activated over player! Zero popups!" 
-        : "🔓 AD SHIELD UNLOCKED: Direct touches allowed for choosing native controls!"
+        ? "Screen Lock ON: Accidental popup taps are blocked." 
+        : "Screen Lock OFF: Tap directly inside the video anytime."
     );
   };
 
   const handleBrightnessSlider = (val: number) => {
-    setBrightness(val);
+    setLocalBrightness(val);
     if (onBrightnessChange) {
       onBrightnessChange(val);
     }
@@ -122,266 +132,156 @@ export default function AdShieldCinemaHUD({
 
   const handleLanguageSelect = (lang: string) => {
     setSelectedLanguage(lang);
-    setActiveMenu(null);
+    if (externalSection === undefined) setInternalMenu(null);
     if (onLanguageChange) {
       onLanguageChange(lang);
     }
-    
-    if (lang.includes("DJ Afro") || lang.includes("DJ Smith") || lang.includes("DJ Migo")) {
-      triggerAlert(`🎙️ Commentary Enabled: '${lang}' initialized! Enjoy the hilarious voice narration.`);
-    } else {
-      triggerAlert(`🔊 Track swapped to: ${lang}. (See Settings gear in player for native changes)`);
-    }
+    triggerAlert(`Audio preference set to ${lang}`);
   };
 
   const handleSubtitleSelect = (sub: string) => {
     setSelectedSubtitle(sub);
-    setActiveMenu(null);
+    if (externalSection === undefined) setInternalMenu(null);
     if (onSubtitleChange) {
       onSubtitleChange(sub);
     }
-    triggerAlert(`📝 Subtitles: '${sub}' loaded.`);
+    triggerAlert(`Subtitles set to ${sub}`);
   };
 
-  // Supported languages list including custom regional DJ commentaries
   const LANGUAGES = [
     { name: "Original (English)", label: "Raw Studio English Feed" },
-    { name: "Swahili Commentary (DJ Afro Edition)", desc: "🔥 Ultimate funny vernacular translation active" },
-    { name: "Swahili Commentary (DJ Smith)", desc: "⚡ Fast-paced tactical kinetic voice overlay" },
-    { name: "Swahili Commentary (DJ Migo Edition)", desc: "🚀 Cinematic premium commentary" },
-    { name: "Multi-Audio (Spanish Stream)", label: "Dubbed Latin Track (Recommended Server 3)" },
-    { name: "Multi-Audio (French Stream)", label: "European French Dub (Recommended Server 6)" }
+    { name: "Swahili Commentary (DJ Afro Edition)", desc: "Vernacular comedy narration preset" },
+    { name: "Swahili Commentary (DJ Smith)", desc: "Fast-paced narration preset" },
+    { name: "Swahili Commentary (DJ Migo Edition)", desc: "Cinema commentary preset" },
+    { name: "Multi-Audio (Spanish Stream)", label: "Use Gear icon inside video to switch audio track" },
+    { name: "Multi-Audio (French Stream)", label: "Use Gear icon inside video to switch audio track" }
   ];
 
   const SUBTITLES = [
-    { name: "Off", desc: "Pure audio-only mode" },
-    { name: "English [CC]", desc: "Full closed captions" },
-    { name: "Kiswahili [Auto]", desc: "Standard Swahili translation text" },
-    { name: "Spanish CC", desc: "Subtítulos en español" }
+    { name: "Off", desc: "Pure video without overlay captions" },
+    { name: "English [CC]", desc: "English closed captions" },
+    { name: "Kiswahili [Auto]", desc: "Swahili translated captions" },
+    { name: "Spanish CC", desc: "Spanish captions" }
   ];
 
   return (
     <div 
       id="ad-shield-player-hud"
-      className="w-full bg-gradient-to-b from-[#0c0f17] to-[#040608] border border-white/10 rounded-xl p-4 space-y-4 shadow-xl select-none"
+      className="w-full bg-[#0b101b] border border-white/10 rounded-xl p-3.5 sm:p-4 space-y-4 select-none"
     >
-      {/* ⚠️ SPECIAL PROMISE NOTICE */}
-      <div className="bg-gradient-to-r from-red-950/40 via-[#0c0f17] to-red-950/40 border border-red-500/20 p-3 rounded-lg text-[11px] text-zinc-300 leading-normal flex items-start space-x-2.5">
-        <span className="text-lg shrink-0">🍿</span>
-        <div>
-          <strong className="text-red-400">Movie Arena Zero-Ad Promise:</strong> Currently we can't support pure absolute ad-blocking natively due to streaming host restrictions, but we promise a zero-ad session! Just click the <strong className="text-white hover:underline cursor-pointer">"X"</strong> whenever an overlay ad appears. You only have to do this **twice** and that's it! After those two clicks, your player will play perfectly uninterrupted!
-        </div>
-      </div>
-
-      {/* 🔊 CINEMA AUDIO AMPLIFIER & DIALOGUE BOOST NOTICE */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-[#0c0f17] to-[#0d1018] border border-emerald-500/20 p-2.5 rounded-lg text-[11px] text-zinc-300 flex items-center justify-between gap-3">
-        <div className="flex items-center space-x-2">
-          <span className="text-base shrink-0 animate-pulse">🔊</span>
-          <div>
-            <span className="text-emerald-400 font-bold uppercase tracking-wider text-[10px]">Cinema Audio Booster (Active 300%): </span>
-            <span className="text-gray-300 text-[10px]">Quiet movie audio is amplified with speech clarifier EQ. If using Server 1-6 embed, also make sure its internal video sound icon is unmuted and set to 100%!</span>
-          </div>
-        </div>
-        <button
-          onClick={handleQuickMaxSound}
-          className="shrink-0 px-2.5 py-1 rounded bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-mono font-bold text-[9px] uppercase tracking-wider transition-all cursor-pointer"
-        >
-          ⚡ Boost 300%
-        </button>
-      </div>
-
       {/* Toast alert banner layout inside HUD console */}
       <AnimatePresence>
         {alertMsg && (
           <motion.div 
-            initial={{ opacity: 0, y: -8, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.95 }}
-            className="p-3 bg-red-600/20 border border-red-500/40 rounded-lg text-[#ef4444] text-xs font-semibold flex items-center space-x-2 shadow-md"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="p-2.5 bg-sky-500/15 border border-sky-500/35 rounded-lg text-sky-200 text-xs font-semibold flex items-center gap-2"
           >
-            <Sparkles className="w-4 h-4 text-sky-400 shrink-0 animate-spin" />
-            <span className="font-sans font-medium text-white">{alertMsg}</span>
+            <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>{alertMsg}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* TOP CONSOLE WRAPPER - Live info & Action Status switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-3">
-        
-        {/* Playback Stats meta labels */}
-        <div className="text-left space-y-1">
-          <div className="flex items-center space-x-1.5">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            <span className="text-[9px] font-mono text-emerald-400 font-extrabold uppercase tracking-widest bg-emerald-950/35 px-2 py-0.5 rounded border border-emerald-500/10">
-              Direct Cinema Live Feed
-            </span>
-          </div>
-          <h4 className="text-xs font-extrabold text-[#f3f4f6]" title={title}>
-            🎥 CONTROL CONSOLE: {title || "NOW PLAYING"}
-          </h4>
-        </div>
-
-        {/* Ad Controls Toggles flex container */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Ad-Blocker Lock Switcher Toggle */}
-          <button
-            onClick={handleShieldToggle}
-            className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all duration-300 shadow cursor-pointer ${
-              shieldActive 
-                ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-400 hover:bg-emerald-600/30" 
-                : "bg-red-600/20 border-red-500/40 text-red-400 hover:bg-red-600/30"
-            }`}
-            title="Locks player mouse clicks to protect you from redirection ads"
-          >
-            <Shield className={`w-3.5 h-3.5 ${shieldActive ? "animate-pulse" : ""}`} />
-            <span>AD-SHIELD OVERLAY: {shieldActive ? "🔒 INSTANT LOCK (NO DIRECT CLICK)" : "🔓 CHOOSE SETTINGS"}</span>
-          </button>
-        </div>
-
-      </div>
-
-      {/* MID PANEL COMPONENT: Menu controls dashboard */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        
-        {/* Left indicators: Direct sliders */}
-        <div className="flex flex-wrap items-center gap-3.5 bg-neutral-900/40 p-1.5 px-3 rounded-lg border border-white/5">
-          {/* Custom video brightness via safe CSS overlays */}
-          <div className="flex items-center space-x-2 shrink-0">
-            <span className="text-[10px] text-sky-400 font-bold uppercase tracking-wider">☀️ Brightness:</span>
-            <input 
-              type="range"
-              min="30"
-              max="150"
-              value={brightness}
-              onChange={(e) => handleBrightnessSlider(Number(e.target.value))}
-              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-sky-400"
-              title="Adjust video brightness natively with CSS filters"
-            />
-            <span className="text-[10px] font-mono text-gray-400 min-w-[24px]">{brightness}%</span>
+      {/* Compact Quick Bar when rendered standalone or in Screen/Lighting mode */}
+      {(externalSection === undefined || externalSection === "ambient" || externalSection === "help") && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/50 p-3 rounded-xl border border-white/10">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2.5 text-xs text-zinc-200 font-semibold">
+              <span className="text-sky-300 shrink-0">Brightness</span>
+              <input 
+                type="range"
+                min="30"
+                max="150"
+                value={brightness}
+                onChange={(e) => handleBrightnessSlider(Number(e.target.value))}
+                className="w-28 sm:w-36 h-2 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-sky-400"
+                title="Adjust video brightness"
+              />
+              <span className="text-xs font-mono text-sky-300 min-w-[38px]">{brightness}%</span>
+            </label>
           </div>
 
-          {/* Active Cinema Volume Booster (up to 400% Super Gain) */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0 border-l border-white/5 pl-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => {
-                const nextVol = volume === 0 ? 300 : 0;
-                handleVolumeBoost(nextVol);
-              }}
-              className="text-red-400 hover:text-white cursor-pointer"
-              title="Mute / Boost Volume"
+              type="button"
+              onClick={handleShieldToggle}
+              className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                shieldActive 
+                  ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30" 
+                  : "bg-white/5 border-white/15 text-zinc-200 hover:bg-white/10"
+              }`}
+              title="Lock video surface against accidental ad clicks"
             >
-              {volume === 0 ? <VolumeX className="w-3.5 h-3.5 text-gray-500" /> : <Volume2 className="w-3.5 h-3.5 text-red-500 animate-pulse" />}
+              <Shield className="w-4 h-4 shrink-0" />
+              <span>{shieldActive ? "Touch Lock: ON (Tap Video to Unlock)" : "Touch Lock: OFF"}</span>
             </button>
-            <span className="text-[10px] text-red-400 font-bold uppercase tracking-wider">Sound Boost:</span>
-            <input 
-              type="range"
-              min="50"
-              max="400"
-              step="10"
-              value={volume}
-              onChange={(e) => handleVolumeBoost(Number(e.target.value))}
-              className="w-20 h-1 rounded-lg appearance-none cursor-pointer bg-neutral-700 accent-red-500"
-              title="Boost low movie and film volume up to 400%"
-            />
-            <span className="text-[10px] font-mono text-emerald-400 font-extrabold min-w-[28px]">{volume}%</span>
 
-            {/* Quick Boost Preset Buttons */}
-            <div className="flex items-center space-x-1">
-              {[100, 200, 300, 400].map((preset) => (
-                <button
-                  key={preset}
-                  onClick={() => handleVolumeBoost(preset)}
-                  className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-bold transition-all cursor-pointer ${
-                    volume === preset 
-                      ? "bg-red-600 text-white font-black shadow" 
-                      : "bg-white/5 text-zinc-400 hover:text-white"
-                  }`}
-                  title={`Set sound boost to ${preset}%`}
-                >
-                  {preset}%
-                </button>
-              ))}
-            </div>
+            {onReplayIntro && (
+              <button
+                type="button"
+                onClick={onReplayIntro}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500 hover:text-black text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Film className="w-4 h-4 shrink-0" />
+                <span>Replay Intro</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
-            {/* 1-Tap Instant Movie Volume Maximizer */}
+      {/* Standalone mode controls strip (only if externalSection is omitted) */}
+      {externalSection === undefined && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={handleQuickMaxSound}
-              className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-600 to-red-600 hover:from-sky-600 hover:to-red-500 text-white font-mono font-black text-[9px] uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center gap-1 active:scale-95"
-              title="Instantly maximize film volume and dialogue clarity to 300%"
+              type="button"
+              onClick={() => setInternalMenu(activeMenu === "audio" ? null : "audio")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeMenu === "audio" ? "bg-sky-500 text-black border-sky-400" : "bg-[#121620] border-white/10 text-gray-200 hover:bg-white/5"
+              }`}
             >
-              <Zap className="w-2.5 h-2.5" />
-              <span>⚡ Max Sound</span>
+              <Languages className="w-4 h-4" />
+              <span>Sound &amp; Audio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInternalMenu(activeMenu === "subs" ? null : "subs")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeMenu === "subs" ? "bg-sky-500 text-black border-sky-400" : "bg-[#121620] border-white/10 text-gray-200 hover:bg-white/5"
+              }`}
+            >
+              <Subtitles className="w-4 h-4" />
+              <span>Subtitles ({selectedSubtitle})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInternalMenu(activeMenu === "ambient" ? null : "ambient")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeMenu === "ambient" ? "bg-sky-500 text-black border-sky-400" : "bg-[#121620] border-white/10 text-gray-200 hover:bg-white/5"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Backlight ({isAmbientGlowActive ? "ON" : "OFF"})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInternalMenu(activeMenu === "help" ? null : "help")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeMenu === "help" ? "bg-sky-500 text-black border-sky-400" : "bg-[#121620] border-white/10 text-gray-200 hover:bg-white/5"
+              }`}
+            >
+              <GuideIcon className="w-4 h-4" />
+              <span>Help</span>
             </button>
           </div>
         </div>
-
-        {/* Right buttons: Switch settings overlays tab panel selection */}
-        <div className="flex items-center space-x-2">
-          
-          {onReplayIntro && (
-            <button 
-              onClick={onReplayIntro}
-              className="p-2 px-3 rounded-lg border border-sky-500/40 bg-sky-950/40 hover:bg-sky-500 hover:text-black text-sky-300 text-[10px] font-bold uppercase tracking-wide flex items-center space-x-1.5 transition-all cursor-pointer shadow-sm hover:shadow-sky-500/20"
-              title="Play Movie Arena Studios Royal Intro Animation"
-            >
-              <Film className="w-3.5 h-3.5 text-sky-400" />
-              <span>Intro 🎬</span>
-            </button>
-          )}
-
-          <button 
-            onClick={() => setActiveMenu(activeMenu === "audio" ? null : "audio")}
-            className={`p-2 px-3 rounded-lg border text-[10px] font-bold uppercase tracking-wide flex items-center space-x-1.5 transition-all cursor-pointer ${
-              activeMenu === "audio" 
-                ? "bg-red-600 text-white border-red-500" 
-                : "bg-[#121620] border-white/5 text-gray-300 hover:bg-white/5"
-            }`}
-          >
-            <Languages className="w-3.5 h-3.5" />
-            <span>Audio Dubs / Commentary</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveMenu(activeMenu === "subs" ? null : "subs")}
-            className={`p-2 px-3 rounded-lg border text-[10px] font-bold uppercase tracking-wide flex items-center space-x-1.5 transition-all cursor-pointer ${
-              activeMenu === "subs" 
-                ? "bg-red-600 text-white border-red-500" 
-                : "bg-[#121620] border-white/5 text-gray-300 hover:bg-white/5"
-            }`}
-          >
-            <Subtitles className="w-3.5 h-3.5" />
-            <span>Subtitles ({selectedSubtitle})</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveMenu(activeMenu === "ambient" ? null : "ambient")}
-            className={`p-2 px-3 rounded-lg border text-[10px] font-bold uppercase tracking-wide flex items-center space-x-1.5 transition-all cursor-pointer ${
-              activeMenu === "ambient" 
-                ? "bg-sky-500 text-black border-sky-500/35 shadow-md shadow-sky-500/10" 
-                : "bg-[#121620] border-white/5 text-gray-300 hover:bg-white/5"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-sky-400 animate-pulse" />
-            <span>Ambient Glow ({isAmbientGlowActive ? "ON" : "OFF"})</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveMenu(activeMenu === "help" ? null : "help")}
-            className={`p-2 rounded-lg border text-[10px] font-bold uppercase flex items-center justify-center transition-all cursor-pointer ${
-              activeMenu === "help" 
-                ? "bg-sky-500 text-black border-sky-500/35" 
-                : "bg-neutral-800 border-white/5 text-gray-400 hover:text-white"
-            }`}
-            title="Show Cinema Guide"
-          >
-            <GuideIcon className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-      </div>
+      )}
 
       {/* BOTTOM DROPDOWNS: Config panel details */}
       <AnimatePresence>
@@ -442,6 +342,7 @@ export default function AdShieldCinemaHUD({
                       <span className="text-zinc-500">Presets:</span>
                       {[100, 150, 200, 300].map((val) => (
                         <button
+                          type="button"
                           key={val}
                           onClick={() => handleVolumeBoost(val)}
                           className={`px-2 py-1 rounded-md font-bold transition-all cursor-pointer ${
@@ -451,6 +352,15 @@ export default function AdShieldCinemaHUD({
                           {val}%
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        onClick={handleQuickMaxSound}
+                        className={`px-2 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                          volume >= 400 ? "bg-emerald-600 text-white" : "bg-neutral-800 text-emerald-300 hover:text-white"
+                        }`}
+                      >
+                        400% MAX
+                      </button>
                     </div>
                   </div>
 
@@ -488,28 +398,30 @@ export default function AdShieldCinemaHUD({
               </div>
             )}
 
-            {/* Subtitles Option Tab panel */}
-            {activeMenu === "subs" && (
-              <div className="space-y-1">
-                <div className="bg-sky-500/10 border border-sky-500/20 p-2 rounded text-[10px] text-sky-300 leading-relaxed">
-                  💡 <strong>Native Captions tip:</strong> Hit the CC (Closed Captions) list selector inside the media stream container player to toggle live-sync hard subs generated directly by the cloud servers!
+            {/* Subtitles Option Tab panel (standalone mode only) */}
+            {activeMenu === "subs" && externalSection === undefined && (
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <p className="text-[11px] text-gray-300 font-bold uppercase tracking-wider">Closed Captions &amp; Subtitles:</p>
+                <div className="bg-sky-500/10 border border-sky-500/20 p-2 rounded text-[11px] text-sky-300 leading-relaxed">
+                  <strong>Tip:</strong> For cloud-synced subtitles inside the video, also check the <strong>CC</strong> icon on the video bar itself.
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {SUBTITLES.map((s, i) => (
                     <button
+                      type="button"
                       key={i}
                       onClick={() => handleSubtitleSelect(s.name)}
-                      className={`text-left p-2 rounded border text-xs flex items-center justify-between transition-all cursor-pointer ${
+                      className={`min-h-[44px] text-left p-2.5 rounded-xl border text-xs flex items-center justify-between transition-all cursor-pointer ${
                         selectedSubtitle === s.name 
-                          ? "bg-red-600/15 border-red-500/40 text-red-400" 
-                          : "hover:bg-white/5 border-transparent text-gray-400"
+                          ? "bg-sky-500/20 border-sky-400 text-sky-200 font-bold" 
+                          : "bg-white/5 hover:bg-white/10 border-white/10 text-gray-300"
                       }`}
                     >
                       <div>
                         <span className="font-bold block">{s.name}</span>
-                        <span className="text-[9px] text-gray-500 font-mono">{s.desc}</span>
+                        <span className="text-[10px] text-gray-400">{s.desc}</span>
                       </div>
-                      {selectedSubtitle === s.name && <Check className="w-3.5 h-3.5 text-red-400" />}
+                      {selectedSubtitle === s.name && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
                     </button>
                   ))}
                 </div>
@@ -716,11 +628,11 @@ export default function AdShieldCinemaHUD({
                           { id: "cyan", label: "Cyan Magic", class: "border-cyan-500/30 text-cyan-300 hover:border-cyan-400 bg-cyan-500/5" },
                           { id: "purple", label: "Midnight Violet", class: "border-purple-500/30 text-purple-300 hover:border-purple-400 bg-purple-500/5" },
                           { id: "blue", label: "Deep Sea", class: "border-blue-500/30 text-blue-300 hover:border-blue-400 bg-blue-500/5" },
-                          { id: "gold", label: "Warm Gold", class: "border-yellow-500/30 text-yellow-300 hover:border-yellow-400 bg-yellow-500/5" },
+                          { id: "gold", label: "Warm Horizon", class: "border-orange-400/35 text-orange-200 hover:border-orange-400 bg-orange-500/10" },
                           { id: "rose", label: "Neon Rose", class: "border-rose-500/30 text-rose-300 hover:border-rose-400 bg-rose-500/5" },
                           { id: "emerald", label: "Aurora Green", class: "border-emerald-500/30 text-emerald-300 hover:border-emerald-400 bg-emerald-500/5" },
                           { id: "crimson", label: "Crimson Fury", class: "border-rose-600/30 text-rose-400 hover:border-rose-500 bg-rose-600/5" },
-                          { id: "amber", label: "Volcanic Amber", class: "border-amber-600/30 text-amber-400 hover:border-amber-500 bg-amber-600/5" },
+                          { id: "amber", label: "Volcanic Ember", class: "border-orange-600/35 text-orange-300 hover:border-orange-500 bg-orange-600/10" },
                           { id: "indigo", label: "Neon Indigo", class: "border-indigo-600/30 text-indigo-400 hover:border-indigo-500 bg-indigo-600/5" },
                           { id: "sunset", label: "Sunset Glow", class: "border-orange-500/30 text-orange-400 hover:border-orange-500 bg-orange-500/5" },
                           { id: "aurora", label: "Northern Lights", class: "border-teal-500/30 text-teal-400 hover:border-teal-500 bg-teal-500/5" },
@@ -784,84 +696,64 @@ export default function AdShieldCinemaHUD({
         )}
       </AnimatePresence>
 
-      {/* 🔄 ULTRA REMOTE CONTROL CONSOLE ROW (ZERO-TOUCH AD PROTECTION) */}
-      <div className="bg-neutral-950 border border-red-500/15 rounded-xl p-3 flex flex-col md:flex-row items-center justify-between gap-3.5 mt-2.5">
-        <div className="text-left">
-          <span className="text-[10px] font-mono font-black text-sky-400 uppercase tracking-widest block">
-            🎮 INTUITIVE CINEMA CONTROLLER
-          </span>
-          <span className="text-[10px] text-gray-400">
-            Control the scene safely without popping open bad websites!
-          </span>
+      {/* Standalone controller row only if rendered outside App's unified primary dock */}
+      {externalSection === undefined && (
+        <div className="bg-neutral-950 border border-white/10 rounded-xl p-3 flex flex-col md:flex-row items-center justify-between gap-3.5 mt-2">
+          <div className="text-left">
+            <span className="text-xs font-bold text-sky-400 block">Playback Controls</span>
+            <span className="text-[11px] text-gray-400">Play, pause, rewind 10s, or switch to fullscreen.</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (onSeekBackward) onSeekBackward();
+                triggerAlert("Rewound 10 seconds.");
+              }}
+              className="min-h-[44px] flex items-center px-3.5 py-2 bg-[#11131a] hover:bg-neutral-800 rounded-xl text-xs font-bold border border-white/10 transition-colors cursor-pointer text-gray-200"
+            >
+              <span>-10s</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const nextState = !isPlaying;
+                setLocalIsPlaying(nextState);
+                if (onPlayToggle) onPlayToggle(nextState);
+                triggerAlert(nextState ? "Resumed playback." : "Paused playback.");
+              }}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer text-white ${
+                isPlaying ? "bg-sky-600 hover:bg-sky-500" : "bg-emerald-600 hover:bg-emerald-500"
+              }`}
+            >
+              {isPlaying ? (
+                <>
+                  <Pause className="w-4 h-4 text-white" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-white text-white" />
+                  <span>Play</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onFullscreenToggle) onFullscreenToggle();
+              }}
+              className="min-h-[44px] px-3.5 py-2 bg-white/10 hover:bg-white/15 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Laptop className="w-4 h-4" />
+              <span>Fullscreen</span>
+            </button>
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Seek 10s Back Button */}
-          <button
-            onClick={() => {
-              if (onSeekBackward) onSeekBackward();
-              triggerAlert("⏪ Moved stream 10 seconds back!");
-            }}
-            className="flex items-center space-x-1 p-2 px-3 bg-[#11131a] hover:bg-neutral-800 rounded-lg text-[10px] font-extrabold uppercase tracking-wide border border-white/5 transition-all active:scale-95 cursor-pointer text-gray-300"
-            title="Move 10s Back"
-          >
-            <span>⏪ 10s Back</span>
-          </button>
-
-          {/* Pause / Play Button */}
-          <button
-            onClick={() => {
-              const nextState = !isPlaying;
-              setIsPlaying(nextState);
-              if (onPlayToggle) onPlayToggle(nextState);
-              if (nextState) {
-                triggerAlert("▶️ Play sent! If video hasn't started yet, tap directly inside the player window above.");
-              } else {
-                triggerAlert("⏸️ Stream Paused. Use Settings menus safely.");
-              }
-            }}
-            className={`p-2 px-4 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center space-x-1.5 transition-all shadow cursor-pointer text-white animate-pulse ${
-              isPlaying 
-                ? "bg-sky-600 hover:bg-sky-700" 
-                : "bg-red-600 hover:bg-red-700"
-            }`}
-            title="Toggle playback state"
-          >
-            {isPlaying ? (
-              <>
-                <Pause className="w-4 h-4 text-white" />
-                <span>Pause</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-white text-white" />
-                <span>Play</span>
-              </>
-            )}
-          </button>
-
-          {/* Fullscreen Button */}
-          <button
-            onClick={() => {
-              if (onFullscreenToggle) onFullscreenToggle();
-              triggerAlert("📺 Adapting full-screen cinema presentation mode!");
-            }}
-            className="p-2 px-3.5 bg-sky-600 hover:bg-sky-700 rounded-lg text-[10px] font-extrabold uppercase tracking-wider text-white flex items-center space-x-1.5 hover:scale-105 transition-all cursor-pointer shadow-md"
-            title="Toggle Fullscreen"
-          >
-            <Laptop className="w-3.5 h-3.5" />
-            <span>Fullscreen 📺</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Informative footer tip line */}
-      <div className="text-[10px] text-gray-400 text-left bg-neutral-900 border border-white/5 p-2 rounded-lg flex items-center space-x-2">
-        <Sparkles className="w-4.5 h-4.5 text-sky-500 shrink-0" />
-        <span>
-          <strong>Popcorn HUD Tip:</strong> Double click on the video area once Ad-Shield is active to enjoy fully secure theatrical sizing. To download high speed MP3 mixes or access custom Swahili titles, browse our corresponding VIP navigation tabs. Enjoy!
-        </span>
-      </div>
+      )}
     </div>
   );
 }

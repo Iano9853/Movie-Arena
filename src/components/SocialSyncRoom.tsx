@@ -20,7 +20,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowLeft,
-  Loader2
+  Loader2,
+  Smile
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -79,6 +80,7 @@ interface SyncRoomProps {
   initialRoomId?: string;
   onConnectTvCode?: (code: string) => void;
   onOpenTvGuide?: () => void;
+  onPlaybackStateChange?: (isWatching: boolean) => void;
 }
 
 const CINEMATIC_ADJECTIVES = [
@@ -112,6 +114,11 @@ function generateRandomNickname(): string {
 }
 
 const QUICK_REACTIONS = ["❤️", "🔥", "😂", "🍿", "😱"];
+const CHAT_EMOJIS = [
+  "😀", "😂", "🤣", "😍", "🥰", "😎", "🤩", "🤔",
+  "😭", "😱", "🤯", "🥳", "😴", "🙌", "👏", "🤝",
+  "🔥", "❤️", "💖", "💯", "🍿", "🎬", "📺", "✨"
+];
 
 const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }) => {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -180,7 +187,7 @@ const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }
   );
 };
 
-export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, initialRoomId, onConnectTvCode, onOpenTvGuide }: SyncRoomProps) {
+export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, initialRoomId, onConnectTvCode, onOpenTvGuide, onPlaybackStateChange }: SyncRoomProps) {
   const insideIframe = isInsideIframe();
 
   const [mode, setMode] = useState<"hub" | "room" | "tv-receiver" | "remote-controller">("hub");
@@ -234,10 +241,20 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
   // Chat & Reactions
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [newMessage, setNewMessage] = useState("");
+  const [showChatEmojiPicker, setShowChatEmojiPicker] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [floatingEmojis, setFloatingEmojis] = useState<{ id: string; emoji: string; left: number }[]>([]);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<any>(null);
+
+  useEffect(() => {
+    const watching = mode === "room" || (mode === "tv-receiver" && Boolean(roomData?.mediaId));
+    onPlaybackStateChange?.(watching);
+    return () => {
+      onPlaybackStateChange?.(false);
+    };
+  }, [mode, roomData?.mediaId, onPlaybackStateChange]);
 
   // Voice Note recording
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
@@ -558,7 +575,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       posterPath: target.poster_path || "",
       backdropPath: target.backdrop_path || "",
       playbackState: "playing",
-      videoServer: "vidlink",
+      videoServer: "autoembed",
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       lastEmote: "",
@@ -869,7 +886,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       mediaId: seed?.id || "",
       mediaType: "movie",
       playbackState: seed ? "playing" : "idle",
-      videoServer: "vidlink",
+      videoServer: "autoembed",
       createdAt: new Date().toISOString()
     };
     try {
@@ -935,7 +952,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
 
   const getActiveEmbedUrl = () => {
     if (!roomData?.mediaId) return "";
-    const srv = normalizeServerId(roomData.videoServer || "vidlink");
+    const srv = normalizeServerId(roomData.videoServer || "autoembed");
     const type: "movie" | "tv" = roomData.mediaType === "tv" ? "tv" : "movie";
     return buildCanonicalEmbedUrl(srv, type, roomData.mediaId, roomData.season || 1, roomData.episode || 1);
   };
@@ -1530,7 +1547,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     </div>
                   ) : (
                     <iframe
-                      key={`sync-frame-${activeRoomId}-${roomData?.mediaId}-${roomData?.season || 1}-${roomData?.episode || 1}-${roomData?.videoServer || "vidlink"}`}
+                      key={`sync-frame-${activeRoomId}-${roomData?.mediaId}-${roomData?.season || 1}-${roomData?.episode || 1}-${roomData?.videoServer || "autoembed"}`}
                       src={activeEmbedUrl}
                       className="w-full h-full border-0"
                       allowFullScreen
@@ -1659,7 +1676,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       <div className="flex items-center gap-2">
                         {isRoomHost && (
                           <select
-                            value={normalizeServerId(roomData?.videoServer || "vidlink")}
+                            value={normalizeServerId(roomData?.videoServer || "autoembed")}
                             onChange={(e) => {
                               setIsMirrorMode(false);
                               setSandboxEmbedOverride(true);
@@ -1818,7 +1835,41 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   ))}
                 </div>
 
+                {showChatEmojiPicker && (
+                  <div className="p-2.5 rounded-xl bg-[#131724] border border-sky-500/30 grid grid-cols-8 gap-1.5 shadow-xl">
+                    {CHAT_EMOJIS.map((emoji) => (
+                      <button
+                        key={`chat-em-${emoji}`}
+                        type="button"
+                        onClick={() => {
+                          setNewMessage((prev) => `${prev}${emoji}`);
+                          chatInputRef.current?.focus();
+                        }}
+                        className="min-h-[34px] rounded-lg hover:bg-white/10 text-base flex items-center justify-center cursor-pointer transition-transform active:scale-90"
+                        aria-label={`Insert ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowChatEmojiPicker((prev) => !prev)}
+                    className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                      showChatEmojiPicker
+                        ? "bg-sky-500 text-black"
+                        : "bg-white/5 hover:bg-white/10 text-zinc-300"
+                    }`}
+                    title="Toggle emojis"
+                    aria-label="Toggle emoji picker"
+                    aria-expanded={showChatEmojiPicker}
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleToggleVoiceRecord}
@@ -1834,6 +1885,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   </button>
 
                   <input
+                    ref={chatInputRef}
                     type="text"
                     value={newMessage}
                     onChange={(e) => handleTypingChange(e.target.value)}
@@ -1932,7 +1984,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                 </div>
               ) : (
                 <iframe
-                  key={`tv-rec-${roomData?.mediaId}-${roomData?.videoServer || "vidlink"}`}
+                  key={`tv-rec-${roomData?.mediaId}-${roomData?.videoServer || "autoembed"}`}
                   src={activeEmbedUrl}
                   className="w-full h-full border-0"
                   allowFullScreen
@@ -1991,7 +2043,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
           <div className="space-y-2">
             <label className="text-xs font-semibold text-zinc-300 block">Switch Server on TV</label>
             <select
-              value={normalizeServerId(roomData?.videoServer || "vidlink")}
+              value={normalizeServerId(roomData?.videoServer || "autoembed")}
               onChange={(e) => handleUpdateRoomField({ videoServer: e.target.value })}
               className="w-full min-h-[44px] bg-[#07090e] border border-white/15 rounded-xl px-3.5 text-xs font-semibold text-white focus:outline-none"
             >

@@ -1,11 +1,91 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { transform as lightningTransform } from 'lightningcss';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Unwraps Tailwind v4 @layer blocks in cascade order and emits legacy-safe RGB/Hex fallbacks
+ * via LightningCSS so Smart TV browsers (Samsung Tizen, LG webOS, Hisense VIDAA, Android TV < Chrome 111)
+ * render colors, spacing, borders, and layouts properly instead of dropping @layer / oklch() rules.
+ */
+function flattenCssLayers(css: string): string {
+  // Remove standalone layer order declarations like `@layer theme, base, components, utilities;`
+  let input = css.replace(/@layer\s+[^{};]+;/g, '');
+  let result = '';
+  let i = 0;
+
+  while (i < input.length) {
+    if (input.startsWith('@layer', i)) {
+      const nextChar = input[i + 6] || '';
+      if (/\s|\{/.test(nextChar)) {
+        const braceIdx = input.indexOf('{', i);
+        const semiIdx = input.indexOf(';', i);
+        if (braceIdx !== -1 && (semiIdx === -1 || braceIdx < semiIdx)) {
+          let depth = 1;
+          let j = braceIdx + 1;
+          let inStr: string | null = null;
+          while (j < input.length && depth > 0) {
+            const ch = input[j];
+            if (inStr) {
+              if (ch === '\\') {
+                j += 2;
+                continue;
+              }
+              if (ch === inStr) inStr = null;
+            } else {
+              if (ch === '"' || ch === "'") inStr = ch;
+              else if (ch === '{') depth++;
+              else if (ch === '}') depth--;
+            }
+            j++;
+          }
+          const inner = input.slice(braceIdx + 1, j - 1);
+          result += flattenCssLayers(inner);
+          i = j;
+          continue;
+        }
+      }
+    }
+    result += input[i];
+    i++;
+  }
+
+  return result;
+}
+
+function smartTvCssCompatPlugin(): Plugin {
+  return {
+    name: 'smart-tv-css-compat',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      for (const [fileName, chunk] of Object.entries(bundle)) {
+        if (!fileName.endsWith('.css') || chunk.type !== 'asset') continue;
+        const rawCss = typeof chunk.source === 'string' ? chunk.source : Buffer.from(chunk.source).toString('utf8');
+        try {
+          const unwrapped = flattenCssLayers(rawCss);
+          const transformed = lightningTransform({
+            filename: fileName,
+            code: Buffer.from(unwrapped, 'utf8'),
+            minify: true,
+            targets: {
+              chrome: 69 << 16,
+              safari: 12 << 16,
+            },
+          });
+          chunk.source = Buffer.from(transformed.code).toString('utf8');
+        } catch (err) {
+          console.warn('[smart-tv-css-compat] Fallback transform skipped:', err);
+        }
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), smartTvCssCompatPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -13,12 +93,14 @@ export default defineConfig(() => {
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     build: {
+      target: ['chrome75', 'safari13', 'es2019'],
+      cssTarget: ['chrome69', 'safari12'],
       chunkSizeWarningLimit: 900,
       rollupOptions: {
         output: {

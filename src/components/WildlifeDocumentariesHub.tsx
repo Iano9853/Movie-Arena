@@ -38,13 +38,15 @@ interface WildlifeDocumentariesHubProps {
   standalone?: boolean;
   isDataSaver?: boolean;
   bufferStrategy?: string;
+  onPlaybackStateChange?: (isPlaying: boolean) => void;
 }
 
 export default function WildlifeDocumentariesHub({
   onBackToFootball,
   standalone = false,
   isDataSaver = false,
-  bufferStrategy = "balanced"
+  bufferStrategy = "balanced",
+  onPlaybackStateChange
 }: WildlifeDocumentariesHubProps) {
   const isMobileTouch = typeof window !== "undefined" && (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
   const [documentaries, setDocumentaries] = useState<WildlifeDoc[]>([]);
@@ -54,7 +56,7 @@ export default function WildlifeDocumentariesHub({
   const [selectedStudio, setSelectedStudio] = useState<string>("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [activeServer, setActiveServer] = useState<"server1" | "server2" | "server3">("server1");
+  const [activeServer, setActiveServer] = useState<"server1" | "server2" | "server3">("server3");
   const [audioGain, setAudioGain] = useState<number>(100);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [volumeFeedback, setVolumeFeedback] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export default function WildlifeDocumentariesHub({
           setDocumentaries(data.documentaries);
           if (data.documentaries.length > 0 && (!activeDoc || !data.documentaries.some((d: WildlifeDoc) => d.id === activeDoc.id))) {
             setActiveDoc(data.documentaries[0]);
-            setActiveServer("server1");
+            setActiveServer("server3");
           }
         }
       }
@@ -109,6 +111,13 @@ export default function WildlifeDocumentariesHub({
       docsAbortRef.current?.abort();
     };
   }, [selectedStudio, selectedCategory]);
+
+  useEffect(() => {
+    onPlaybackStateChange?.(Boolean(activeDoc && shouldAutoPlay));
+    return () => {
+      onPlaybackStateChange?.(false);
+    };
+  }, [activeDoc, shouldAutoPlay, onPlaybackStateChange]);
 
   // Compute active stream URL & ensure YouTube embeds always loop continuously
   const activeStreamUrl = React.useMemo(() => {

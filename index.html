@@ -44,6 +44,34 @@
     <link rel="dns-prefetch" href="https://vidsrc.to" />
     <link rel="dns-prefetch" href="https://moviesapi.to" />
     <script>
+      if (!Array.prototype.at) {
+        Array.prototype.at = function(n) {
+          n = Math.trunc(n) || 0;
+          if (n < 0) n += this.length;
+          if (n < 0 || n >= this.length) return undefined;
+          return this[n];
+        };
+      }
+      if (!String.prototype.replaceAll) {
+        String.prototype.replaceAll = function(str, newStr) {
+          if (Object.prototype.toString.call(str).toLowerCase() === '[object regexp]') {
+            return this.replace(str, newStr);
+          }
+          return this.replace(new RegExp(String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), newStr);
+        };
+      }
+      if (!Object.hasOwn) {
+        Object.hasOwn = function(obj, prop) {
+          return Object.prototype.hasOwnProperty.call(obj, prop);
+        };
+      }
+      if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
+        AbortSignal.timeout = function(ms) {
+          var ctrl = new AbortController();
+          setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, ms);
+          return ctrl.signal;
+        };
+      }
       window.deferredPWAInstallPrompt = null;
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();

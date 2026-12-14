@@ -125,7 +125,7 @@ export default function AppSettingsModal({
 
   const handleServerSelect = (srvId: string) => {
     if (onServerChange) onServerChange(srvId);
-    safeSetStorage("arena_default_server", srvId);
+    safeSetStorage("arena_default_server_v3", srvId);
     showNotify(`Default server updated to ${srvId.toUpperCase()}`);
   };
 

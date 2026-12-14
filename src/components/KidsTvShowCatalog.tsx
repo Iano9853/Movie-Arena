@@ -44,7 +44,7 @@ export default function KidsTvShowCatalog({
   shows,
   onPlayEpisode,
   onDownloadMedia,
-  currentEmbedServer = "vidlink",
+  currentEmbedServer = "autoembed",
   updateEmbedServer
 }: KidsTvShowCatalogProps) {
   const [searchQuery, setSearchQuery] = useState("");

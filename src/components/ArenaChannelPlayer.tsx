@@ -638,7 +638,7 @@ export default function ArenaChannelPlayer({
     return parts.join(":");
   };
 
-  const server = normalizeServerId(currentEmbedServer || "vidlink");
+  const server = normalizeServerId(currentEmbedServer || "autoembed");
   const tmdbIframeUrl =
     tmdbId && getEmbedIframeUrl
       ? getEmbedIframeUrl(server, "tv", tmdbId, selectedSeason, selectedEpisode)

@@ -77,6 +77,13 @@
         "watchHistory": {
           "type": "array"
         },
+        "watchHistoryClearedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deletedHistoryIds": {
+          "type": "object"
+        },
         "activeDevices": {
           "type": "array"
         },

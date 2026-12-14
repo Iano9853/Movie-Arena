@@ -22,12 +22,14 @@ html, body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
   overflow-x: clip;
   overflow-y: visible;
   -webkit-overflow-scrolling: touch;
 }
 
 #root {
+  min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
 }
@@ -203,3 +205,25 @@ button, a, [role="button"] {
     animation: none !important;
   }
 }
+
+/* Smart TV 10-foot remote focus rings & lightweight GPU protection */
+.tv-mode-active [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.tv-mode-active .blur-3xl,
+.tv-mode-active [class*="blur-["] {
+  display: none !important;
+}
+
+.tv-mode-active button:focus,
+.tv-mode-active a:focus,
+.tv-mode-active input:focus,
+.tv-mode-active select:focus,
+.tv-mode-active [tabindex]:focus {
+  outline: 3px solid #38bdf8 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
+}
+

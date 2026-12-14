@@ -140,15 +140,15 @@ const SERVER_ALIASES: Record<string, string> = {
 };
 
 export function normalizeServerId(server?: string): string {
-  if (!server) return "vidlink";
+  if (!server) return "autoembed";
   const key = server.trim().toLowerCase();
-  return SERVER_ALIASES[key] || "vidlink";
+  return SERVER_ALIASES[key] || "autoembed";
 }
 
 export function getServerMeta(server?: string): StreamingServerInfo {
   const normalized = normalizeServerId(server);
   return (
-    STREAMING_SERVERS.find((s) => s.id === normalized) || STREAMING_SERVERS[0]
+    STREAMING_SERVERS.find((s) => s.id === normalized) || STREAMING_SERVERS[2]
   );
 }
 
@@ -157,21 +157,25 @@ export function buildCanonicalEmbedUrl(
   type: "movie" | "tv",
   tmdbId: string | number,
   season: number = 1,
-  episode: number = 1
+  episode: number = 1,
+  startAt?: number
 ): string {
+  const startSec = typeof startAt === "number" && startAt > 0 ? Math.floor(startAt) : 0;
+
   if (server === "youtube" || server === "nocookie") {
-    return `https://www.youtube-nocookie.com/embed/${tmdbId}?autoplay=1&rel=0`;
+    return `https://www.youtube-nocookie.com/embed/${tmdbId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${startSec > 0 ? `&start=${startSec}` : ""}`;
   }
 
   const canonical = normalizeServerId(server);
   const s = Math.max(1, Number(season) || 1);
   const e = Math.max(1, Number(episode) || 1);
+  const startSuffix = startSec > 0 ? `&startAt=${startSec}` : "";
 
   switch (canonical) {
     case "vidlink":
       return type === "movie"
-        ? `https://vidlink.pro/movie/${tmdbId}?autoplay=true`
-        : `https://vidlink.pro/tv/${tmdbId}/${s}/${e}?autoplay=true`;
+        ? `https://vidlink.pro/movie/${tmdbId}?autoplay=true${startSuffix}`
+        : `https://vidlink.pro/tv/${tmdbId}/${s}/${e}?autoplay=true${startSuffix}`;
 
     case "vidsrc_fast":
       return type === "movie"
@@ -185,8 +189,8 @@ export function buildCanonicalEmbedUrl(
 
     case "vidfast":
       return type === "movie"
-        ? `https://vidfast.vc/movie/${tmdbId}?autoPlay=true`
-        : `https://vidfast.vc/tv/${tmdbId}/${s}/${e}?autoPlay=true`;
+        ? `https://vidfast.vc/movie/${tmdbId}?autoPlay=true${startSuffix}`
+        : `https://vidfast.vc/tv/${tmdbId}/${s}/${e}?autoPlay=true${startSuffix}`;
 
     case "twoembed":
       return type === "movie"
@@ -215,7 +219,7 @@ export function buildCanonicalEmbedUrl(
 
     default:
       return type === "movie"
-        ? `https://vidlink.pro/movie/${tmdbId}?autoplay=true`
-        : `https://vidlink.pro/tv/${tmdbId}/${s}/${e}?autoplay=true`;
+        ? `https://player.autoembed.me/embed/movie/${tmdbId}`
+        : `https://player.autoembed.me/embed/tv/${tmdbId}/${s}/${e}`;
   }
 }

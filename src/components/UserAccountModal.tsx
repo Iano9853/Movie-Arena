@@ -1001,7 +1001,7 @@ export default function UserAccountModal({
                       >
                         <div>
                           <p className="text-xs font-bold">{srv.label}: {srv.name}</p>
-                          <span className="text-[9px] text-sky-400 font-mono">{srv.slot === 1 ? "Default ⭐" : srv.description}</span>
+                          <span className="text-[9px] text-sky-400 font-mono">{srv.slot === 3 ? "Default ⭐" : srv.description}</span>
                         </div>
                         {isActive && (
                           <CheckCircle className="w-4 h-4 text-sky-400" />

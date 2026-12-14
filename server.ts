@@ -25,6 +25,7 @@ import {
   metahubPoster,
   metahubBackdrop
 } from "./server/catalogFallback";
+import { lookupTitleSubtitles } from "./server/subtitles";
 
 dotenv.config();
 
@@ -5456,7 +5457,7 @@ app.get("/api/tv/details/:id", async (req, res) => {
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title details unavailable" });
     }
-    const response = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
+    const response = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
     const data = await response.json();
 
     // If TV endpoint fails or returns 404, fallback to movie endpoint
@@ -5561,6 +5562,44 @@ app.get("/api/tv/details/:id", async (req, res) => {
     const fb = await getFallbackDetails(id, "tv");
     if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
+  }
+});
+
+// Real synchronized subtitle lookup by exact movie/TV episode IMDb or TMDB ID
+app.get("/api/subtitles", async (req, res) => {
+  try {
+    const rawType = String(req.query.type || "movie").toLowerCase();
+    const type: "movie" | "tv" = rawType === "tv" ? "tv" : "movie";
+    const tmdbId = req.query.tmdbId ? String(req.query.tmdbId) : undefined;
+    const imdbId = req.query.imdbId ? String(req.query.imdbId) : undefined;
+    const title = req.query.title ? String(req.query.title) : undefined;
+    const season = Math.max(1, parseInt(String(req.query.season || "1"), 10) || 1);
+    const episode = Math.max(1, parseInt(String(req.query.episode || "1"), 10) || 1);
+    const lang = req.query.lang ? String(req.query.lang) : "eng";
+    const trackUrl = req.query.trackUrl ? String(req.query.trackUrl) : undefined;
+
+    const result = await lookupTitleSubtitles({
+      type,
+      tmdbId,
+      imdbId,
+      title,
+      season,
+      episode,
+      lang,
+      trackUrl,
+      tmdbApiKey: isTMDBConfigured() ? TMDB_API_KEY_RESOLVED : undefined
+    });
+    return res.json(result);
+  } catch (error: any) {
+    console.error("[Subtitles API Error]:", error?.message || error);
+    return res.json({
+      ok: false,
+      imdbId: null,
+      selectedTrack: null,
+      availableTracks: [],
+      cues: [],
+      message: "Unable to load external subtitles right now. Use the CC button inside the video screen."
+    });
   }
 });
 

@@ -52,6 +52,7 @@ import {
 import CinemaWelcomeExperience from "./CinemaWelcomeExperience";
 import BrandedVerificationCelebration from "./BrandedVerificationCelebration";
 import BrandedEmailPreviewModal from "./BrandedEmailPreviewModal";
+import { runSpatialDpadStep, setTvOptOut } from "../lib/smartTv";
 
 interface AuthGateProps {
   onAuthenticated: (user: any, profile: any) => void;
@@ -232,6 +233,28 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
     }, 1000);
     return () => clearInterval(timer);
   }, [resendCooldown]);
+
+  // Allow Smart TV remote arrow keys to move cleanly across AuthGate buttons and fields
+  useEffect(() => {
+    const onAuthKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown" && e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
+        return;
+      }
+      const active = document.activeElement as HTMLInputElement | null;
+      const isTextInput = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+      if (isTextInput && (e.key === "ArrowLeft" || e.key === "ArrowRight") && active.value.length > 0) {
+        return;
+      }
+      const card = document.getElementById("arena-auth-portal-card");
+      const dir =
+        e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
+      if (runSpatialDpadStep(dir, card)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onAuthKeyDown);
+    return () => window.removeEventListener("keydown", onAuthKeyDown);
+  }, []);
 
   // Password strength calculation
   const getPasswordStrength = (pass: string) => {
@@ -618,53 +641,61 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
         {/* Elegant Slate-Navy Cinema Card Frame */}
         <div className="relative rounded-3xl bg-[#101826] border border-white/10 p-6 sm:p-8 shadow-2xl overflow-hidden">
           
-          {/* Quick Top Action Strip: Install App + Smart TV Mode + Birthday Tribute */}
+          {/* Quick Top Action Strip: Smart TV Mode + Install App + Birthday Tribute */}
           {(onInstallApp || onOpenBirthdayTribute || onEnterTvMode) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-white/10">
-              <div className="flex flex-wrap items-center gap-2">
-                {onInstallApp && (
-                  <button
-                    id="authgate-install-app-btn"
-                    type="button"
-                    onClick={onInstallApp}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-sky-400 ${
-                      isPwaStandalone
-                        ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
-                        : "bg-[#0a0f18] hover:bg-[#152033] text-sky-400 border border-sky-400/50"
-                    }`}
-                  >
-                    <Smartphone className="w-4 h-4 shrink-0" />
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isPwaStandalone ? "App Installed" : "Install App"}</span>
-                  </button>
-                )}
-                {onEnterTvMode && (
-                  <button
-                    id="authgate-tv-mode-btn"
-                    type="button"
-                    onClick={onEnterTvMode}
-                    className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-300/60 focus:outline-none focus:ring-4 focus:ring-sky-400"
-                  >
-                    <Tv className="w-4 h-4 shrink-0" />
-                    <span>Open on Smart TV (No Login)</span>
-                  </button>
-                )}
-                {onOpenBirthdayTribute && (
-                  <button
-                    id="authgate-birthday-tribute-btn"
-                    type="button"
-                    onClick={onOpenBirthdayTribute}
-                    className="p-2 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/20 hover:from-sky-500/35 hover:to-sky-500/35 border border-sky-400/40 text-sky-300 hover:text-sky-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
-                    title="Happy Birthday Alphonsa Nthenya (Nov 25)"
-                    aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
-                  >
-                    <Cake className="w-4 h-4" />
-                  </button>
-                )}
+            <div className="flex flex-col gap-3 pb-4 mb-5 border-b border-white/10">
+              {onEnterTvMode && (
+                <button
+                  id="authgate-tv-mode-btn"
+                  type="button"
+                  onClick={() => {
+                    setTvOptOut(false);
+                    onEnterTvMode();
+                  }}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-2xl text-xs sm:text-sm font-black flex items-center justify-between gap-2 cursor-pointer transition-colors bg-cyan-500 hover:bg-cyan-400 text-slate-950 border border-cyan-300 shadow-lg focus:outline-none focus:ring-4 focus:ring-white"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Tv className="w-5 h-5 shrink-0" />
+                    <span>Watching on a Smart TV? Open TV Mode (No Login)</span>
+                  </span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onInstallApp && (
+                    <button
+                      id="authgate-install-app-btn"
+                      type="button"
+                      onClick={onInstallApp}
+                      className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-sky-400 ${
+                        isPwaStandalone
+                          ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+                          : "bg-[#0a0f18] hover:bg-[#152033] text-sky-400 border border-sky-400/50"
+                      }`}
+                    >
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isPwaStandalone ? "App Installed" : "Install App"}</span>
+                    </button>
+                  )}
+                  {onOpenBirthdayTribute && (
+                    <button
+                      id="authgate-birthday-tribute-btn"
+                      type="button"
+                      onClick={onOpenBirthdayTribute}
+                      className="min-h-[40px] p-2 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/20 hover:from-sky-500/35 hover:to-sky-500/35 border border-sky-400/40 text-sky-300 hover:text-sky-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
+                      title="Happy Birthday Alphonsa Nthenya (Nov 25)"
+                      aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
+                    >
+                      <Cake className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  Phone/PC requires sign-in
+                </span>
               </div>
-              <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
-                🔒 Sign in required for phone/PC
-              </span>
             </div>
           )}
 

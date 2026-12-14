@@ -412,13 +412,15 @@ interface FootballCenterProps {
   onOpenWildlife?: () => void;
   isDataSaver?: boolean;
   bufferStrategy?: string;
+  onPlaybackStateChange?: (isPlaying: boolean) => void;
 }
 
 export default function FootballCenter({
   initialMatchId,
   onOpenWildlife,
   isDataSaver = false,
-  bufferStrategy = "balanced"
+  bufferStrategy = "balanced",
+  onPlaybackStateChange
 }: FootballCenterProps) {
   const [selectedSport, setSelectedSport] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -463,6 +465,14 @@ export default function FootballCenter({
   const triedProxyFlipRef = useRef<Set<string>>(new Set());
   const autoFailoverHopsRef = useRef<number>(0);
   const matchesAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const watching = Boolean(isPlayerArmed && (activeMatch || activeBroadcaster || customEmbedOverride));
+    onPlaybackStateChange?.(watching);
+    return () => {
+      onPlaybackStateChange?.(false);
+    };
+  }, [isPlayerArmed, activeMatch, activeBroadcaster, customEmbedOverride, onPlaybackStateChange]);
 
   // Fetch dynamic real upcoming/live fixtures from /api/sports/scrape-live
   const fetchScrapedLiveMatches = async (sportCategory = "all", query = "") => {
