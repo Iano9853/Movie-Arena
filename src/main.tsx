@@ -5,47 +5,53 @@ import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import './index.css';
 
-// Manage Service Worker for PWA Installability & Safe Cross-Device Updates (never interrupt initial boot with auto-reloads)
+// Manage Service Worker for PWA Installability & Safe Cross-Device Updates (register immediately without waiting for window.load)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      // Only auto-reload when the user explicitly clicked "Update Now"
-      if ((window as any).__ARENA_USER_APPLIED_UPDATE__) {
-        window.location.reload();
-      }
-    });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Only auto-reload when the user explicitly clicked "Update Now"
+    if ((window as any).__ARENA_USER_APPLIED_UPDATE__) {
+      window.location.reload();
+    }
+  });
 
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data?.type === 'SW_UPDATED') {
-        window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: event.data }));
-      }
-    });
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'SW_UPDATED') {
+      window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: event.data }));
+    }
+  });
 
-    navigator.serviceWorker
-      .register('/sw.js?v=7', { scope: '/', updateViaCache: 'none' })
-      .then((reg) => {
-        reg.addEventListener('updatefound', () => {
-          const installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: { cacheVersion: 'sw-update' } }));
-            }
-          });
-        });
+  const existingPromise = (window as any).__arenaSwRegPromise as Promise<ServiceWorkerRegistration> | null | undefined;
+  const regPromise =
+    existingPromise && typeof existingPromise.then === 'function'
+      ? existingPromise
+      : navigator.serviceWorker.register('/sw.js?v=8', { scope: '/', updateViaCache: 'none' });
 
-        reg.update().catch(() => {});
-
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            reg.update().catch(() => {});
+  (window as any).__arenaSwRegPromise = regPromise
+    .then((reg) => {
+      if (!reg) return null;
+      reg.addEventListener('updatefound', () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: { cacheVersion: 'sw-update' } }));
           }
         });
-      })
-      .catch((err) => {
-        console.warn('PWA Service Worker registration blip:', err);
       });
-  });
+
+      reg.update().catch(() => {});
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          reg.update().catch(() => {});
+        }
+      });
+      return reg;
+    })
+    .catch((err) => {
+      console.warn('PWA Service Worker registration blip:', err);
+      return null;
+    });
 }
 
 const rootElement = document.getElementById('root');

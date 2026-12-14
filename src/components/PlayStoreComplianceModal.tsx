@@ -325,7 +325,7 @@ export default function PlayStoreComplianceModal({
 npm i -g @bubblewrap/cli
 
 # 2. Initialize TWA with Movie Arena manifest
-bubblewrap init --manifest=${typeof window !== "undefined" ? window.location.origin : "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"}/manifest.json
+bubblewrap init --manifest=${typeof window !== "undefined" ? window.location.origin : "https://movie-arena-49uc.onrender.com"}/manifest.json
 
 # 3. Build Google Play Store signed AAB (Android App Bundle)
 bubblewrap build`}

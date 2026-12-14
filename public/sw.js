@@ -1,5 +1,6 @@
-const CACHE_NAME = 'movie-arena-pwa-v7-20261211';
+const CACHE_NAME = 'movie-arena-pwa-v8-20261214';
 const STATIC_ICONS = [
+  '/manifest.json?v=5',
   '/movie_arena_icon.webp',
   '/movie_arena_192.png?v=5',
   '/movie_arena_512.png?v=5',
@@ -12,15 +13,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then(async (cache) => {
-        for (const asset of STATIC_ICONS) {
-          try {
-            await cache.add(new Request(asset, { cache: 'reload' }));
-          } catch {
-            // Non-blocking precache
-          }
-        }
-      })
+      .then((cache) =>
+        Promise.allSettled(
+          STATIC_ICONS.map((asset) => cache.add(new Request(asset, { cache: 'reload' })))
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -103,7 +100,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/manifest.json') {
     event.respondWith(
       fetch(req, { cache: 'no-store' }).catch(async () => {
-        const cached = await caches.match('/manifest.json');
+        const cached = await caches.match('/manifest.json', { ignoreSearch: true });
         return cached || Response.error();
       })
     );

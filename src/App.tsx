@@ -1002,6 +1002,7 @@ export default function App() {
    // PWA App Installation States
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [isPreparingInstall, setIsPreparingInstall] = useState(false);
   const [isPwaStandalone, setIsPwaStandalone] = useState<boolean>(() => {
     try {
       if (typeof window === "undefined") return false;
@@ -1024,11 +1025,32 @@ export default function App() {
   const androidDeviceFlag = useMemo(() => isAndroidDevice(), []);
 
   const getSharedOrigin = () => getShareUrl();
+  const getDirectInstallUrl = () => `${getSharedOrigin()}/?install=1`;
 
   useEffect(() => {
+    const syncCapturedPrompt = () => {
+      if (typeof window !== "undefined" && (window as any).deferredPWAInstallPrompt) {
+        setDeferredPrompt((window as any).deferredPWAInstallPrompt);
+      }
+    };
+
     // Check if early event was captured in index.html before React mounted
-    if (typeof window !== "undefined" && (window as any).deferredPWAInstallPrompt) {
-      setDeferredPrompt((window as any).deferredPWAInstallPrompt);
+    syncCapturedPrompt();
+
+    // If user opened top-level tab via "Open Browser Tab for Direct Install", surface the 1-tap confirm dialog
+    if (typeof window !== "undefined" && !isInsideIframe && !isPwaStandalone) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("install") === "1") {
+          setShowInstallGuide(true);
+          params.delete("install");
+          const cleaned = params.toString();
+          const nextUrl = `${window.location.pathname}${cleaned ? `?${cleaned}` : ""}${window.location.hash || ""}`;
+          window.history.replaceState({}, "", nextUrl);
+        }
+      } catch {
+        // Ignore URL parsing restrictions
+      }
     }
 
     const handleBeforePrompt = (e: any) => {
@@ -1038,15 +1060,14 @@ export default function App() {
     };
 
     const handlePromptReady = () => {
-      if ((window as any).deferredPWAInstallPrompt) {
-        setDeferredPrompt((window as any).deferredPWAInstallPrompt);
-      }
+      syncCapturedPrompt();
     };
 
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
       (window as any).deferredPWAInstallPrompt = null;
       setIsPwaStandalone(true);
+      setIsPreparingInstall(false);
       setShowInstallGuide(false);
     };
 
@@ -1066,14 +1087,16 @@ export default function App() {
     window.addEventListener("pwa-prompt-ready", handlePromptReady);
     window.addEventListener("appinstalled", handleAppInstalled);
     window.addEventListener("arena-sw-update-ready", handleSwUpdateReady);
+    window.addEventListener("focus", syncCapturedPrompt);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforePrompt);
       window.removeEventListener("pwa-prompt-ready", handlePromptReady);
       window.removeEventListener("appinstalled", handleAppInstalled);
       window.removeEventListener("arena-sw-update-ready", handleSwUpdateReady);
+      window.removeEventListener("focus", syncCapturedPrompt);
     };
-  }, []);
+  }, [isInsideIframe, isPwaStandalone]);
 
   // Real-time Network Connectivity Listener & Automatic State Recovery
   useEffect(() => {
@@ -1311,29 +1334,106 @@ export default function App() {
     };
   }, [ambilightPulseMode, isAmbientGlowActive]);
 
+  const triggerNativePromptEvent = async (promptEvent: any): Promise<"accepted" | "dismissed" | "error"> => {
+    if (!promptEvent || typeof promptEvent.prompt !== "function") {
+      return "error";
+    }
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      setDeferredPrompt(null);
+      if (typeof window !== "undefined") {
+        (window as any).deferredPWAInstallPrompt = null;
+      }
+      if (choice && choice.outcome === "accepted") {
+        setIsPwaStandalone(true);
+        setShowInstallGuide(false);
+        return "accepted";
+      }
+      return "dismissed";
+    } catch (err) {
+      console.warn("Installation prompt failed:", err);
+      return "error";
+    }
+  };
+
   const handleInstallApp = async (e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
 
-    const promptEvent = deferredPrompt || (typeof window !== "undefined" && (window as any).deferredPWAInstallPrompt);
+    if (isPwaStandalone) {
+      setShowInstallGuide(true);
+      return;
+    }
+
+    // 1. Immediate direct native installation when prompt is already captured (preserves instant user gesture)
+    const promptEvent =
+      deferredPrompt || (typeof window !== "undefined" ? (window as any).deferredPWAInstallPrompt : null);
 
     if (promptEvent && typeof promptEvent.prompt === "function") {
+      const outcome = await triggerNativePromptEvent(promptEvent);
+      if (outcome === "accepted" || outcome === "dismissed") {
+        setShowInstallGuide(false);
+        return;
+      }
+    }
+
+    // 2. If Service Worker just finished registering on a fresh load in Chrome/Edge, wait briefly (still inside user-activation window) for beforeinstallprompt
+    if (
+      typeof window !== "undefined" &&
+      !isInsideIframe &&
+      !iosDeviceFlag &&
+      !isInAppMiniBrowser &&
+      "serviceWorker" in navigator
+    ) {
+      setIsPreparingInstall(true);
       try {
-        await promptEvent.prompt();
-        const choice = await promptEvent.userChoice;
-        setDeferredPrompt(null);
-        if (typeof window !== "undefined") {
-          (window as any).deferredPWAInstallPrompt = null;
+        const swPromise = (window as any).__arenaSwRegPromise;
+        if (swPromise && typeof swPromise.then === "function") {
+          await Promise.race([
+            swPromise,
+            new Promise<void>((resolve) => setTimeout(resolve, 600))
+          ]);
         }
-        if (choice && choice.outcome === "accepted") {
-          setIsPwaStandalone(true);
-          setShowInstallGuide(false);
-          return;
+
+        const latePrompt = await new Promise<any>((resolve) => {
+          const existing = (window as any).deferredPWAInstallPrompt;
+          if (existing && typeof existing.prompt === "function") {
+            resolve(existing);
+            return;
+          }
+          let settled = false;
+          const finish = (ev: any) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener("pwa-prompt-ready", onReady);
+            window.removeEventListener("beforeinstallprompt", onRawPrompt);
+            clearTimeout(timer);
+            resolve(ev);
+          };
+          const onReady = () => finish((window as any).deferredPWAInstallPrompt);
+          const onRawPrompt = (rawEv: any) => {
+            rawEv.preventDefault?.();
+            (window as any).deferredPWAInstallPrompt = rawEv;
+            setDeferredPrompt(rawEv);
+            finish(rawEv);
+          };
+          const timer = setTimeout(() => finish(null), 950);
+          window.addEventListener("pwa-prompt-ready", onReady);
+          window.addEventListener("beforeinstallprompt", onRawPrompt);
+        });
+
+        if (latePrompt && typeof latePrompt.prompt === "function") {
+          const outcome = await triggerNativePromptEvent(latePrompt);
+          if (outcome === "accepted" || outcome === "dismissed") {
+            setShowInstallGuide(false);
+            return;
+          }
         }
-      } catch (err) {
-        console.warn("Installation prompt failed:", err);
+      } finally {
+        setIsPreparingInstall(false);
       }
     }
 
@@ -11778,15 +11878,22 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               id="header-install-app-btn"
               type="button"
               onClick={handleInstallApp}
+              disabled={isPreparingInstall}
               className={`min-h-[40px] text-xs font-bold px-2.5 sm:px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
                 isPwaStandalone
                   ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-300"
                   : "bg-[#101826] hover:bg-sky-500/15 border-sky-400/60 text-sky-400"
-              }`}
+              } disabled:opacity-75`}
               title={isPwaStandalone ? "Movie Arena App is Installed" : "Install Movie Arena App"}
             >
-              <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-sky-400"}`} />
-              <span className="hidden sm:inline lg:hidden xl:inline">{isPwaStandalone ? "Installed" : "Install App"}</span>
+              {isPreparingInstall ? (
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-sky-400" />
+              ) : (
+                <Download className={`w-3.5 h-3.5 shrink-0 ${isPwaStandalone ? "text-emerald-300" : "text-sky-400"}`} />
+              )}
+              <span className="hidden sm:inline lg:hidden xl:inline">
+                {isPwaStandalone ? "Installed" : isPreparingInstall ? "Starting..." : "Install App"}
+              </span>
             </button>
 
             {/* Small Birthday Celebration Icon Button next to Install App */}
@@ -16819,10 +16926,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <h5 className="text-[10px] font-mono font-black uppercase text-sky-400 tracking-wider mb-2">Movie Arena • Platform Vision & Architecture</h5>
                   <div className="text-xs font-normal text-zinc-200 leading-relaxed space-y-2.5">
                     <p>
-                      Built with high-performance edge streaming architectures, direct CDN video proxies, and instant multi-server failover redundancy. Movie Arena is engineered to deliver zero-buffering high definition cinema, Asian Dramas, animation sagas, and localized DJ masterpieces.
+                      Built with high-performance edge streaming architectures, direct CDN video proxies, and instant multi-server failover redundancy. Movie Arena delivers 4K cinema, TV series, anime, Asian dramas, Swahili DJ commentaries, live stadium football, 24/7 Arena TV, and 4K wildlife documentaries.
                     </p>
                     <p className="border-t border-sky-500/10 pt-2 text-[11px] text-sky-300">
-                      Features real-time synchronized TV room casting, adaptive audio channels, direct high-speed download nodes, and localized subtitles across thousands of titles.
+                      Features Smart TV mode &amp; brand-by-brand TV pairing, Watch Party synced rooms, 400% Cinema Sound Booster, offline vault downloads, and localized subtitles across thousands of titles.
                     </p>
                     <p className="text-[10px] text-sky-400 font-bold font-mono text-right">- Josephine Technologies Engineering</p>
                   </div>
@@ -18065,10 +18172,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <button
                   type="button"
                   onClick={handleInstallApp}
-                  className="min-h-[40px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto"
+                  disabled={isPreparingInstall}
+                  className="min-h-[40px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-75"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>{isPwaStandalone ? "App Installed" : "Install App Now"}</span>
+                  {isPreparingInstall ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>{isPwaStandalone ? "App Installed" : isPreparingInstall ? "Starting Install..." : "Install App Now"}</span>
                 </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-zinc-300">
@@ -21488,7 +21600,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         <div 
           id="pwa-install-overlay" 
           onClick={() => setShowInstallGuide(false)}
-          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-fadeIn cursor-pointer overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/85 flex items-center justify-center p-4 z-[9999] backdrop-blur-md animate-fadeIn cursor-pointer overflow-y-auto overscroll-contain"
         >
           <div 
             onClick={(e) => e.stopPropagation()} 
@@ -21511,9 +21623,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <p className="text-xs text-zinc-400 mt-1">
                   {isPwaStandalone
                     ? "Movie Arena is installed and running in standalone mode on this device."
+                    : (deferredPrompt || (typeof window !== "undefined" && (window as any).deferredPWAInstallPrompt))
+                    ? "Tap below to install Movie Arena directly onto your home screen."
                     : isInsideIframe
-                    ? "Preview embeds block native install prompts. Open Movie Arena directly in your browser tab for 1-tap installation."
-                    : "Fast 1-tap standalone cinema app for your home screen with fresh updates and Movie Arena branding."}
+                    ? "Open Movie Arena in a full browser tab below to install directly to your device."
+                    : isInAppMiniBrowser
+                    ? "Open Movie Arena in Chrome or Safari below to install directly to your device."
+                    : "Fast standalone cinema app for your home screen with Movie Arena branding."}
                 </p>
               </div>
             </div>
@@ -21535,20 +21651,29 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </button>
               ) : isInsideIframe ? (
                 <a
-                  href={getSharedOrigin()}
+                  href={getDirectInstallUrl()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-3.5 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold text-sm uppercase tracking-wider rounded-2xl shadow-lg shadow-sky-500/25 transition-all flex items-center justify-center space-x-2 cursor-pointer"
                 >
                   <ExternalLink className="w-5 h-5 text-black" />
-                  <span>Open Browser Tab for 1-Tap Install</span>
+                  <span>Open Browser Tab to Install</span>
+                </a>
+              ) : isInAppMiniBrowser && androidDeviceFlag ? (
+                <a
+                  href={getChromeIntentUrl(getDirectInstallUrl())}
+                  className="w-full py-3.5 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-black font-extrabold text-sm uppercase tracking-wider rounded-2xl shadow-lg shadow-sky-500/25 transition-all flex items-center justify-center space-x-2 cursor-pointer"
+                >
+                  <ExternalLink className="w-5 h-5 text-black" />
+                  <span>Open in Chrome to Install</span>
                 </a>
               ) : iosDeviceFlag ? (
                 <div className="p-3.5 bg-sky-500/10 border border-sky-500/30 rounded-2xl text-xs text-sky-100 space-y-1.5 text-left">
                   <div className="font-bold text-sky-300">📱 Quick 2-Tap iPhone / iPad Install:</div>
                   <p className="text-zinc-300 leading-relaxed">
-                    1. Tap the Safari <strong>Share (⎋)</strong> button at the bottom.<br />
-                    2. Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.
+                    {isInAppMiniBrowser
+                      ? "First tap ••• → Open in Safari, then tap Share (⎋) → Add to Home Screen → Add."
+                      : <>1. Tap the Safari <strong>Share (⎋)</strong> button at the bottom.<br />2. Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</>}
                   </p>
                 </div>
               ) : (
@@ -21556,13 +21681,13 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <div className="p-3.5 bg-sky-500/10 border border-sky-500/30 rounded-2xl text-xs text-sky-100 space-y-1.5 text-left">
                     <div className="font-bold text-sky-300">Add to Home Screen / Desktop:</div>
                     <p className="text-zinc-300 leading-relaxed">
-                      Tap your browser&apos;s top-right menu (<strong>⋮</strong>) or address-bar <strong>⊕ Install</strong> icon and select <strong>Install Movie Arena</strong>.
+                      Tap the <strong>⊕ Install</strong> icon in the address bar or open browser menu (<strong>⋮</strong>) → <strong>Install app</strong>.
                     </p>
                   </div>
                   <div className="p-3.5 bg-white/5 border border-white/10 rounded-2xl text-xs text-slate-200 space-y-1 text-left">
                     <div className="font-bold text-white">On Smart TVs (Samsung / LG / Hisense / Android TV):</div>
                     <p className="text-slate-300 leading-relaxed">
-                      TV browsers do not support 1-tap PWA install. Open <strong className="text-sky-300 font-mono">{getSharedOrigin()}/?role=tv</strong> in your TV browser and choose <strong>Bookmark / Pin to TV Home</strong> for 1-click access.
+                      Open <strong className="text-sky-300 font-mono">{getSharedOrigin()}/?role=tv</strong> in your TV browser and choose <strong>Bookmark / Pin to TV Home</strong>.
                     </p>
                   </div>
                 </div>

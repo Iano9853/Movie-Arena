@@ -450,7 +450,13 @@ app.use((req, res, next) => {
 });
 
 // PWA Headers & Service Worker Scope Authorization (prevent stale HTML/SW/manifest caches across devices)
-app.get("/manifest.json", (_req, res, next) => {
+app.get("/manifest.json", (req, res, next) => {
+  const reqOrigin = req.headers.origin;
+  if (typeof reqOrigin === "string" && (reqOrigin.startsWith("https://") || reqOrigin.startsWith("http://"))) {
+    res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("Pragma", "no-cache");
@@ -6883,7 +6889,7 @@ app.post("/api/ai/recommendations", requireFirebaseAuth, async (req, res) => {
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
+            "HTTP-Referer": process.env.APP_URL || "https://movie-arena-49uc.onrender.com",
             "X-Title": "Movie Arena AI"
           },
           body: JSON.stringify({
@@ -10005,7 +10011,7 @@ Example response:
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
+            "HTTP-Referer": process.env.APP_URL || "https://movie-arena-49uc.onrender.com",
             "X-Title": "Movie Arena AI"
           },
           body: JSON.stringify({
@@ -10366,7 +10372,7 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
           headers: {
             "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app",
+            "HTTP-Referer": process.env.APP_URL || "https://movie-arena-49uc.onrender.com",
             "X-Title": "Movie Arena AI Support"
           },
           body: JSON.stringify({
@@ -10410,9 +10416,9 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
 // ==========================================
 
 function sanitizeVerificationLink(rawUrl: unknown, fallbackOrigin: string): string {
-  const defaultOrigin = process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app";
+  const defaultOrigin = process.env.APP_URL || "https://movie-arena-49uc.onrender.com";
   const trustedOrigins = new Set<string>();
-  for (const candidate of [fallbackOrigin, defaultOrigin, "https://project-a9b1b3f1-a8af-4833-a9f.firebaseapp.com"]) {
+  for (const candidate of [fallbackOrigin, defaultOrigin, "https://movie-arena-49uc.onrender.com", "https://project-a9b1b3f1-a8af-4833-a9f.firebaseapp.com"]) {
     try {
       trustedOrigins.add(new URL(candidate).origin);
     } catch {}
@@ -10446,7 +10452,7 @@ function buildBrandedHtmlEmail(options: {
   const recipientEmail = escapeHtml(String(options.recipientEmail || ""));
   const rawVerificationUrl = sanitizeVerificationLink(
     options.verificationUrl,
-    options.appUrl || process.env.APP_URL || "https://ais-pre-oayyshxzuwvxaor2ctsljf-161211213145.europe-west2.run.app"
+    options.appUrl || process.env.APP_URL || "https://movie-arena-49uc.onrender.com"
   );
   const verificationUrl = escapeHtml(rawVerificationUrl);
   const currentYear = new Date().getFullYear();

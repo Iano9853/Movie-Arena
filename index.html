@@ -8,14 +8,14 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png?v=5" />
     <link rel="icon" type="image/png" sizes="192x192" href="/movie_arena_192.png?v=5" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
-    <link rel="manifest" href="/manifest.json?v=5" />
+    <link rel="manifest" href="/manifest.json?v=5" crossorigin="use-credentials" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Movie Arena" />
     <meta name="application-name" content="Movie Arena" />
     <meta name="theme-color" content="#0a0f18" />
-    <meta name="description" content="Stream HD blockbuster movies, trending TV series, live sports stadium matches, Kenyan & global live TV, VIP cinema audio, and wildlife documentaries on Movie Arena." />
+    <meta name="description" content="Stream and download 4K movies, trending TV series, anime, Swahili DJs, live football & 24/7 Arena TV, 4K wildlife documentaries, VIP music, Watch Party rooms, and Smart TV mode on Movie Arena." />
     
     <!-- Non-blocking Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,7 +26,7 @@
     <!-- OpenGraph & Social Cards -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Movie Arena - Movies, Live Sports & Cinema" />
-    <meta property="og:description" content="Stream HD blockbuster movies, trending TV series, live sports stadium matches, Kenyan & global live TV, VIP cinema audio, and wildlife documentaries on Movie Arena." />
+    <meta property="og:description" content="Stream and download 4K movies, trending TV series, anime, Swahili DJs, live football & 24/7 Arena TV, 4K wildlife documentaries, VIP music, Watch Party rooms, and Smart TV mode on Movie Arena." />
     <meta property="og:image" content="/movie_arena_512.png?v=5" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Movie Arena" />
@@ -73,6 +73,7 @@
         };
       }
       window.deferredPWAInstallPrompt = null;
+      window.__arenaSwRegPromise = null;
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();
         window.deferredPWAInstallPrompt = e;
@@ -82,6 +83,16 @@
         window.deferredPWAInstallPrompt = null;
         window.dispatchEvent(new CustomEvent('pwa-installed'));
       });
+      if ('serviceWorker' in navigator) {
+        try {
+          window.__arenaSwRegPromise = navigator.serviceWorker.register('/sw.js?v=8', {
+            scope: '/',
+            updateViaCache: 'none'
+          });
+        } catch (e) {
+          window.__arenaSwRegPromise = null;
+        }
+      }
     </script>
   </head>
   <body style="margin:0;background-color:#0a0f18;color:#f1f5f9;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;">
