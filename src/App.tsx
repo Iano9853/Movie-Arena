@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition, Suspense, lazy } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition, Suspense } from "react";
 import { 
   Play, 
   Home,
@@ -65,14 +65,16 @@ import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHisto
 import { getTranslation } from "./translations";
 import { playNotificationChime } from "./components/NotificationToastOverlay";
 import Modern3DDropdown from "./components/Modern3DDropdown";
-const AuthGate = lazy(() => import("./components/AuthGate"));
-const DynamicIslandMusicPlayer = lazy(() => import("./components/DynamicIslandMusicPlayer"));
+import { lazyWithRetry } from "./lib/lazyWithRetry";
+import { parseArenaPlayCommand } from "./lib/arenaPlayCommand";
+const AuthGate = lazyWithRetry(() => import("./components/AuthGate"));
+const DynamicIslandMusicPlayer = lazyWithRetry(() => import("./components/DynamicIslandMusicPlayer"));
 import { db, auth } from "./lib/firebase";
 import { doc, setDoc, getDoc, onSnapshot, collection, deleteDoc } from "firebase/firestore";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { logFirestoreError, OperationType } from "./lib/firebaseErrors";
 import { STREAMING_SERVERS, normalizeServerId, buildCanonicalEmbedUrl } from "./lib/streamingServers";
-const NetflixEpisodeList = lazy(() =>
+const NetflixEpisodeList = lazyWithRetry(() =>
   import("./components/NetflixEpisodeList").then((m) => ({ default: m.NetflixEpisodeList }))
 );
 import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarousel";
@@ -90,28 +92,28 @@ import {
   formatByteSize
 } from "./lib/offlineMediaDb";
 
-const AppSettingsModal = lazy(() => import("./components/AppSettingsModal"));
-const UserAccountModal = lazy(() => import("./components/UserAccountModal"));
-const SocialSyncRoom = lazy(() => import("./components/SocialSyncRoom"));
-const AdShieldCinemaHUD = lazy(() => import("./components/AdShieldCinemaHUD"));
-const ReviewsHub = lazy(() => import("./components/ReviewsHub"));
-const ArenaChannelPlayer = lazy(() => import("./components/ArenaChannelPlayer"));
-const EmbedAppModal = lazy(() => import("./components/EmbedAppModal"));
-const AppStartupLoader = lazy(() => import("./components/AppStartupLoader"));
-const Section3DSearchBar = lazy(() => import("./components/Section3DSearchBar"));
-const PlayStoreComplianceModal = lazy(() => import("./components/PlayStoreComplianceModal"));
-const ArenaIntroAnimation = lazy(() => import("./components/ArenaIntroAnimation"));
-const SuperAiVoiceModal = lazy(() => import("./components/SuperAiVoiceModal"));
-const FootballCenter = lazy(() => import("./components/FootballCenter"));
-const WildlifeDocumentariesHub = lazy(() => import("./components/WildlifeDocumentariesHub"));
-const AppAcquisitionModal = lazy(() => import("./components/AppAcquisitionModal"));
-const BirthdayTributeModal = lazy(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
-const JosephineTechAdModal = lazy(() => import("./components/JosephineTechAdModal"));
-const SportStreamPlayer = lazy(() => import("./components/SportStreamPlayer"));
-const ArenaTvShowsCatalog = lazy(() => import("./components/ArenaTvShowsCatalog"));
-const JKidsShowsCatalog = lazy(() => import("./components/JKidsShowsCatalog"));
-const ChristmasSnowOverlay = lazy(() => import("./components/ChristmasSnowOverlay"));
-const SmartTvSetupGuide = lazy(() => import("./components/SmartTvSetupGuide"));
+const AppSettingsModal = lazyWithRetry(() => import("./components/AppSettingsModal"));
+const UserAccountModal = lazyWithRetry(() => import("./components/UserAccountModal"));
+const SocialSyncRoom = lazyWithRetry(() => import("./components/SocialSyncRoom"));
+const AdShieldCinemaHUD = lazyWithRetry(() => import("./components/AdShieldCinemaHUD"));
+const ReviewsHub = lazyWithRetry(() => import("./components/ReviewsHub"));
+const ArenaChannelPlayer = lazyWithRetry(() => import("./components/ArenaChannelPlayer"));
+const EmbedAppModal = lazyWithRetry(() => import("./components/EmbedAppModal"));
+const AppStartupLoader = lazyWithRetry(() => import("./components/AppStartupLoader"));
+const Section3DSearchBar = lazyWithRetry(() => import("./components/Section3DSearchBar"));
+const PlayStoreComplianceModal = lazyWithRetry(() => import("./components/PlayStoreComplianceModal"));
+const ArenaIntroAnimation = lazyWithRetry(() => import("./components/ArenaIntroAnimation"));
+const SuperAiVoiceModal = lazyWithRetry(() => import("./components/SuperAiVoiceModal"));
+const FootballCenter = lazyWithRetry(() => import("./components/FootballCenter"));
+const WildlifeDocumentariesHub = lazyWithRetry(() => import("./components/WildlifeDocumentariesHub"));
+const AppAcquisitionModal = lazyWithRetry(() => import("./components/AppAcquisitionModal"));
+const BirthdayTributeModal = lazyWithRetry(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
+const JosephineTechAdModal = lazyWithRetry(() => import("./components/JosephineTechAdModal"));
+const SportStreamPlayer = lazyWithRetry(() => import("./components/SportStreamPlayer"));
+const ArenaTvShowsCatalog = lazyWithRetry(() => import("./components/ArenaTvShowsCatalog"));
+const JKidsShowsCatalog = lazyWithRetry(() => import("./components/JKidsShowsCatalog"));
+const ChristmasSnowOverlay = lazyWithRetry(() => import("./components/ChristmasSnowOverlay"));
+const SmartTvSetupGuide = lazyWithRetry(() => import("./components/SmartTvSetupGuide"));
 import { ChristmasBrandHat, ChristmasFestiveScene } from "./components/ChristmasHeaderScene";
 const stadiumWatermarkImg = "/assets/watermarks/stadium.webp";
 const wildlifeWatermarkImg = "/assets/watermarks/wildlife.webp";
@@ -507,8 +509,10 @@ export default function App() {
   const [activeChannel, setActiveChannel] = useState<any>(null);
   const [activeChannelServer, setActiveChannelServer] = useState<string>("server1");
   const liveTvPlayerRef = useRef<HTMLDivElement | null>(null);
+  const explicitLiveSelectionRef = useRef<string | null>(null);
   const handleSelectLiveChannel = useCallback((chan: any, shouldScroll: boolean = true) => {
     if (!chan) return;
+    explicitLiveSelectionRef.current = String(chan.id || "");
     setActiveChannel(chan);
     setActiveChannelServer("server1");
     if (shouldScroll && typeof window !== "undefined") {
@@ -610,9 +614,13 @@ export default function App() {
         if (vip.length > 0) setPremiumVipChannels(vip);
         setActiveChannel((prev: any) => {
           if (prev) {
-            const refreshed = list.find((c: any) => c.id === prev.id);
+            const refreshed = list.find((c: any) => c.id === prev.id) || vip.find((c: any) => c.id === prev.id);
             if (refreshed) return refreshed;
-            // If user changed country/category filter so prev is not in list, switch to the new list's first station
+            // Preserve explicitly picked channel (e.g., from Home Bento card or global search) instead of clobbering it
+            if (explicitLiveSelectionRef.current && explicitLiveSelectionRef.current === String(prev.id || "")) {
+              explicitLiveSelectionRef.current = null;
+              return prev;
+            }
             if (list.length > 0 && !String(prev.id || "").startsWith("custom_")) {
               return list[0];
             }
@@ -7171,49 +7179,137 @@ export default function App() {
     }
   };
 
-  // Smart Popcorn Play Click Resolver
-  const handlePopcornPlay = async (rec: any) => {
-    setIsMoviesLoading(true);
-    setSearchQuery(rec.title);
-    try {
-      // First try searching tv
-      const tvRes = await fetch(`/api/tv/search?query=${encodeURIComponent(rec.title)}`);
-      const tvData = await safeReadJson(tvRes, {});
-      const tvMatch = tvData.results?.find((t: any) => t.name?.toLowerCase() === rec.title.toLowerCase() || t.title?.toLowerCase() === rec.title.toLowerCase()) || tvData.results?.[0];
-      
-      // Also try movie
-      const movieRes = await fetch(`/api/movies/search?query=${encodeURIComponent(rec.title)}`);
-      const movieData = await safeReadJson(movieRes, {});
-      const movieMatch = movieData.results?.find((m: any) => m.title?.toLowerCase() === rec.title.toLowerCase()) || movieData.results?.[0];
-      
-      const isTvHeuristic = tvMatch && (
-        !movieMatch || 
-        rec.genre?.toLowerCase().includes("show") || 
-        rec.genre?.toLowerCase().includes("series") || 
-        ["game of thrones", "house of the dragon", "from", "avatar the last airbender"].some((s: string) => rec.title.toLowerCase().includes(s))
-      );
+  // Smart Arena AI Direct Play & Popcorn Resolver (launches Movies or TV Episodes immediately)
+  const launchArenaAiPlayAction = async (
+    payload:
+      | string
+      | {
+          type?: string;
+          media?: any;
+          mediaType?: "movie" | "tv";
+          season?: number;
+          episode?: number;
+          title?: string;
+          year?: string;
+          query?: string;
+          preferredType?: "movie" | "tv";
+        }
+  ): Promise<{ ok: boolean; title?: string; mediaType?: "movie" | "tv"; season?: number; episode?: number }> => {
+    const obj = typeof payload === "string" ? { query: payload } : (payload || {});
+    const parsedFromRaw = parseArenaPlayCommand(obj.query || obj.title || "") ||
+      parseArenaPlayCommand(`play ${obj.query || obj.title || ""}`);
+    const cleanQuery = (parsedFromRaw?.title || obj.query || obj.title || "").trim();
+    const targetSeason = Number(obj.season || parsedFromRaw?.season || 1) || 1;
+    const targetEpisode = Number(obj.episode || parsedFromRaw?.episode || 1) || 1;
+    const targetPreferredType = obj.mediaType || obj.preferredType || parsedFromRaw?.preferredType;
 
-      if (isTvHeuristic && tvMatch) {
-        // Resolve TV
-        handleSelectTvShow(tvMatch, 1, 1);
+    // Fast path when backend already resolved exact TMDB/curated item
+    if (obj.media && obj.media.id) {
+      const m = obj.media;
+      const isTv = obj.mediaType === "tv" || m.media_type === "tv" || (!m.title && Boolean(m.name));
+      const resolvedTitle = String(m.title || m.name || cleanQuery || "Selected Film").trim();
+      if (isTv) {
         setActiveTab("tv");
-      } else if (movieMatch) {
-         // Resolve Movie
-         handleSelectMovie(movieMatch);
-         setActiveTab("movies");
-      } else if (tvMatch) {
-        handleSelectTvShow(tvMatch, 1, 1);
-        setActiveTab("tv");
+        handlePlayTvEpisode(m.id, resolvedTitle, targetSeason, targetEpisode);
+        setIsPopcornOpen(false);
+        return { ok: true, title: resolvedTitle, mediaType: "tv", season: targetSeason, episode: targetEpisode };
       } else {
-        // Fallback to simple query string
         setActiveTab("movies");
+        handlePlayMovie(m);
+        setIsPopcornOpen(false);
+        return { ok: true, title: resolvedTitle, mediaType: "movie" };
       }
+    }
+
+    if (!cleanQuery) return { ok: false };
+
+    setIsMoviesLoading(true);
+    setSearchQuery(cleanQuery);
+    try {
+      const norm = (v: string) =>
+        String(v || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+      const qNorm = norm(cleanQuery);
+
+      const [movieRes, tvRes] = await Promise.all([
+        fetch(`/api/movies/search?query=${encodeURIComponent(cleanQuery)}`),
+        fetch(`/api/tv/search?query=${encodeURIComponent(cleanQuery)}`),
+      ]);
+      const [movieData, tvData] = await Promise.all([
+        safeReadJson(movieRes, {}),
+        safeReadJson(tvRes, {}),
+      ]);
+
+      const movieResults: any[] = Array.isArray(movieData?.results) ? movieData.results : [];
+      const tvResults: any[] = Array.isArray(tvData?.results) ? tvData.results : [];
+
+      const exactMovie = movieResults.find((m: any) => norm(m.title || m.name) === qNorm) || movieResults[0];
+      const exactTv = tvResults.find((t: any) => norm(t.name || t.title) === qNorm) || tvResults[0];
+
+      const movieIsTvType = exactMovie && exactMovie.media_type === "tv";
+      const pickTv =
+        targetPreferredType === "tv"
+          ? Boolean(exactTv || movieIsTvType)
+          : Boolean((exactTv && !exactMovie) || (movieIsTvType && !exactMovie));
+
+      if (pickTv && (exactTv || movieIsTvType)) {
+        const chosenTv = exactTv || exactMovie;
+        const resolvedTitle = String(chosenTv.name || chosenTv.title || cleanQuery).trim();
+        setActiveTab("tv");
+        handlePlayTvEpisode(chosenTv.id, resolvedTitle, targetSeason, targetEpisode);
+        setIsPopcornOpen(false);
+        return { ok: true, title: resolvedTitle, mediaType: "tv", season: targetSeason, episode: targetEpisode };
+      }
+
+      if (exactMovie) {
+        if (exactMovie.media_type === "tv") {
+          const resolvedTitle = String(exactMovie.name || exactMovie.title || cleanQuery).trim();
+          setActiveTab("tv");
+          handlePlayTvEpisode(exactMovie.id, resolvedTitle, targetSeason, targetEpisode);
+          setIsPopcornOpen(false);
+          return { ok: true, title: resolvedTitle, mediaType: "tv", season: targetSeason, episode: targetEpisode };
+        }
+        const resolvedTitle = String(exactMovie.title || exactMovie.name || cleanQuery).trim();
+        setActiveTab("movies");
+        handlePlayMovie(exactMovie);
+        setIsPopcornOpen(false);
+        return { ok: true, title: resolvedTitle, mediaType: "movie" };
+      }
+
+      if (exactTv) {
+        const resolvedTitle = String(exactTv.name || exactTv.title || cleanQuery).trim();
+        setActiveTab("tv");
+        handlePlayTvEpisode(exactTv.id, resolvedTitle, targetSeason, targetEpisode);
+        setIsPopcornOpen(false);
+        return { ok: true, title: resolvedTitle, mediaType: "tv", season: targetSeason, episode: targetEpisode };
+      }
+
+      setActiveTab("movies");
+      return { ok: false };
     } catch (e) {
       console.error(e);
       setActiveTab("movies");
+      return { ok: false };
     } finally {
       setIsMoviesLoading(false);
     }
+  };
+
+  // Smart Popcorn Play Click Resolver
+  const handlePopcornPlay = async (rec: any) => {
+    const isExplicitTv = Boolean(
+      rec?.genre?.toLowerCase().includes("show") ||
+      rec?.genre?.toLowerCase().includes("series") ||
+      ["game of thrones", "house of the dragon", "from", "avatar the last airbender"].some((s: string) =>
+        String(rec?.title || "").toLowerCase().includes(s)
+      )
+    );
+    await launchArenaAiPlayAction({
+      title: rec?.title,
+      query: rec?.tmdbQuerySearch || rec?.title,
+      preferredType: isExplicitTv ? "tv" : undefined,
+      season: 1,
+      episode: 1,
+    });
   };
 
   // Player remote skip and fullscreen handlers
@@ -7804,30 +7900,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       }
     }
 
-    // Check for play/watch command
-    if (isCeo && isSuperAiMode && (cleanLower.startsWith("play ") || cleanLower.startsWith("watch ") || cleanLower.startsWith("stream "))) {
-      const movieQuery = cleanInput.replace(/^(play|watch|stream)\s+/i, "").trim();
-      if (movieQuery) {
-        const matched = (movies || []).find((m: any) => 
-          (m.title && m.title.toLowerCase().includes(movieQuery.toLowerCase())) ||
-          (m.name && m.name.toLowerCase().includes(movieQuery.toLowerCase()))
-        );
-        if (matched) {
-          setTimeout(() => {
-            handlePlayMovie(matched);
-          }, 300);
-        } else {
-          fetch(`/api/movies/search?query=${encodeURIComponent(movieQuery)}`)
-            .then(res => safeReadJson(res, {}))
-            .then(data => {
-              if (data.results && data.results.length > 0) {
-                handlePlayMovie(data.results[0]);
-              }
-            })
-            .catch(() => {});
-        }
-      }
-    }
+    // Check for play/watch command (available to ALL users, supports play ("film name"), etc.)
+    const parsedDirectPlay = parseArenaPlayCommand(cleanInput);
 
     const userMsg: ChatMessage = {
       role: "user",
@@ -7843,6 +7917,26 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     try {
       const idToken = await getValidIdToken(auth);
       if (!idToken && !executiveToken) {
+        if (parsedDirectPlay) {
+          const launched = await launchArenaAiPlayAction({
+            query: parsedDirectPlay.title,
+            preferredType: parsedDirectPlay.preferredType,
+            season: parsedDirectPlay.season,
+            episode: parsedDirectPlay.episode,
+          });
+          const guestPlayReply = launched.ok
+            ? `Now playing "${launched.title}"${launched.mediaType === "tv" ? ` (Season ${launched.season} Ep ${launched.episode})` : ""} on your screen! Grab your popcorn and enjoy! 🍿🎬`
+            : `I searched our entire cinema library for "${parsedDirectPlay.title}", but couldn't find an exact match. Try checking the title spelling or ask me for recommendations! 🎬`;
+          setChatMessages(prev => [
+            ...prev,
+            {
+              role: "assistant",
+              content: guestPlayReply,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            }
+          ]);
+          return;
+        }
         const localReplyText = getLocalNLPReply(promptToSend);
         setChatMessages(prev => [
           ...prev,
@@ -7870,15 +7964,52 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         throw new Error("HTTP_ERROR_" + res.status);
       }
       const data = await res.json();
-      
+
+      // Automatically play film/series if Arena AI resolved a play command or natural-language play intent
+      let launchedFallbackInfo: { ok: boolean; title?: string; mediaType?: "movie" | "tv"; season?: number; episode?: number } | null = null;
+      if (data.action && (data.action.type === "play_media" || data.action.type === "play_movie")) {
+        launchedFallbackInfo = await launchArenaAiPlayAction(data.action);
+      } else if (parsedDirectPlay) {
+        launchedFallbackInfo = await launchArenaAiPlayAction({
+          query: parsedDirectPlay.title,
+          preferredType: parsedDirectPlay.preferredType,
+          season: parsedDirectPlay.season,
+          episode: parsedDirectPlay.episode,
+        });
+      }
+
+      const fallbackReply = launchedFallbackInfo?.ok
+        ? `Now playing "${launchedFallbackInfo.title}"${launchedFallbackInfo.mediaType === "tv" ? ` (Season ${launchedFallbackInfo.season} Ep ${launchedFallbackInfo.episode})` : ""} on your screen! Enjoy! 🍿🎬`
+        : getLocalNLPReply(promptToSend);
+
       const assistantMsg: ChatMessage = {
         role: "assistant",
-        content: data.reply || getLocalNLPReply(promptToSend),
+        content: data.reply || fallbackReply,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setChatMessages(prev => [...prev, assistantMsg]);
     } catch (e) {
       console.error("Gemini remote error, cascading to client-side backup expert AI:", e);
+      if (parsedDirectPlay) {
+        const launched = await launchArenaAiPlayAction({
+          query: parsedDirectPlay.title,
+          preferredType: parsedDirectPlay.preferredType,
+          season: parsedDirectPlay.season,
+          episode: parsedDirectPlay.episode,
+        });
+        const localPlayReply = launched.ok
+          ? `Now playing "${launched.title}"${launched.mediaType === "tv" ? ` (Season ${launched.season} Ep ${launched.episode})` : ""} on your screen! Grab your popcorn and enjoy! 🍿🎬`
+          : `I searched for "${parsedDirectPlay.title}", but couldn't find an exact match. Try checking the title spelling! 🎬`;
+        setChatMessages(prev => [
+          ...prev,
+          {
+            role: "assistant",
+            content: localPlayReply,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }
+        ]);
+        return;
+      }
       // Fast automatic client-side backup so Arena AI NEVER goes silent
       const localReplyText = getLocalNLPReply(promptToSend);
       const assistantMsg: ChatMessage = {
@@ -7903,7 +8034,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     let cleanText = content
       .replace(/\*\*(.*?)\*\*/g, "$1")
       .replace(/\*(.*?)\*/g, "$1")
-      .replace(/__([^_]+)__/g, "$1");
+      .replace(/__([^_]+)__/g, "$1")
+      .replace(/\[ACTION_PLAY:\s*[^\]]+\]/gi, "")
+      .trim();
 
     // 2. Scan for PLAY_MOVIE_ID tokens
     const playRegex = /\[PLAY_MOVIE_ID:\s*(\d+)\]/i;
@@ -12499,7 +12632,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* DEDICATED LIVE TV CHANNELS TAB */}
         {activeTab === "channels" && (() => {
           const fallbackChannels = [
-            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://citizen.digital/tv/citizen-tv-15" },
+            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
             { id: "kameme_tv_ke", name: "Kameme TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8" },
@@ -12507,7 +12640,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             { id: "akili_kids_ke", name: "Akili Kids! TV Kenya", group: "Kids & Family", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
             { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
             { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
-            { id: "cnn_international_live", name: "CNN International Live HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://turnerlive.warnermediacdn.com/hls/live/586495/cnngo/cnn_slate/VIDEO_0_3564000.m3u8" },
+            { id: "cnn_international_live", name: "CNN Originals & Headlines HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://amg01918-cnnus-amg01918c2-vizio-us-9192.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnoriginals-vizious/playlist.m3u8" },
             { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7 (English)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8" },
             { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
           ];
@@ -13406,7 +13539,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           const topMatch = orderedMatches[0];
           const isDefaultHome = !searchQuery.trim() && !activeMovieGenre && activeMovieSort === "";
           const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
-            { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://citizen.digital/tv/citizen-tv-15" },
+            { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
             { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV HD", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
@@ -22196,7 +22329,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     value={userChatInput}
                     onChange={(e) => setUserChatInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleSendChatMessage(); }}
-                    placeholder={isSuperAiMode ? "👑 Super AI Online — Command Arena AI, Boss Ian..." : "Ask Arena AI: 'Recommend Dune', etc."}
+                    placeholder={isSuperAiMode ? "👑 Super AI Online — play (\"Dune\"), 'status'..." : "Tell Arena AI: play (\"Inception\"), 'Recommend Dune'..."}
                     className={`flex-grow bg-neutral-900 border ${isSuperAiMode ? "border-sky-500/40 focus:ring-sky-500 text-sky-100" : "border-white/10 focus:ring-sky-500 text-white"} rounded-full px-4.5 py-2.5 text-[11px] focus:outline-none focus:ring-1 placeholder-zinc-500 focus:bg-black transition-all font-sans`}
                   />
                   <button 
@@ -22376,7 +22509,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             isCeo={isCeo}
             executiveToken={executiveToken}
             onRequestExecutiveUnlock={requestExecutiveUnlock}
-            onPlayMovie={(query) => handlePopcornPlay({ title: query })}
+            onPlayMovie={(payload) => { launchArenaAiPlayAction(payload); }}
             onSwitchServer={(srv) => {
               updateEmbedServer(srv);
             }}

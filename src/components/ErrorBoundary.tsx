@@ -1,5 +1,11 @@
 import { Component, ReactNode, ErrorInfo } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import {
+  isChunkLoadError,
+  canTriggerChunkReload,
+  triggerCleanChunkReload,
+  purgeStalePwaCaches
+} from "../lib/lazyWithRetry";
 
 interface Props {
   children?: ReactNode;
@@ -29,10 +35,15 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error caught by ErrorBoundary:", error, errorInfo);
+    if (isChunkLoadError(error) && canTriggerChunkReload()) {
+      triggerCleanChunkReload();
+    }
   }
 
   handleReload = () => {
-    window.location.reload();
+    void purgeStalePwaCaches().finally(() => {
+      window.location.reload();
+    });
   };
 
   handleClearCache = () => {
@@ -40,11 +51,14 @@ export class ErrorBoundary extends Component<Props, State> {
       localStorage.clear();
       sessionStorage.clear();
     } catch (_) {}
-    window.location.reload();
+    void purgeStalePwaCaches().finally(() => {
+      window.location.reload();
+    });
   };
 
   render() {
     if (this.state.hasError) {
+      const chunkErr = isChunkLoadError(this.state.error);
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md w-full bg-neutral-900 border border-red-500/30 rounded-2xl p-6 shadow-2xl space-y-4">
@@ -53,9 +67,13 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             
             <div className="space-y-1">
-              <h2 className="text-lg font-bold text-white uppercase tracking-wider">Application Recovery</h2>
+              <h2 className="text-lg font-bold text-white uppercase tracking-wider">
+                {chunkErr ? "Updating App Components" : "Application Recovery"}
+              </h2>
               <p className="text-xs text-gray-400">
-                A temporary runtime issue occurred while loading media components.
+                {chunkErr
+                  ? "A newer version of Movie Arena was deployed. Tap Refresh below to load the latest components."
+                  : "A temporary runtime issue occurred while loading media components."}
               </p>
             </div>
 

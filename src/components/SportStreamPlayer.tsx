@@ -14,9 +14,27 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
   const isMobileTouch =
     typeof window !== "undefined" &&
     (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
-  const needsProxyByHost = (u: string) => /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u);
+  const needsProxyByHost = (u: string) =>
+    /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|amagi\.tv|livestream\.pbskids\.org|wurl\.com|live\.france24\.com|getaj\.net|cdn-redge\.media|mediatailor|mediapackage|streaming\.onnethn\.com/i.test(
+      u
+    );
+  const unwrapOriginalUrl = (rawUrl: string): string => {
+    const trimmed = rawUrl.trim();
+    if (trimmed.startsWith("/api/proxy-m3u8?url=")) {
+      try {
+        return decodeURIComponent(trimmed.slice("/api/proxy-m3u8?url=".length));
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  };
+  const resolvedSourceUrl = unwrapOriginalUrl(url);
   const [useProxy, setUseProxy] = useState<boolean>(
-    () => url.trim().startsWith("http://") || needsProxyByHost(url)
+    () =>
+      url.trim().startsWith("/api/proxy-m3u8") ||
+      resolvedSourceUrl.startsWith("http://") ||
+      needsProxyByHost(resolvedSourceUrl)
   );
   const autoFallbackTriedRef = useRef<boolean>(false);
 
@@ -34,11 +52,15 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
 
   const isM3u8 = !isEmbed;
 
-  // Connect direct HTTPS first for CORS-open streams; auto-proxy HTTP and CORS-locked CDN feeds (Pluto, RoyalMedia)
+  // Connect direct HTTPS first for CORS-open streams; auto-proxy HTTP and CORS-locked CDN feeds
   useEffect(() => {
     autoFallbackTriedRef.current = false;
-    setUseProxy(url.trim().startsWith("http://") || needsProxyByHost(url));
-  }, [url]);
+    setUseProxy(
+      url.trim().startsWith("/api/proxy-m3u8") ||
+        resolvedSourceUrl.startsWith("http://") ||
+        needsProxyByHost(resolvedSourceUrl)
+    );
+  }, [url, resolvedSourceUrl]);
 
   useEffect(() => {
     setLoadError(null);
@@ -49,7 +71,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
 
     if (isM3u8 && videoRef.current) {
       const video = videoRef.current;
-      const trimmedUrl = url.trim();
+      const trimmedUrl = resolvedSourceUrl.trim();
       const mustProxyHttp =
         (typeof window !== "undefined" &&
           window.location.protocol === "https:" &&
@@ -58,7 +80,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
       const finalUrl =
         (useProxy || mustProxyHttp) && trimmedUrl.startsWith("http")
           ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(trimmedUrl)}`
-          : trimmedUrl;
+          : url.trim();
 
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let watchdogTimer: ReturnType<typeof setInterval> | null = null;
@@ -98,13 +120,13 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
             nudgeOffset: 0.3,
             nudgeMaxRetry: 8,
             manifestLoadingMaxRetry: 2,
-            manifestLoadingTimeOut: 9000,
+            manifestLoadingTimeOut: 12000,
             manifestLoadingRetryDelay: 700,
             levelLoadingMaxRetry: 2,
-            levelLoadingTimeOut: 9000,
+            levelLoadingTimeOut: 12000,
             levelLoadingRetryDelay: 700,
             fragLoadingMaxRetry: 2,
-            fragLoadingTimeOut: 10000,
+            fragLoadingTimeOut: 12000,
             fragLoadingRetryDelay: 600,
             appendErrorMaxRetry: 3
           });
@@ -259,6 +281,11 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
             video.removeEventListener("waiting", onWaiting);
             video.removeEventListener("playing", onPlaying);
             hls?.destroy();
+            try {
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+            } catch {}
           };
         } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
           const onLoadedMetadata = () => {
@@ -287,6 +314,11 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
             video.removeEventListener("loadedmetadata", onLoadedMetadata);
             video.removeEventListener("error", onNativeError);
             hls?.destroy();
+            try {
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+            } catch {}
           };
         } else {
           setIsBuffering(false);
@@ -317,7 +349,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
       effectCancelled = true;
       if (hls) hls.destroy();
     };
-  }, [url, isM3u8, useProxy, isMobileTouch]);
+  }, [url, resolvedSourceUrl, isM3u8, useProxy, isMobileTouch]);
 
   if (isEmbed) {
     const safeEmbedUrl = sanitizeExternalUrl(url) || "";
@@ -333,6 +365,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
     return (
       <div className="relative w-full h-full bg-black">
         <iframe
+          key={safeEmbedUrl}
           src={safeEmbedUrl}
           title={title}
           className="w-full h-full bg-black border-0"
@@ -358,7 +391,10 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
     <div className="relative w-full h-full bg-black flex items-center justify-center">
       {isM3u8 && (
         <button
-          onClick={() => setUseProxy(!useProxy)}
+          onClick={() => {
+            autoFallbackTriedRef.current = false;
+            setUseProxy((prev) => !prev);
+          }}
           className="absolute top-3 right-3 z-20 bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
           title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
         >
@@ -387,6 +423,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
                 <button
                   type="button"
                   onClick={() => {
+                    autoFallbackTriedRef.current = false;
                     setLoadError(null);
                     setUseProxy((prev) => !prev);
                   }}

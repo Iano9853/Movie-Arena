@@ -26,6 +26,7 @@ import {
   metahubBackdrop
 } from "./server/catalogFallback";
 import { lookupTitleSubtitles } from "./server/subtitles";
+import { parseArenaPlayCommand } from "./src/lib/arenaPlayCommand";
 
 dotenv.config();
 
@@ -449,7 +450,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// PWA Headers & Service Worker Scope Authorization (prevent stale HTML/SW/manifest caches across devices)
+// PWA Headers & Service Worker Scope Authorization (prevent stale HTML/SW/manifest caches across devices & CDN)
 app.get("/manifest.json", (req, res, next) => {
   const reqOrigin = req.headers.origin;
   if (typeof reqOrigin === "string" && (reqOrigin.startsWith("https://") || reqOrigin.startsWith("http://"))) {
@@ -459,6 +460,8 @@ app.get("/manifest.json", (req, res, next) => {
   }
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
@@ -467,6 +470,8 @@ app.get("/sw.js", (_req, res, next) => {
   res.setHeader("Service-Worker-Allowed", "/");
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
@@ -479,6 +484,8 @@ app.use((req, res, next) => {
     (req.path === "/" || req.path.endsWith(".html") || req.headers.accept?.includes("text/html"))
   ) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("CDN-Cache-Control", "no-store");
+    res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
   }
@@ -6913,7 +6920,7 @@ app.post("/api/ai/recommendations", requireFirebaseAuth, async (req, res) => {
         }
       } else {
         const response = await getGeminiClient().models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-4-hydrogen",
           contents: userPrompt,
           config: {
             systemInstruction: systemPrompt,
@@ -9759,6 +9766,237 @@ app.get("/api/auth/ceo-status", requireFirebaseAuth, async (req, res) => {
   return res.json({ authorized });
 });
 
+interface ResolvedPlayableMedia {
+  media: any;
+  mediaType: "movie" | "tv";
+  season: number;
+  episode: number;
+  title: string;
+  year: string;
+  query: string;
+}
+
+function normalizePlayMatchText(input: string): string {
+  return String(input || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function resolveArenaPlayableMedia(
+  rawQuery: string,
+  preferredType?: "movie" | "tv",
+  season?: number,
+  episode?: number
+): Promise<ResolvedPlayableMedia | null> {
+  const cleanedRaw = String(rawQuery || "").trim();
+  if (!cleanedRaw) return null;
+
+  let searchQuery = cleanedRaw;
+  let hintYear: string | null = null;
+  const yearMatch = cleanedRaw.match(/\b((?:19|20)\d{2})\b$/);
+  if (yearMatch && cleanedRaw.length > yearMatch[0].length + 2) {
+    const candidateWithoutYear = cleanedRaw.slice(0, yearMatch.index).trim();
+    if (candidateWithoutYear.length >= 2) {
+      searchQuery = candidateWithoutYear;
+      hintYear = yearMatch[1];
+    }
+  }
+
+  const targetSeason = season && Number.isFinite(season) && season > 0 ? Math.floor(season) : 1;
+  const targetEpisode = episode && Number.isFinite(episode) && episode > 0 ? Math.floor(episode) : 1;
+
+  try {
+    let candidates: any[] = [];
+    if (!isTMDBConfigured()) {
+      const [fbMovies, fbTv] = await Promise.all([
+        getFallbackSearch(searchQuery, "movie", 1),
+        getFallbackSearch(searchQuery, "tv", 1),
+      ]);
+      candidates = [
+        ...(Array.isArray(fbMovies) ? fbMovies.map((m: any) => ({ ...m, media_type: m.media_type || "movie" })) : []),
+        ...(Array.isArray(fbTv) ? fbTv.map((t: any) => ({ ...t, media_type: t.media_type || "tv", title: t.name || t.title })) : []),
+      ];
+    } else {
+      const [movieRes, tvRes] = await Promise.all([
+        fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(searchQuery)}&language=en-US&page=1&include_adult=false`),
+        fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(searchQuery)}&language=en-US&page=1&include_adult=false`),
+      ]);
+      const [movieJson, tvJson] = await Promise.all([
+        movieRes.json().catch(() => ({ results: [] })),
+        tvRes.json().catch(() => ({ results: [] })),
+      ]);
+
+      const curatedMatches = [
+        {
+          id: "vivamax_ecstasy_faking_it",
+          title: "The Ecstasy of Faking It",
+          release_date: "2024-03-08",
+          overview: "A romantic drama exploring modern relationships, fantasies, and intimacy.",
+          poster_path: metahubPoster("tt31464878"),
+          backdrop_path: metahubBackdrop("tt31464878"),
+          popularity: 145.8,
+          vote_average: 8.2,
+          vote_count: 320,
+          imdb_id: "tt31464878",
+          media_type: "movie",
+        },
+        {
+          id: "spiderman_bnd_1002",
+          title: "Spider-Man: Brand New Day",
+          release_date: "2026-07-24",
+          overview: "Peter Parker enters a brand-new street-level saga in New York City.",
+          poster_path: "/6Q21yptoOCUq4ErwVncesLPVplb.jpg",
+          backdrop_path: "/6Q21yptoOCUq4ErwVncesLPVplb.jpg",
+          popularity: 180.5,
+          vote_average: 9.3,
+          vote_count: 1420,
+          imdb_id: "tt27036446",
+          media_type: "movie",
+        },
+        {
+          id: "spiderman_beyond_121",
+          title: "Spider-Man: Beyond the Spider-Verse",
+          release_date: "2027-03-26",
+          overview: "Miles Morales faces his greatest dilemma across alternate dimensions.",
+          poster_path: "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
+          backdrop_path: "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
+          popularity: 195.2,
+          vote_average: 9.6,
+          vote_count: 2150,
+          imdb_id: "tt26744314",
+          media_type: "movie",
+        },
+      ].filter((item) => {
+        const qNorm = normalizePlayMatchText(searchQuery);
+        const tNorm = normalizePlayMatchText(item.title);
+        return qNorm && (tNorm.includes(qNorm) || qNorm.includes(tNorm));
+      });
+
+      const moviesList = (movieJson.results || [])
+        .filter((m: any) => m && (m.title || m.name))
+        .map((m: any) => ({
+          ...m,
+          title: m.title || m.name,
+          poster_path: m.poster_path || m.backdrop_path || null,
+          backdrop_path: m.backdrop_path || m.poster_path || null,
+          media_type: "movie",
+        }));
+
+      const tvList = (tvJson.results || [])
+        .filter((t: any) => t && (t.name || t.title))
+        .map((t: any) => ({
+          ...t,
+          title: t.name || t.title,
+          name: t.name || t.title,
+          release_date: t.first_air_date || t.release_date,
+          poster_path: t.poster_path || t.backdrop_path || null,
+          backdrop_path: t.backdrop_path || t.poster_path || null,
+          media_type: "tv",
+        }));
+
+      candidates = [...curatedMatches, ...moviesList, ...tvList];
+    }
+
+    if (candidates.length === 0) {
+      const [fbMovies, fbTv] = await Promise.all([
+        getFallbackSearch(searchQuery, "movie", 1),
+        getFallbackSearch(searchQuery, "tv", 1),
+      ]);
+      candidates = [
+        ...(Array.isArray(fbMovies) ? fbMovies.map((m: any) => ({ ...m, media_type: m.media_type || "movie" })) : []),
+        ...(Array.isArray(fbTv) ? fbTv.map((t: any) => ({ ...t, media_type: t.media_type || "tv", title: t.name || t.title })) : []),
+      ];
+    }
+
+    if (candidates.length === 0) return null;
+
+    const qNorm = normalizePlayMatchText(searchQuery);
+    const qTokens = qNorm.split(" ").filter(Boolean);
+
+    const scoreCandidate = (item: any): number => {
+      const title = String(item.title || item.name || "");
+      const tNorm = normalizePlayMatchText(title);
+      const releaseStr = String(item.release_date || item.first_air_date || "");
+      const pop = Number(item.popularity || 0);
+      const votes = Number(item.vote_count || 0);
+      const rating = Number(item.vote_average || 0);
+      const itemType: "movie" | "tv" = item.media_type === "tv" ? "tv" : "movie";
+
+      let score = pop * 2 + Math.min(votes, 6000) * 0.35 + (votes >= 20 ? rating * 10 : 0);
+
+      if (tNorm === qNorm) score += 120000;
+      else if (tNorm.startsWith(qNorm)) score += 45000;
+      else if (tNorm.includes(qNorm)) score += 15000;
+      else if (qTokens.length > 0 && qTokens.every((tok) => tNorm.includes(tok))) score += 8000;
+
+      if (hintYear && releaseStr.startsWith(hintYear)) {
+        score += 65000;
+      }
+      if (preferredType && itemType === preferredType) {
+        score += 50000;
+      } else if (!preferredType && itemType === "movie" && tNorm === qNorm) {
+        // Tie-breaker favors exact-title feature films when the user didn't specify a series/season
+        score += 600;
+      }
+      if (!item.poster_path && !item.backdrop_path) {
+        score -= 5000;
+      }
+      return score;
+    };
+
+    candidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    const best = candidates[0];
+    if (!best) return null;
+
+    const bestType: "movie" | "tv" = preferredType === "tv" && best.media_type === "tv"
+      ? "tv"
+      : best.media_type === "tv"
+      ? "tv"
+      : "movie";
+    const resolvedTitle = String(best.title || best.name || searchQuery).trim();
+    const releaseStr = String(best.release_date || best.first_air_date || "");
+    const year = releaseStr.slice(0, 4);
+
+    return {
+      media: best,
+      mediaType: bestType,
+      season: targetSeason,
+      episode: targetEpisode,
+      title: resolvedTitle,
+      year,
+      query: searchQuery,
+    };
+  } catch (err) {
+    console.warn("[Arena AI Resolve Media] Search error:", err);
+    return null;
+  }
+}
+
+function parseActionPlayTag(rawTagValue: string): { title: string; season?: number; episode?: number } {
+  const cleaned = String(rawTagValue || "").trim();
+  const pipeMatch = cleaned.match(/^(.*?)\|\s*s(\d{1,2})\s*e(\d{1,3})$/i);
+  if (pipeMatch) {
+    return {
+      title: pipeMatch[1].trim(),
+      season: Number(pipeMatch[2]),
+      episode: Number(pipeMatch[3]),
+    };
+  }
+  const parsed = parseArenaPlayCommand(`play ${cleaned}`);
+  if (parsed) {
+    return {
+      title: parsed.title,
+      season: parsed.season,
+      episode: parsed.episode,
+    };
+  }
+  return { title: cleaned.replace(/^["'“‘(\[]+|["'”’)\]]+$/g, "").trim() };
+}
+
 // Quick AI chat about films or searching music context (Authenticated)
 app.post("/api/ai/chat", requireFirebaseAuth, async (req, res) => {
   const { messages } = req.body;
@@ -9778,6 +10016,38 @@ app.post("/api/ai/chat", requireFirebaseAuth, async (req, res) => {
       reply: "Salutations, Chief! 👑 Ian Mwangangi Mutindi, Lead Software Engineer and Founder of Movie Arena Technologies! Super AI Executive Mode is UNLOCKED & FULLY ONLINE. System guardrails and canned customer scripts have been overridden. I am at your command, Boss. What would you like me to execute today?",
       isSuperAi: true
     });
+  }
+
+  // Fast direct play command execution for ANY user (e.g. play ("Inception"), watch Breaking Bad S2 E3)
+  const directPlayCmd = parseArenaPlayCommand(cleanPrompt);
+  if (directPlayCmd) {
+    const resolved = await resolveArenaPlayableMedia(
+      directPlayCmd.title,
+      directPlayCmd.preferredType,
+      directPlayCmd.season,
+      directPlayCmd.episode
+    );
+    if (resolved) {
+      const displayYear = resolved.year ? ` (${resolved.year})` : "";
+      const epSuffix = resolved.mediaType === "tv" ? ` • Season ${resolved.season} Episode ${resolved.episode}` : "";
+      const playReply = isSuperAi
+        ? `Right away, Chief Ian! Launching "${resolved.title}"${displayYear}${epSuffix} on your main theatre screen now. 🎬`
+        : `Now playing "${resolved.title}"${displayYear}${epSuffix} on your screen! Grab your popcorn and enjoy the show! 🍿🎬`;
+      return res.json({
+        reply: playReply,
+        action: {
+          type: "play_media",
+          media: resolved.media,
+          mediaType: resolved.mediaType,
+          season: resolved.season,
+          episode: resolved.episode,
+          title: resolved.title,
+          year: resolved.year,
+          query: resolved.query,
+        },
+        ...(isSuperAi ? { isSuperAi: true } : {}),
+      });
+    }
   }
 
   // Custom movie recommendations algorithm for Arena AI fallback
@@ -9906,9 +10176,10 @@ IMPORTANT PLATFORM CAPABILITIES & IDENTITY:
 5. Support & Escalation:
    If a client has persistent streaming issues or needs technical help, you can guide them to switch streaming servers (Server 1 through 7) or direct them to CEO Ian Mwangangi via WhatsApp (+254713020146) or email (mutinditechnologies@gmail.com).
 
-RECOMMENDATION FORMATTING INSTRUCTIONS (CRITICAL):
+RECOMMENDATION & DIRECT PLAY FORMATTING INSTRUCTIONS (CRITICAL):
 - Never use markdown text formatting symbols like stars (** or *) or hash marks (#). Use clean paragraph formatting and numbers (1., 2.).
-- If recommending a film or series, ALWAYS format a line as "[PLAY_MOVIE_ID: <ID>]" where <ID> is the actual TMDB ID so the client can tap to play instantly.
+- If the client commands or asks you to play, watch, or put on a specific film or series right now (including formats like play ("film name"), watch "film name", or conversational requests like "put on Interstellar"), reply warmly confirming it is starting and ALWAYS append "[ACTION_PLAY: <Exact Title>]" (or "[ACTION_PLAY: <Exact Title> | S<season>E<episode>]" for TV episodes).
+- If recommending a film or series without an immediate play command, ALWAYS format a line as "[PLAY_MOVIE_ID: <ID>]" where <ID> is the actual TMDB ID so the client can tap to play instantly.
 Known IDs:
 - Train to Busan: 396535
 - World War Z: 72190
@@ -9924,7 +10195,9 @@ Known IDs:
 - Euphoria: 85552
 - House of the Dragon: 94997
 
-Example response:
+Example play response:
+"Now playing Inception on your screen! Enjoy the film! 🎬 [ACTION_PLAY: Inception]"
+Example recommendation response:
 "Greetings valued client! For an intense high-stakes thrill, I recommend watching Train to Busan. It is an extraordinary zombie masterpiece! 🧟‍♂️ [PLAY_MOVIE_ID: 396535]"`;
 
     const arenaApiKey = (process.env.ARENA_AI_API_KEY || "").trim();
@@ -10043,10 +10316,9 @@ Example response:
 
         // Promise and Abort setup for fast 15-second timeout to prevent lag
         const aiPromise = getGeminiClient().models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-4-hydrogen",
           contents: geminiContents,
           config: {
-            temperature: 0.1, // Forces extreme low latency responses
             systemInstruction: systemPromptMessage,
           }
         });
@@ -10065,7 +10337,39 @@ Example response:
       replyText = replyText.replace(/^(User )?Safety:\s*safe\s*/i, "").trim();
     }
 
-    return res.json({ reply: replyText });
+    // Extract natural-language [ACTION_PLAY: ...] tag emitted by Gemini / MiniMax / OpenRouter and resolve full TMDB payload
+    let chatAction: any = null;
+    const actionPlayTag = replyText.match(/\[ACTION_PLAY:\s*([^\]]+)\]/i);
+    if (actionPlayTag) {
+      replyText = replyText.replace(/\[ACTION_PLAY:\s*[^\]]+\]/gi, "").trim();
+      const parsedTag = parseActionPlayTag(actionPlayTag[1]);
+      if (parsedTag.title) {
+        const resolved = await resolveArenaPlayableMedia(
+          parsedTag.title,
+          parsedTag.season ? "tv" : undefined,
+          parsedTag.season,
+          parsedTag.episode
+        );
+        if (resolved) {
+          chatAction = {
+            type: "play_media",
+            media: resolved.media,
+            mediaType: resolved.mediaType,
+            season: resolved.season,
+            episode: resolved.episode,
+            title: resolved.title,
+            year: resolved.year,
+            query: resolved.query,
+          };
+        }
+      }
+    }
+
+    return res.json({
+      reply: replyText,
+      ...(chatAction ? { action: chatAction } : {}),
+      ...(isSuperAi ? { isSuperAi: true } : {}),
+    });
   } catch (error: any) {
     console.warn("Gemini Live API timed out or inactive, routing to Arena AI's advanced instant NLP fallback engine:", error.message);
     
@@ -10130,21 +10434,53 @@ app.post("/api/ai/voice-chat", requireFirebaseAuth, async (req, res) => {
   const lowerMsg = cleanPrompt.toLowerCase();
   const isSuper = await isAuthorizedExecutive(req);
 
+  // Instant fast-path for play ("film name"), watch "film", etc. across voice & manual voice prompts
+  const directVoicePlay = parseArenaPlayCommand(cleanPrompt);
+  if (directVoicePlay) {
+    const resolved = await resolveArenaPlayableMedia(
+      directVoicePlay.title,
+      directVoicePlay.preferredType,
+      directVoicePlay.season,
+      directVoicePlay.episode
+    );
+    if (resolved) {
+      const epNote = resolved.mediaType === "tv" ? ` Season ${resolved.season} Episode ${resolved.episode}` : "";
+      const spoken = isSuper
+        ? `Right away, Chief Ian! Playing ${resolved.title}${epNote} on your main screen right now.`
+        : `Playing ${resolved.title}${epNote} for you right now! Enjoy the film!`;
+      return res.json({
+        reply: spoken,
+        spokenText: spoken,
+        action: {
+          type: "play_media",
+          media: resolved.media,
+          mediaType: resolved.mediaType,
+          season: resolved.season,
+          episode: resolved.episode,
+          title: resolved.title,
+          year: resolved.year,
+          query: resolved.query,
+        },
+        isSuperAi: isSuper,
+      });
+    }
+  }
+
   const voiceSystemPrompt = isSuper
     ? `You are speaking in a direct one-on-one LIVE VOICE CONVERSATION with your creator, Lead Software Engineer & CEO Ian Mwangangi of Movie Arena Technologies (Mutindi Technologies).
 Address him respectfully as "Chief Ian" or "Boss Ian".
 CRITICAL VOICE SPOKEN DIRECTIVES:
 1. Speak naturally, warmly, authoritatively, and concisely, exactly like talking live on Gemini voice call. Keep your response between 1 and 3 spoken sentences.
 2. NEVER use markdown symbols, asterisks, bullet points, numbers, or emojis in your spoken dialogue. Speak purely fluid English.
-3. If he commands you to play any movie or show (e.g. "play Dune", "watch John Wick", "play Power", "start The Equalizer"), confirm immediately with enthusiasm: "Right away Chief Ian! Initializing that on the main screen for you now." and append "[ACTION_PLAY: <Movie Title>]".
-4. If he asks about servers, confirm that all 8 streaming clusters including Server 8 VidSrc Cloud are running at 100 percent speed with zero buffering.
+3. If he commands you to play any movie or show (e.g. "play Dune", "play (Inception)", "watch John Wick", "play Power", "start The Equalizer"), confirm immediately with enthusiasm: "Right away Chief Ian! Initializing that on the main screen for you now." and append "[ACTION_PLAY: <Movie Title>]".
+4. If he asks about servers, confirm that all streaming clusters are running at 100 percent speed with zero buffering.
 5. If he asks for recommendations, give one or two brilliant titles directly.
 6. Tone: Extremely loyal, technically sharp, confident, and proactive.`
     : `You are Arena AI, speaking aloud in a direct one-on-one LIVE VOICE CONVERSATION with a valued client of Movie Arena (founded by Lead Software Engineer Ian Mwangangi).
 CRITICAL VOICE SPOKEN DIRECTIVES:
 1. Speak naturally, warmly, and concisely, like talking on a phone call or Gemini Live. Keep your response to 1 or 2 spoken sentences.
 2. NEVER use markdown symbols, asterisks, bullet points, or lists. Speak fluid conversational sentences.
-3. If the user asks for a recommendation or wants to watch a movie, recommend 1 or 2 films and append "[ACTION_PLAY: <Movie Title>]" if they asked to play it.
+3. Whenever the user asks to play, watch, or put on a specific film or series (including "play (film name)" or natural phrases like "put on Interstellar"), confirm it is starting right away and append "[ACTION_PLAY: <Exact Film or Series Title>]".
 4. Tone: Sweet, enthusiastic about movies, friendly, and helpful.`;
 
   let spokenText = "";
@@ -10164,10 +10500,9 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
     ];
 
     const aiPromise = getGeminiClient().models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-4-hydrogen",
       contents,
       config: {
-        temperature: 0.3,
         systemInstruction: voiceSystemPrompt,
       }
     });
@@ -10183,40 +10518,51 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
     // Instant smart spoken NLP responses
     if (isSuper) {
       if (lowerMsg.includes("status") || lowerMsg.includes("system") || lowerMsg.includes("diagnostics")) {
-        spokenText = "All systems are operational, Chief Ian! All eight streaming nodes including Server 8 VidSrc Cloud are online with zero bottlenecks.";
-      } else if (lowerMsg.startsWith("play") || lowerMsg.startsWith("watch") || lowerMsg.startsWith("stream")) {
-        const title = cleanPrompt.replace(/^(play|watch|stream)\s+/i, "").trim() || "Dune: Part Two";
-        spokenText = `Right away, Boss Ian! Initializing ${title} on your cinema stage right now. [ACTION_PLAY: ${title}]`;
+        spokenText = "All systems are operational, Chief Ian! All streaming nodes are online with zero bottlenecks.";
       } else if (lowerMsg.includes("server")) {
-        spokenText = "All eight stream servers are fully verified and operational, Chief Ian. Auto-failover is active.";
+        spokenText = "All stream servers are fully verified and operational, Chief Ian. Auto-failover is active.";
       } else if (lowerMsg.includes("who are you") || lowerMsg.includes("creator")) {
         spokenText = "I am Super AI, engineered and commanded exclusively by you, Chief Ian Mwangangi, founder of Movie Arena Technologies.";
       } else {
         spokenText = "At your command, Chief Ian! Super AI voice link is active and listening to you.";
       }
     } else {
-      if (lowerMsg.startsWith("play") || lowerMsg.startsWith("watch")) {
-        const title = cleanPrompt.replace(/^(play|watch|stream)\s+/i, "").trim() || "Dune: Part Two";
-        spokenText = `Playing ${title} for you now! Enjoy the movie! [ACTION_PLAY: ${title}]`;
-      } else if (lowerMsg.includes("recommend") || lowerMsg.includes("what should i watch")) {
+      if (lowerMsg.includes("recommend") || lowerMsg.includes("what should i watch")) {
         spokenText = "I highly recommend checking out Dune Part Two for epic sci-fi or Bad Boys Ride or Die for high-energy comedy and action!";
       } else if (lowerMsg.includes("hello") || lowerMsg.includes("hi")) {
-        spokenText = "Hello! I am Arena AI. I can hear you clearly! What movie or series would you like to watch today?";
+        spokenText = "Hello! I am Arena AI. I can hear you clearly! Tell me the name of any movie or series and say play to start watching!";
       } else {
-        spokenText = "I hear you! Feel free to ask me for any movie recommendations or command me to start any film!";
+        spokenText = "I hear you! Say play followed by any movie name and I will launch it on your screen right away!";
       }
     }
   }
 
-  // Detect Action tags
+  // Detect Action tags and enrich with real TMDB resolution
   const playMatch = spokenText.match(/\[ACTION_PLAY:\s*([^\]]+)\]/i);
   if (playMatch) {
-    action = { type: "play_movie", query: playMatch[1].trim() };
+    const parsedTag = parseActionPlayTag(playMatch[1]);
     spokenText = spokenText.replace(/\[ACTION_PLAY:\s*[^\]]+\]/gi, "").trim();
-  } else if (lowerMsg.startsWith("play ") || lowerMsg.startsWith("watch ") || lowerMsg.startsWith("stream ")) {
-    const query = cleanPrompt.replace(/^(play|watch|stream)\s+/i, "").trim();
-    if (query) {
-      action = { type: "play_movie", query };
+    if (parsedTag.title) {
+      const resolved = await resolveArenaPlayableMedia(
+        parsedTag.title,
+        parsedTag.season ? "tv" : undefined,
+        parsedTag.season,
+        parsedTag.episode
+      );
+      if (resolved) {
+        action = {
+          type: "play_media",
+          media: resolved.media,
+          mediaType: resolved.mediaType,
+          season: resolved.season,
+          episode: resolved.episode,
+          title: resolved.title,
+          year: resolved.year,
+          query: resolved.query,
+        };
+      } else {
+        action = { type: "play_movie", query: parsedTag.title };
+      }
     }
   } else if (lowerMsg.includes("debug server") || lowerMsg.includes("test server") || lowerMsg.includes("diagnos") || lowerMsg.includes("health check")) {
     action = { type: "debug_servers" };
@@ -10395,7 +10741,7 @@ app.post("/api/ai/draft-response", requireFirebaseAuth, async (req, res) => {
         }
       } else {
         const response = await getGeminiClient().models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-4-hydrogen",
           contents: userPrompt,
           config: {
             systemInstruction: systemPrompt,
@@ -10763,14 +11109,14 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Citizen TV Kenya (Official Live Broadcast)",
     group: "Kenyan Live TV",
     logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0",
-    streamUrl: "https://citizen.digital/tv/citizen-tv-15",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
     category: "News",
     country: "KE",
     youtubeHandle: "@KenyaCitizenTV",
     youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g",
     officialPageUrl: "https://citizen.digital/tv/citizen-tv-15",
     servers: {
-      server1: "https://citizen.digital/tv/citizen-tv-15",
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
       server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g"
     }
   },
@@ -10849,12 +11195,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Morning Cloud TV Kenya (24/7 HD)",
     group: "Kenyan Live TV",
     logo: "https://i.imgur.com/Lxfd2ip.png",
-    streamUrl: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8",
+    streamUrl: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8",
     category: "Entertainment",
     country: "KE",
     servers: {
-      server1: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8",
-      server2: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8"
+      server1: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8",
+      server2: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8"
     }
   },
   {
@@ -10889,14 +11235,14 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Ramogi TV Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://citizen.digital/tv/ramogi-tv-13",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg",
     category: "News",
     country: "KE",
     youtubeHandle: "@RamogiTV",
     youtubeChannelId: "UCmKXJ4C59JjVVJ-axXfpJcg",
     officialPageUrl: "https://citizen.digital/tv/ramogi-tv-13",
     servers: {
-      server1: "https://citizen.digital/tv/ramogi-tv-13",
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg",
       server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg"
     }
   },
@@ -10919,13 +11265,13 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "KBC Channel 1 Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCc7N_foXM1R7SDHbS3iackQ",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCypNjM5hP1qcUqQZe57jNfg",
     category: "News",
     country: "KE",
-    youtubeHandle: "@KBCChannel1",
-    youtubeChannelId: "UCc7N_foXM1R7SDHbS3iackQ",
+    youtubeHandle: "@KBCChannel1News",
+    youtubeChannelId: "UCypNjM5hP1qcUqQZe57jNfg",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCc7N_foXM1R7SDHbS3iackQ"
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCypNjM5hP1qcUqQZe57jNfg"
     }
   },
 
@@ -11000,11 +11346,11 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Bloomberg Originals 1080p",
     group: "Finance & Business",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://86fdc85a.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfQmxvb21iZXJnT3JpZ2luYWxzX0hMUw/playlist.m3u8",
+    streamUrl: "https://bloomberg.com/media-manifest/streams/qt.m3u8",
     category: "News",
     country: "US",
     servers: {
-      server1: "https://86fdc85a.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfQmxvb21iZXJnT3JpZ2luYWxzX0hMUw/playlist.m3u8",
+      server1: "https://bloomberg.com/media-manifest/streams/qt.m3u8",
       server2: "https://amg01079-nbcuuk-amg01079c2-samsung-gb-1258.playouts.now.amagi.tv/playlist.m3u8"
     }
   },
@@ -11133,7 +11479,7 @@ const BULLETPROOF_CHANNELS: any[] = [
     country: "CA",
     servers: {
       server1: "https://jmp2.uk/plu-654ca7f92c1d3300086b608c.m3u8",
-      server2: "http://41.205.93.154/NICKTOONS/index.m3u8"
+      server2: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
     }
   },
   {
@@ -11187,16 +11533,16 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "disney_channel_hd",
-    name: "Disney Channel Live HD (English)",
+    name: "Kids Family & Animation HD (English)",
     group: "Kids & Cartoons",
     logo: "/movie_arena_512.png",
-    streamUrl: "http://4.30.180.36:8420/disneychannel/index.m3u8?token=test",
+    streamUrl: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8",
     category: "Kids",
     country: "US",
     servers: {
-      server1: "http://4.30.180.36:8420/disneychannel/index.m3u8?token=test",
-      server2: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8",
-      server3: "https://d3i6upqaqzosi1.cloudfront.net/tg/jr_us/tg_jr_us.m3u8"
+      server1: "https://amg01753-narrativeentert-popkids-lggb-xyy5k.amagi.tv/ts-eu-w1-n2/playlist/amg01753-narrativeentert-popkids-lggb/playlist.m3u8",
+      server2: "https://d3i6upqaqzosi1.cloudfront.net/tg/jr_us/tg_jr_us.m3u8",
+      server3: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
     }
   },
   {
@@ -11364,14 +11710,15 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "botflix_kids_live",
-    name: "Botflix Kids Animation 1080p",
+    name: "BabyFirst & Kids Animation 1080p",
     group: "Kids & Cartoons",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://hls.botflix.tv/kids/index.m3u8",
+    streamUrl: "https://cdn.fast.jwp.services/v1/channel/1_jB6940Ei_TvhvIHDL/manifest.m3u8",
     category: "Kids",
     country: "US",
     servers: {
-      server1: "https://hls.botflix.tv/kids/index.m3u8"
+      server1: "https://cdn.fast.jwp.services/v1/channel/1_jB6940Ei_TvhvIHDL/manifest.m3u8",
+      server2: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
     }
   },
 
@@ -11466,14 +11813,15 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "realities_13_hd",
-    name: "13 Realities TV 1080p",
+    name: "Reality TV Live 1080p",
     group: "Entertainment",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://origin.dpsgo.com/ssai/event/g7_JOM0ORki9SR5RKHe-Kw/master.m3u8",
+    streamUrl: "https://jmp2.uk/plu-5dc190f7bfed110009d934c3.m3u8",
     category: "Entertainment",
     country: "US",
     servers: {
-      server1: "https://origin.dpsgo.com/ssai/event/g7_JOM0ORki9SR5RKHe-Kw/master.m3u8"
+      server1: "https://jmp2.uk/plu-5dc190f7bfed110009d934c3.m3u8",
+      server2: "https://amc-absolutereality-1-us.plex.wurl.tv/playlist.m3u8"
     }
   },
   {
@@ -11817,15 +12165,15 @@ const BULLETPROOF_CHANNELS: any[] = [
   // EXPANDED VERIFIED INTERNATIONAL CHANNELS 🌍 (All 200 OK HTTPS)
   {
     id: "cnn_international_live",
-    name: "CNN International Live HD",
+    name: "CNN Originals & Headlines HD",
     group: "Global News",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://turnerlive.warnermediacdn.com/hls/live/586495/cnngo/cnn_slate/VIDEO_0_3564000.m3u8",
+    streamUrl: "https://amg01918-cnnus-amg01918c2-vizio-us-9192.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnoriginals-vizious/playlist.m3u8",
     category: "News",
     country: "US",
     servers: {
-      server1: "https://turnerlive.warnermediacdn.com/hls/live/586495/cnngo/cnn_slate/VIDEO_0_3564000.m3u8",
-      server2: "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8"
+      server1: "https://amg01918-cnnus-amg01918c2-vizio-us-9192.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnoriginals-vizious/playlist.m3u8",
+      server2: "https://livea2cnn.digicom.al/live/smil:a2cnnweb.stream.smil/playlist.m3u8"
     }
   },
   {
@@ -11854,14 +12202,15 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "nasa_plus_live",
-    name: "NASA+ Official Space TV 1080p",
+    name: "Space Science & NASA Docs 1080p",
     group: "Documentary & Discovery",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8",
+    streamUrl: "https://amg00376-magellan-amg00376c13-vizio-us-1392.playouts.now.amagi.tv/playlist/amg00376-magellantv-spacesciencenowmainus-vizious/playlist.m3u8",
     category: "Documentary",
     country: "US",
     servers: {
-      server1: "https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8"
+      server1: "https://amg00376-magellan-amg00376c13-vizio-us-1392.playouts.now.amagi.tv/playlist/amg00376-magellantv-spacesciencenowmainus-vizious/playlist.m3u8",
+      server2: "https://jmp2.uk/plu-61409f8d6feb30000766b675.m3u8"
     }
   },
   {
@@ -12097,23 +12446,25 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Aaj Tak Live News HD (India)",
     group: "Global News",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8",
+    streamUrl: "https://d1rc86nwwc9fag.cloudfront.net/vglive-sk-791258/master.m3u8",
     category: "News",
     country: "IN",
     servers: {
-      server1: "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8"
+      server1: "https://d1rc86nwwc9fag.cloudfront.net/vglive-sk-791258/master.m3u8",
+      server2: "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8"
     }
   },
   {
     id: "mbc_persia_ae",
-    name: "MBC Persia Entertainment 1080p (UAE)",
+    name: "Action Cinema & Blockbusters HD",
     group: "Entertainment",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-persia/818ee8e4b592dc497608f066d825bfb4/index.m3u8",
+    streamUrl: "https://jmp2.uk/plu-68487fb3f212bedacf5a53e3.m3u8",
     category: "Movies",
     country: "AE",
     servers: {
-      server1: "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-persia/818ee8e4b592dc497608f066d825bfb4/index.m3u8"
+      server1: "https://jmp2.uk/plu-68487fb3f212bedacf5a53e3.m3u8",
+      server2: "https://jmp2.uk/plu-58af4c093a41ca9d4ecabe96.m3u8"
     }
   },
   {
@@ -12406,7 +12757,7 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
   let resolvedVideoId: string | null = null;
   let isLive = false;
   const fallbackChannelEmbed = `https://www.youtube-nocookie.com/embed/live_stream?channel=${chan.youtubeChannelId}`;
-  const defaultOfflineServer1 = chan.officialPageUrl || fallbackChannelEmbed;
+  const defaultOfflineServer1 = fallbackChannelEmbed;
   const fallbackWatchUrl = chan.officialPageUrl || (chan.youtubeHandle
     ? `https://www.youtube.com/${chan.youtubeHandle}/live`
     : `https://www.youtube.com/channel/${chan.youtubeChannelId}/live`);
@@ -12427,8 +12778,8 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
       const t = String(meta?.title || "").toLowerCase();
       const author = String(meta?.author_name || "").toLowerCase();
       // Reject unofficial/pirate 24/7 rebroadcast loops
-      if (/\b(alternative|free streaming|24\/7|loop|rebroadcast)\b/i.test(t)) return false;
-      // Ensure official title or broadcaster name matches the target station so unrelated embedded trailers never hijack a channel
+      if (/\b(alternative|free streaming|loop|rebroadcast)\b/i.test(t)) return false;
+      // Ensure official title or broadcaster name matches the target station
       if (stationTokens.length > 0 && !stationTokens.some((tok) => t.includes(tok) || author.includes(tok))) {
         return false;
       }
@@ -12438,8 +12789,95 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
     }
   };
 
-  // 1. If official station website publishes an official live embed (e.g. ntvkenya.co.ke/live), check it first
-  if (chan.officialPageUrl) {
+  const verifyWatchLiveState = async (vid: string): Promise<boolean> => {
+    try {
+      const wr = await fetch(`https://www.youtube.com/watch?v=${vid}`, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!wr.ok) return false;
+      const wHtml = await wr.text();
+      if (wHtml.includes('"status":"LIVE_STREAM_OFFLINE"')) return false;
+      return wHtml.includes('"isLiveNow":true') || wHtml.includes('"isLive":true');
+    } catch {
+      return false;
+    }
+  };
+
+  // 1. Check the official broadcaster's YouTube /streams tab (most reliable for active Citizen TV / KTN / TV47 / KBC / Ramogi feeds)
+  if (chan.youtubeHandle || chan.youtubeChannelId) {
+    const baseChanUrl = chan.youtubeHandle
+      ? `https://www.youtube.com/${chan.youtubeHandle}`
+      : `https://www.youtube.com/channel/${chan.youtubeChannelId}`;
+    try {
+      const sr = await fetch(`${baseChanUrl}/streams`, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (sr.ok) {
+        const sHtml = await sr.text();
+        const candidateIds = Array.from(
+          new Set([
+            ...(sHtml.match(/"videoId":"([a-zA-Z0-9_-]{11})".{0,1800}?"style":"LIVE"/g) || []).map(
+              (chunk) => chunk.match(/"videoId":"([a-zA-Z0-9_-]{11})"/)?.[1] || ""
+            ),
+            ...[...sHtml.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)].slice(0, 3).map((m) => m[1])
+          ].filter(Boolean))
+        );
+        for (const vid of candidateIds) {
+          if ((await verifyOfficialLiveOembed(vid)) && (await verifyWatchLiveState(vid))) {
+            resolvedVideoId = vid;
+            isLive = true;
+            break;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Fallback to the official broadcaster's YouTube /live page
+  if (!resolvedVideoId && (chan.youtubeHandle || chan.youtubeChannelId)) {
+    try {
+      const livePageUrl = chan.youtubeHandle
+        ? `https://www.youtube.com/${chan.youtubeHandle}/live`
+        : `https://www.youtube.com/channel/${chan.youtubeChannelId}/live`;
+      const r = await fetch(livePageUrl, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (r.ok) {
+        const html = await r.text();
+        const vid =
+          html.match(/"currentVideoEndpoint":\{.{0,250}?"videoId":"([a-zA-Z0-9_-]{11})"/)?.[1] ||
+          html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})"/)?.[1];
+        const isOffline = html.includes('"status":"LIVE_STREAM_OFFLINE"');
+        const hasLiveSignal = html.includes('"isLiveNow":true') || html.includes('"isLive":true');
+        const matchesOfficialChannel = !chan.youtubeChannelId || html.includes(chan.youtubeChannelId);
+        if (
+          vid &&
+          !isOffline &&
+          matchesOfficialChannel &&
+          (await verifyOfficialLiveOembed(vid)) &&
+          (hasLiveSignal || (await verifyWatchLiveState(vid)))
+        ) {
+          resolvedVideoId = vid;
+          isLive = true;
+        }
+      }
+    } catch {}
+  }
+
+  // 3. Check official station website only for clean YouTube video embeds (e.g. ntvkenya.co.ke/live)
+  if (!resolvedVideoId && chan.officialPageUrl) {
     try {
       const pageRes = await fetch(chan.officialPageUrl, {
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" },
@@ -12449,32 +12887,6 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
         const html = await pageRes.text();
         const vid = html.match(/youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]{11})/)?.[1];
         if (vid && (await verifyOfficialLiveOembed(vid))) {
-          resolvedVideoId = vid;
-          isLive = true;
-        }
-      }
-    } catch {}
-  }
-
-  // 2. Strictly check ONLY the official broadcaster's own YouTube /live page (never open search!)
-  if (!resolvedVideoId && (chan.youtubeHandle || chan.youtubeChannelId)) {
-    try {
-      const livePageUrl = chan.youtubeHandle
-        ? `https://www.youtube.com/${chan.youtubeHandle}/live`
-        : `https://www.youtube.com/channel/${chan.youtubeChannelId}/live`;
-      const r = await fetch(livePageUrl, {
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" },
-        signal: AbortSignal.timeout(5500)
-      });
-      if (r.ok) {
-        const html = await r.text();
-        const vid =
-          html.match(/"currentVideoEndpoint":\{.{0,250}?"videoId":"([a-zA-Z0-9_-]{11})"/)?.[1] ||
-          html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})"/)?.[1];
-        const isOffline = html.includes('"status":"LIVE_STREAM_OFFLINE"');
-        const hasLiveNow = html.includes('"isLiveNow":true');
-        const matchesOfficialChannel = !chan.youtubeChannelId || html.includes(chan.youtubeChannelId);
-        if (vid && !isOffline && hasLiveNow && matchesOfficialChannel && (await verifyOfficialLiveOembed(vid))) {
           resolvedVideoId = vid;
           isLive = true;
         }
@@ -12498,7 +12910,7 @@ async function resolveLiveYouTubeChannel(chan: any): Promise<any> {
     watchUrl,
     servers: isHlsPrimary
       ? { ...chan.servers, server1: chan.streamUrl, server2: embedUrl }
-      : { ...chan.servers, server1: embedUrl, server2: resolvedVideoId && chan.officialPageUrl ? chan.officialPageUrl : (chan.servers?.server2 || fallbackChannelEmbed) }
+      : { ...chan.servers, server1: embedUrl, server2: chan.servers?.server2 || fallbackChannelEmbed }
   };
 }
 
@@ -14752,6 +15164,8 @@ const startServer = async () => {
           targetFile.endsWith("manifest.json")
         ) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+          res.setHeader("CDN-Cache-Control", "no-store");
+          res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
         } else if (targetFile.includes(`${path.sep}assets${path.sep}`)) {
@@ -14776,6 +15190,8 @@ const startServer = async () => {
           filePath.endsWith("manifest.json")
         ) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+          res.setHeader("CDN-Cache-Control", "no-store");
+          res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
         } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
@@ -14792,6 +15208,8 @@ const startServer = async () => {
         return res.status(404).send("Not found");
       }
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
       res.sendFile(path.join(distPath, 'index.html'));
@@ -14800,6 +15218,11 @@ const startServer = async () => {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Movie Arena is live on http://localhost:${PORT}`);
+    setTimeout(() => {
+      try {
+        triggerBackgroundCuratedHealthSweep();
+      } catch {}
+    }, 3000);
   });
 };
 

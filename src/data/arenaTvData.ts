@@ -506,6 +506,12 @@ export const ARENA_TV_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
     name: "PBS Kids Live 720p (English)",
     badge: "PBS KIDS EN",
     streamUrl: "https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8"
+  },
+  {
+    id: "arena_cartoon_cartoons",
+    name: "Cartoon Cartoons 24/7 (English)",
+    badge: "RETRO TOONS",
+    streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
   }
 ];
 
@@ -563,6 +569,12 @@ export const ARENA_KIDS_LIVE_HLS_FEEDS: KidsLiveStreamFeed[] = [
     name: "Cartoon Cartoons 24/7 (English)",
     badge: "RETRO TOONS",
     streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8"
+  },
+  {
+    id: "kids_babyfirst_live",
+    name: "BabyFirst Kids Live 720p (English)",
+    badge: "BABYFIRST EN",
+    streamUrl: "https://cdn.fast.jwp.services/v1/channel/1_jB6940Ei_TvhvIHDL/manifest.m3u8"
   }
 ];
 

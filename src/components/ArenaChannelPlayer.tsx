@@ -49,6 +49,21 @@ interface ResolvedEpisodeMeta {
   durationSeconds: number;
 }
 
+const shouldAutoProxyArenaFeed = (rawUrl: string): boolean => {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return false;
+  if (
+    typeof window !== "undefined" &&
+    window.location.protocol === "https:" &&
+    trimmed.startsWith("http://")
+  ) {
+    return true;
+  }
+  return /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|amagi\.tv|livestream\.pbskids\.org/i.test(
+    trimmed
+  );
+};
+
 export default function ArenaChannelPlayer({
   initialChannel,
   currentEmbedServer,
@@ -122,10 +137,9 @@ export default function ArenaChannelPlayer({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [isLiveArmed, setIsLiveArmed] = useState<boolean>(() => !isMobileTouch);
-  const [useProxyMirror, setUseProxyMirror] = useState<boolean>(() => {
-    const u = activeFeedList[0]?.streamUrl?.trim() || "";
-    return u.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u);
-  });
+  const [useProxyMirror, setUseProxyMirror] = useState<boolean>(() =>
+    shouldAutoProxyArenaFeed(activeFeedList[0]?.streamUrl || "")
+  );
 
   const videoContainerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -138,8 +152,7 @@ export default function ArenaChannelPlayer({
   useEffect(() => {
     const feeds = activeChannel === "Arena Kids" ? ARENA_KIDS_LIVE_HLS_FEEDS : ARENA_TV_LIVE_HLS_FEEDS;
     setSelectedLiveFeed(feeds[0]);
-    const u = feeds[0]?.streamUrl?.trim() || "";
-    setUseProxyMirror(u.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(u));
+    setUseProxyMirror(shouldAutoProxyArenaFeed(feeds[0]?.streamUrl || ""));
     failedFeedsRef.current.clear();
     setHlsError(null);
 
@@ -422,11 +435,7 @@ export default function ArenaChannelPlayer({
 
     const video = videoRef.current;
     const rawUrl = selectedLiveFeed.streamUrl.trim();
-    const needsCorsOrHttpProxy =
-      (typeof window !== "undefined" &&
-        window.location.protocol === "https:" &&
-        rawUrl.startsWith("http://")) ||
-      /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(rawUrl);
+    const needsCorsOrHttpProxy = shouldAutoProxyArenaFeed(rawUrl);
     const effectiveUrl = ((useProxyMirror || needsCorsOrHttpProxy) && rawUrl.startsWith("http"))
       ? `/api/proxy-m3u8?url=${encodeURIComponent(rawUrl)}`
       : rawUrl;
@@ -467,13 +476,13 @@ export default function ArenaChannelPlayer({
         nudgeOffset: 0.3,
         nudgeMaxRetry: 8,
         manifestLoadingMaxRetry: 2,
-        manifestLoadingTimeOut: 9000,
+        manifestLoadingTimeOut: 12000,
         manifestLoadingRetryDelay: 700,
         levelLoadingMaxRetry: 2,
-        levelLoadingTimeOut: 9000,
+        levelLoadingTimeOut: 12000,
         levelLoadingRetryDelay: 700,
         fragLoadingMaxRetry: 2,
-        fragLoadingTimeOut: 10000,
+        fragLoadingTimeOut: 12000,
         fragLoadingRetryDelay: 600,
         appendErrorMaxRetry: 3
       });
@@ -577,8 +586,7 @@ export default function ArenaChannelPlayer({
             const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
             if (fallbackFeed) {
               triedProxyFlipRef.current = false;
-              const fbUrl = fallbackFeed.streamUrl.trim();
-              setUseProxyMirror(fbUrl.startsWith("http://") || /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke/i.test(fbUrl));
+              setUseProxyMirror(shouldAutoProxyArenaFeed(fallbackFeed.streamUrl));
               setSelectedLiveFeed(fallbackFeed);
               return;
             }
@@ -608,6 +616,11 @@ export default function ArenaChannelPlayer({
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
     };
   }, [isLiveHlsMode, isLiveArmed, useProxyMirror, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList, isMobileTouch]);
 
@@ -813,7 +826,7 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
-                      setUseProxyMirror(false);
+                      setUseProxyMirror(shouldAutoProxyArenaFeed(feed.streamUrl));
                       setIsLiveArmed(true);
                       setSelectedLiveFeed(feed);
                       setHlsError(null);
@@ -858,11 +871,12 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
-                      setUseProxyMirror(false);
-                      setIsLiveArmed(true);
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const prevIdx = idx <= 0 ? activeFeedList.length - 1 : idx - 1;
-                      setSelectedLiveFeed(activeFeedList[prevIdx]);
+                      const nextFeed = activeFeedList[prevIdx];
+                      setUseProxyMirror(shouldAutoProxyArenaFeed(nextFeed.streamUrl));
+                      setIsLiveArmed(true);
+                      setSelectedLiveFeed(nextFeed);
                       setHlsError(null);
                     }}
                     className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center gap-1 cursor-pointer touch-manipulation"
@@ -876,11 +890,12 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
-                      setUseProxyMirror(false);
-                      setIsLiveArmed(true);
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const nextIdx = (idx + 1) % activeFeedList.length;
-                      setSelectedLiveFeed(activeFeedList[nextIdx]);
+                      const nextFeed = activeFeedList[nextIdx];
+                      setUseProxyMirror(shouldAutoProxyArenaFeed(nextFeed.streamUrl));
+                      setIsLiveArmed(true);
+                      setSelectedLiveFeed(nextFeed);
                       setHlsError(null);
                     }}
                     className={`min-h-[34px] px-2.5 py-1 rounded-lg font-black flex items-center gap-1 cursor-pointer touch-manipulation ${
@@ -940,11 +955,24 @@ export default function ArenaChannelPlayer({
                 <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center text-center p-6 z-20 space-y-3">
                   <Tv className="w-10 h-10 text-sky-400" />
                   <p className="text-xs text-zinc-300 max-w-md">{hlsError}</p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        autoFailoverCountRef.current = 0;
+                        triedProxyFlipRef.current = false;
+                        failedFeedsRef.current.delete(selectedLiveFeed.id);
+                        setHlsError(null);
+                        setReloadNonce((n) => n + 1);
+                      }}
+                      className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs uppercase rounded-xl cursor-pointer"
+                    >
+                      Reconnect Live ↻
+                    </button>
                     <button
                       type="button"
                       onClick={() => setBroadcastMode("schedule")}
-                      className="px-4 py-2 bg-sky-600 hover:bg-sky-600 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
+                      className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase rounded-xl cursor-pointer"
                     >
                       Play Episode Schedule ▶
                     </button>
@@ -953,9 +981,10 @@ export default function ArenaChannelPlayer({
                       onClick={() => {
                         autoFailoverCountRef.current = 0;
                         triedProxyFlipRef.current = false;
-                        setUseProxyMirror(false);
                         const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
-                        setSelectedLiveFeed(activeFeedList[(idx + 1) % activeFeedList.length]);
+                        const nextFeed = activeFeedList[(idx + 1) % activeFeedList.length];
+                        setUseProxyMirror(shouldAutoProxyArenaFeed(nextFeed.streamUrl));
+                        setSelectedLiveFeed(nextFeed);
                         setHlsError(null);
                       }}
                       className="px-3 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-bold rounded-xl cursor-pointer"

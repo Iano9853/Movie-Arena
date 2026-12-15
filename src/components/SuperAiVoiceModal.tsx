@@ -17,7 +17,20 @@ interface SuperAiVoiceModalProps {
   isCeo?: boolean;
   executiveToken?: string | null;
   onRequestExecutiveUnlock?: (passcode: string) => Promise<{ authorized: boolean; executiveToken?: string; error?: string }>;
-  onPlayMovie?: (query: string) => void;
+  onPlayMovie?: (
+    payload:
+      | string
+      | {
+          type?: string;
+          media?: any;
+          mediaType?: "movie" | "tv";
+          season?: number;
+          episode?: number;
+          title?: string;
+          year?: string;
+          query?: string;
+        }
+  ) => void;
   onSwitchServer?: (server: string) => void;
   onOpenTab?: (tab: string) => void;
   onDebugServers?: () => Promise<any> | void;
@@ -494,10 +507,15 @@ export default function SuperAiVoiceModal({
       };
       setTurns(prev => [...prev, aiTurn]);
 
-      // Execute Actions returned by Master AI
+      // Execute Actions returned by Arena AI / Master Brain
+      let isLaunchingMedia = false;
       if (data.action) {
         playAudioTone("action");
-        if (data.action.type === "play_movie" && onPlayMovie) {
+        if (data.action.type === "play_media" && onPlayMovie) {
+          isLaunchingMedia = true;
+          onPlayMovie(data.action);
+        } else if (data.action.type === "play_movie" && onPlayMovie) {
+          isLaunchingMedia = true;
           onPlayMovie(data.action.query);
         } else if (data.action.type === "switch_server" && onSwitchServer) {
           onSwitchServer(data.action.server);
@@ -510,6 +528,22 @@ export default function SuperAiVoiceModal({
         } else if (data.action.type === "toggle_feature" && onToggleFeature) {
           onToggleFeature(data.action.feature, data.action.enabled);
         }
+      }
+
+      if (isLaunchingMedia) {
+        // Close the voice overlay smoothly once confirmation finishes (or after 2.2s max) so the video player takes center stage
+        let closedForPlayback = false;
+        const closeToTheatre = () => {
+          if (closedForPlayback || !isComponentActiveRef.current) return;
+          closedForPlayback = true;
+          onClose();
+        };
+        const safetyTimer = setTimeout(closeToTheatre, 2200);
+        speakText(aiReply, () => {
+          clearTimeout(safetyTimer);
+          closeToTheatre();
+        });
+        return;
       }
 
       // Speak back out loud
@@ -1087,7 +1121,7 @@ export default function SuperAiVoiceModal({
               type="text"
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
-              placeholder={(isSuperAiMode || isCeo) ? "Command Master Brain: 'debug servers', 'fix stream', 'enable 4k'..." : "Or type your voice query here..."}
+              placeholder={(isSuperAiMode || isCeo) ? "Command Master Brain: play (\"Inception\"), 'debug servers'..." : "Tell Arena AI: play (\"Inception\"), watch Breaking Bad..."}
               className={`flex-grow border rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-1 font-sans ${
                 (isSuperAiMode || isCeo)
                   ? "bg-sky-950/20 border-sky-500/40 focus:ring-sky-500 text-sky-100"
