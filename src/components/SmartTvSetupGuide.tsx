@@ -16,7 +16,10 @@ import {
   RefreshCw,
   Play,
   Pause,
-  Download
+  Download,
+  RotateCcw,
+  RotateCw,
+  Square
 } from "lucide-react";
 
 interface TvMethodStep {
@@ -64,6 +67,9 @@ interface SmartTvSetupGuideProps {
   onSendPlay: () => void;
   onSendPause: () => void;
   onSendReload: () => void;
+  onSeekBackward?: () => void;
+  onSeekForward?: () => void;
+  onSendStop?: () => void;
   onBrowseMovies: () => void;
   onDisconnectTv: () => void;
   castNotification: string;
@@ -88,6 +94,9 @@ export default function SmartTvSetupGuide({
   onSendPlay,
   onSendPause,
   onSendReload,
+  onSeekBackward,
+  onSeekForward,
+  onSendStop,
   onBrowseMovies,
   onDisconnectTv,
   castNotification
@@ -571,7 +580,7 @@ export default function SmartTvSetupGuide({
             className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase cursor-pointer transition-colors flex items-center gap-1.5 shadow-lg"
           >
             <Tv className="w-4 h-4" />
-            <span>Open TV Mode on This Screen</span>
+            <span>Show TV PIN &amp; QR on This Screen</span>
           </button>
           <button
             type="button"
@@ -774,6 +783,36 @@ export default function SmartTvSetupGuide({
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Reload</span>
                 </button>
+                {onSeekBackward && (
+                  <button
+                    type="button"
+                    onClick={onSeekBackward}
+                    className="py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold text-xs uppercase rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>-10s</span>
+                  </button>
+                )}
+                {onSeekForward && (
+                  <button
+                    type="button"
+                    onClick={onSeekForward}
+                    className="py-2.5 bg-white/10 hover:bg-white/15 text-white font-bold text-xs uppercase rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>+10s</span>
+                  </button>
+                )}
+                {onSendStop && (
+                  <button
+                    type="button"
+                    onClick={onSendStop}
+                    className="py-2.5 bg-red-600/20 hover:bg-red-600/35 text-red-200 font-bold text-xs uppercase rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Stop</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">

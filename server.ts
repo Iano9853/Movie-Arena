@@ -672,6 +672,8 @@ interface SyncRoomState {
   } | null;
   playbackState: "playing" | "paused";
   currentTime: number;
+  command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media";
+  commandSeq?: number;
   lastUpdated: number;
   tvActive?: boolean;
   tvLastSeen?: number;
@@ -762,6 +764,7 @@ app.get("/api/sync/poll/:room", (req, res) => {
         activeMedia: null,
         playbackState: "paused",
         currentTime: 0,
+        commandSeq: 0,
         lastUpdated: now,
         tvActive: true,
         tvLastSeen: now,
@@ -772,7 +775,7 @@ app.get("/api/sync/poll/:room", (req, res) => {
       const prevPing = state.tvLastSeen || 0;
       state.tvActive = true;
       state.tvLastSeen = now;
-      if (now - prevPing > 60000) {
+      if (now - prevPing > 15000) {
         state.lastUpdated = now;
         shouldPersist = true;
       }
@@ -783,16 +786,19 @@ app.get("/api/sync/poll/:room", (req, res) => {
     }
   }
 
+  // Keep TV room active for 10 minutes so background tab throttling or brief network stalls never break PIN pairing
+  const tvWindowMs = 10 * 60 * 1000;
   const responseState: SyncRoomState = state
     ? {
         ...state,
-        tvActive: Boolean(state.tvActive && state.tvLastSeen && Date.now() - state.tvLastSeen < 20000)
+        tvActive: Boolean(state.tvActive && state.tvLastSeen && Date.now() - state.tvLastSeen < tvWindowMs)
       }
     : {
         roomCode: room,
         activeMedia: null,
         playbackState: "paused",
         currentTime: 0,
+        commandSeq: 0,
         lastUpdated: Date.now(),
         tvActive: false,
         remoteConnected: false
@@ -803,7 +809,7 @@ app.get("/api/sync/poll/:room", (req, res) => {
 
 // POST /api/sync/action
 app.post("/api/sync/action", (req, res) => {
-  const { room, media, currentTime, playbackState, pair, deviceName } = req.body || {};
+  const { room, media, currentTime, playbackState, pair, deviceName, command } = req.body || {};
   const cleanRoom = typeof room === "string" ? room.trim() : "";
   if (!cleanRoom || !ROOM_ID_REGEX.test(cleanRoom)) {
     return res.status(400).json({ error: "Invalid or missing room parameter" });
@@ -820,6 +826,7 @@ app.post("/api/sync/action", (req, res) => {
       activeMedia: null,
       playbackState: "paused",
       currentTime: 0,
+      commandSeq: 0,
       lastUpdated: Date.now(),
       tvActive: false,
       remoteConnected: false
@@ -831,6 +838,13 @@ app.post("/api/sync/action", (req, res) => {
     if (typeof deviceName === "string" && deviceName.trim()) {
       existing.connectedDeviceName = deviceName.trim().slice(0, 64);
     }
+  }
+
+  let bumpedCommand = false;
+  const allowedCommands = new Set(["play", "pause", "reload", "seek", "stop", "server", "media"]);
+  if (typeof command === "string" && allowedCommands.has(command)) {
+    existing.command = command as SyncRoomState["command"];
+    bumpedCommand = true;
   }
 
   if (media && typeof media === "object") {
@@ -849,12 +863,29 @@ app.post("/api/sync/action", (req, res) => {
       ...(typeof media.imdb_id === "string" && /^tt\d{4,12}$/.test(media.imdb_id.trim()) ? { imdb_id: media.imdb_id.trim() } : {})
     };
     existing.remoteConnected = true;
-  } else if (media === null) {
+    if (!existing.command) existing.command = "media";
+    bumpedCommand = true;
+  } else if (media === null || command === "stop") {
     existing.activeMedia = null;
+    existing.playbackState = "paused";
+    existing.command = "stop";
+    bumpedCommand = true;
   }
-  if (playbackState === "playing" || playbackState === "paused") existing.playbackState = playbackState;
+
+  if (playbackState === "playing" || playbackState === "paused") {
+    existing.playbackState = playbackState;
+    if (!existing.command) {
+      existing.command = playbackState === "playing" ? "play" : "pause";
+    }
+    bumpedCommand = true;
+  }
   if (typeof currentTime === "number" && Number.isFinite(currentTime) && currentTime >= 0) {
     existing.currentTime = currentTime;
+    bumpedCommand = true;
+  }
+
+  if (bumpedCommand) {
+    existing.commandSeq = (existing.commandSeq || 0) + 1;
   }
   existing.lastUpdated = Date.now();
 

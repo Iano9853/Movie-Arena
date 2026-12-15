@@ -227,3 +227,36 @@ button, a, [role="button"] {
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
 }
 
+/* Fallback heights for older Smart TV browsers that do not support CSS aspect-ratio */
+@supports not (aspect-ratio: 16 / 9) {
+  .aspect-video {
+    min-height: 300px;
+    height: 48vw;
+    max-height: 76vh;
+  }
+  .aspect-\[2\/3\] {
+    min-height: 220px;
+  }
+  .aspect-\[16\/10\] {
+    min-height: 150px;
+  }
+  .aspect-square {
+    min-height: 120px;
+  }
+}
+
+.tv-player-stage-box {
+  min-height: 260px;
+}
+
+@media (min-width: 640px) {
+  .tv-player-stage-box {
+    min-height: 380px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .tv-player-stage-box {
+    min-height: 480px;
+  }
+}

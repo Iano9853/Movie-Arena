@@ -58,7 +58,8 @@ import {
   RotateCcw,
   RotateCw,
   Repeat,
-  LifeBuoy
+  LifeBuoy,
+  Square
 } from "lucide-react";
 import { INITIAL_COMING_SOON_CATALOG } from "./data/comingSoonCatalog";
 import { Movie, LocalMovie, Song, ChatMessage, AIMovieRecommendation, WatchHistoryItem, LiveMatch } from "./types";
@@ -208,6 +209,80 @@ function MarqueeCountdownClock({ targetDateRaw }: { targetDateRaw?: string }) {
         <span className="text-sm font-black text-sky-400 block">{String(secs).padStart(2, "0")}</span>
         <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secs</span>
       </div>
+      {/* PHONE REMOTE PAIRING MODAL (PIN + QR) */}
+      {tvShowPairingModal && (
+        <div
+          id="tv-pairing-modal"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-xl bg-[#0d1422] border-2 border-sky-400/50 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl text-left">
+            <div className="flex items-start justify-between gap-3 border-b border-white/15 pb-3">
+              <div>
+                <h2 className="text-xl font-black text-white uppercase">Pair Phone as TV Remote</h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Open Movie Arena on your phone, tap Watch on TV &rarr; Enter PIN, or scan this QR code with your phone camera.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={() => setTvShowPairingModal(false)}
+                className="min-h-[44px] px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer shrink-0"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-5 bg-black/60 border border-white/10 rounded-2xl p-5">
+              <div className="flex-1 text-center sm:text-left space-y-2">
+                <p className="text-xs text-slate-400 uppercase font-bold tracking-wider">TV Pairing PIN</p>
+                <p className="text-4xl font-black font-mono text-sky-400 tracking-widest">
+                  {tvPairCode || "523908"}
+                </p>
+                <p className={`text-xs font-semibold ${isTvRemoteConnected ? "text-emerald-300" : "text-sky-300"}`}>
+                  {isTvRemoteConnected ? "Phone Paired & Ready!" : "Waiting for phone connection..."}
+                </p>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await safeCopyText(tvPairCode || "");
+                      if (ok) showToast(`Copied TV PIN ${tvPairCode}`, "success");
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy PIN</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await safeCopyText(`${getSharedOrigin()}/tv`);
+                      if (ok) showToast("Copied Smart TV link", "success");
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy TV Link</span>
+                  </button>
+                </div>
+              </div>
+              <div className="w-36 h-36 bg-white p-2 rounded-xl shrink-0 border border-sky-500/40">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
+                  alt="TV Pairing QR Code"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                  onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -511,11 +586,21 @@ export default function App() {
   const [activeChannelServer, setActiveChannelServer] = useState<string>("server1");
   const liveTvPlayerRef = useRef<HTMLDivElement | null>(null);
   const explicitLiveSelectionRef = useRef<string | null>(null);
+  const tvRemoteBridgeRef = useRef<{ isRemote: boolean; sendAction: (payload: any) => void } | null>(null);
   const handleSelectLiveChannel = useCallback((chan: any, shouldScroll: boolean = true) => {
     if (!chan) return;
     explicitLiveSelectionRef.current = String(chan.id || "");
     setActiveChannel(chan);
     setActiveChannelServer("server1");
+    const targetUrl = String(chan.servers?.server1 || chan.streamUrl || "");
+    if (targetUrl && tvRemoteBridgeRef.current?.isRemote) {
+      tvRemoteBridgeRef.current.sendAction({
+        media: { id: String(chan.id || chan.name || "live"), type: "live", title: String(chan.name || "Live TV"), url: targetUrl },
+        playbackState: "playing",
+        currentTime: 0,
+        command: "media"
+      });
+    }
     if (shouldScroll && typeof window !== "undefined") {
       setTimeout(() => {
         liveTvPlayerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1929,6 +2014,11 @@ export default function App() {
   const [isAudioStreamLoading, setIsAudioStreamLoading] = useState<boolean>(false);
   const [musicStreamError, setMusicStreamError] = useState<string>("");
   const [tvPlayingMedia, setTvPlayingMedia] = useState<{ id: string; type: string; title: string; season?: number; episode?: number; imdb_id?: string | null } | null>(null);
+  const lastProcessedCommandSeqRef = useRef<number>(0);
+  const [tvBypassAuthGate, setTvBypassAuthGate] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return isTvModeRequestedInUrl() || (isSmartTvBrowser() && !hasTvOptOut());
+  });
 
   // Anonymous Session / Active Visitor ID initialization
   useEffect(() => {
@@ -3086,14 +3176,22 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(true);
   const [playerPanelTab, setPlayerPanelTab] = useState<"episodes" | "servers" | "subtitles" | "audio" | "screen" | "help" | null>(null);
 
-  // Smart TV pairing states
+  // Smart TV pairing states (host PIN persisted in storage so refreshes/toggles keep the exact same PIN)
   const [tvPairCode, setTvPairCode] = useState(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const room = params.get("room");
-      if (room) return room;
+      const room = (params.get("room") || "").trim();
+      const role = (params.get("role") || "").toLowerCase();
+      if (room && (role === "remote" || role === "tv")) {
+        if (role === "tv") safeSetStorage("arena_tv_host_pin", room);
+        return room;
+      }
+      const savedHostPin = (safeGetStorage("arena_tv_host_pin") || "").replace(/\D/g, "");
+      if (savedHostPin.length === 6) return savedHostPin;
     }
-    return String(Math.floor(100000 + Math.random() * 900000));
+    const freshPin = String(Math.floor(100000 + Math.random() * 900000));
+    safeSetStorage("arena_tv_host_pin", freshPin);
+    return freshPin;
   });
   const [connectedTvRole, setConnectedTvRole] = useState<"remote" | "tv" | null>(() => {
     if (typeof window !== "undefined") {
@@ -3107,25 +3205,8 @@ export default function App() {
     return null;
   });
   
-  // Independent Smart TV control and direct-browsing elements
-  const [tvDirectBrowseMode, setTvDirectBrowseMode] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.has("room") && params.get("role") === "tv") return false;
-      if (isTvModeRequestedInUrl() || (isSmartTvBrowser() && !hasTvOptOut())) {
-        return true;
-      }
-    }
-    return false;
-  });
-  const [tvSearchQuery, setTvSearchQuery] = useState("");
-  const [tvCategoryFilter, setTvCategoryFilter] = useState<"all" | "movies" | "commentary" | "animations" | "tv" | "channels" | "sports" | "wildlife">("all");
+  // Smart TV pairing modal toggle
   const [tvShowPairingModal, setTvShowPairingModal] = useState(false);
-  const [tvSeriesPreview, setTvSeriesPreview] = useState<Movie | null>(null);
-  const [tvLiveStream, setTvLiveStream] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
-  const [tvWildlifeDocs, setTvWildlifeDocs] = useState<any[]>([]);
-  const [isTvWildlifeLoading, setIsTvWildlifeLoading] = useState(false);
-  const [tvIptvCountry, setTvIptvCountry] = useState<string>("ALL");
 
   // Fetch genuine OpenSubtitles tracks & parsed SRT cues keyed strictly to the active movie or TV episode
   const loadRealSubtitlesForActiveTitle = useCallback(async (opts?: { lang?: string; trackUrl?: string; silent?: boolean }) => {
@@ -3324,18 +3405,18 @@ export default function App() {
   // Mobile Web Fullscreen state
   const [isWebFullscreen, setIsWebFullscreen] = useState(false);
 
-  // Auto-focus primary interactive element when Smart TV view / modal transitions
+  // Auto-focus primary interactive element when Smart TV view / modal transitions inside the unified app
   useEffect(() => {
-    if (connectedTvRole !== "tv") return;
+    if (connectedTvRole !== "tv" && !tvShowPairingModal) return;
     const t = setTimeout(() => {
       const scope =
         document.getElementById("tv-pairing-modal") ||
-        document.getElementById("tv-series-modal") ||
-        document.getElementById("arena-tv-receiver");
+        (document.querySelector('[role="dialog"]') as HTMLElement | null) ||
+        document.getElementById("arena-hub-container");
       focusPreferredTvElement(scope);
-    }, 80);
+    }, 90);
     return () => clearTimeout(t);
-  }, [connectedTvRole, tvDirectBrowseMode, tvShowPairingModal, tvSeriesPreview?.id, playerType, tvLiveStream?.url]);
+  }, [connectedTvRole, tvShowPairingModal, selectedMovie?.id, selectedTvShow?.id, playerType, activeTab]);
 
   // Global Media Player & Smart TV Remote D-Pad / Back Keyboard Shortcuts
   useEffect(() => {
@@ -3344,37 +3425,34 @@ export default function App() {
       const targetTag = activeEl?.tagName?.toLowerCase() || "";
       const isTypingField = targetTag === "input" || targetTag === "textarea";
 
-      // Smart TV Mode Full Remote Control (D-Pad, Back/Return, Media Keys)
-      if (connectedTvRole === "tv") {
+      // Smart TV D-Pad & Back Key Support across full unified Movie Arena UI
+      if (connectedTvRole === "tv" || isSmartTvBrowser()) {
         if (isTvBackKeyEvent(e)) {
           e.preventDefault();
           if (tvShowPairingModal) {
             setTvShowPairingModal(false);
             return;
           }
-          if (tvSeriesPreview) {
-            setTvSeriesPreview(null);
-            setSelectedTvShow(null);
+          if (selectedMovie) {
+            setSelectedMovie(null);
             return;
           }
-          if (tvLiveStream) {
-            setTvLiveStream(null);
-            setTvDirectBrowseMode(true);
+          if (selectedTvShow) {
+            setSelectedTvShow(null);
             return;
           }
           if (playerType) {
             setPlayerType(null);
             setActivePlayerUrl("");
             setIsStreamSuspended(false);
-            setTvDirectBrowseMode(true);
             return;
           }
-          if (tvSearchQuery) {
-            setTvSearchQuery("");
+          if (searchQuery) {
+            setSearchQuery("");
             return;
           }
-          if (tvCategoryFilter !== "all") {
-            setTvCategoryFilter("all");
+          if (activeTab !== "movies") {
+            handleGoHome();
             return;
           }
           return;
@@ -3389,8 +3467,8 @@ export default function App() {
           }
           const scope =
             document.getElementById("tv-pairing-modal") ||
-            document.getElementById("tv-series-modal") ||
-            document.getElementById("arena-tv-receiver");
+            (document.querySelector('[role="dialog"]') as HTMLElement | null) ||
+            document.getElementById("arena-hub-container");
           const dir =
             e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
           if (runSpatialDpadStep(dir, scope)) {
@@ -3456,7 +3534,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [connectedTvRole, tvShowPairingModal, tvSeriesPreview, tvLiveStream, playerType, tvSearchQuery, tvCategoryFilter, playingMovie, playingTvShow, selectedLocalMovie, isPlaying, isWebFullscreen]);
+  }, [connectedTvRole, tvShowPairingModal, selectedMovie, selectedTvShow, playerType, searchQuery, activeTab, playingMovie, playingTvShow, selectedLocalMovie, isPlaying, isWebFullscreen]);
 
   // Embedding / Website Widget Modal State
   const [showEmbedModal, setShowEmbedModal] = useState(false);
@@ -4198,18 +4276,19 @@ export default function App() {
 
   const handleLinkPhoneToTv = async (rawPin?: string) => {
     const clean = (rawPin ?? tvRemotePinInput).replace(/\D/g, "").slice(0, 6);
-    if (clean.length < 4) {
-      setTvLinkError("Enter the 6-digit PIN shown on your TV screen.");
+    if (clean.length !== 6) {
+      setTvLinkError("Enter the full 6-digit PIN shown on your TV screen.");
       return;
     }
     setIsTvLinking(true);
     setTvLinkError("");
     try {
-      const res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`);
+      const res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`, { cache: "no-store" });
       const data = await safeReadJson(res, null);
-      if (!res.ok || !data?.found || !data?.state?.tvActive) {
+      const isLiveTv = Boolean(data?.found && data?.state?.tvActive);
+      if (!res.ok || !isLiveTv) {
         setTvLinkError(
-          `No active TV screen found with PIN ${clean}. Open ${getSharedOrigin()}/?role=tv on your TV first and check the code shown there.`
+          `No active TV screen found with PIN ${clean}. On your TV, open ${getSharedOrigin()}/tv (or tap Pair Phone in the top bar) and check the 6-digit PIN shown there.`
         );
         return;
       }
@@ -4218,12 +4297,12 @@ export default function App() {
       setIsTvConnected(true);
       setConnectedTvRole("remote");
       setConnectedTvName(`Smart TV #${clean}`);
-      fetch("/api/sync/action", {
+      await fetch("/api/sync/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ room: clean, pair: true, deviceName: "Phone Remote" })
       }).catch(() => {});
-      setCastActiveNotification(`Connected to Smart TV #${clean}! Pick any movie or live match to play on TV.`);
+      setCastActiveNotification(`Connected to Smart TV #${clean}! Pick any movie, episode, or Live TV channel to play on TV.`);
       setTimeout(() => setCastActiveNotification(""), 4000);
     } catch {
       setTvLinkError("Could not reach the TV sync server. Check your internet connection and try again.");
@@ -4832,24 +4911,94 @@ export default function App() {
     playerTypeRef.current = playerType;
   }, [playerType]);
 
-  // TV receiver state polling and automatic client commands sync
+  // TV receiver registration & real-time phone remote sync polling (works seamlessly inside the full unified app)
   useEffect(() => {
-    if (!isTvConnected || !tvPairCode || connectedTvRole !== "tv") return;
+    const isHostingTvPin = connectedTvRole === "tv" || tvShowPairingModal;
+    if (!tvPairCode || !isHostingTvPin || connectedTvRole === "remote") return;
 
     let cancelled = false;
+
+    const applyRemotePauseOnTv = (resumeSec?: number) => {
+      const container = document.getElementById("media-iframe-container");
+      container?.querySelectorAll("video, audio").forEach((el) => {
+        try {
+          (el as HTMLMediaElement).pause();
+        } catch {}
+      });
+      const iframe = document.getElementById("media-iframe") as HTMLIFrameElement | null;
+      if (iframe?.contentWindow) {
+        try {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "pauseVideo", args: [] }), "*");
+          iframe.contentWindow.postMessage({ command: "pause" }, "*");
+          iframe.contentWindow.postMessage(JSON.stringify({ method: "pause" }), "*");
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "pause" }), "*");
+        } catch {}
+      }
+      const curSec =
+        typeof resumeSec === "number" && resumeSec >= 0
+          ? Math.floor(resumeSec)
+          : Math.floor(realPlayerTimeRef.current > 0 ? realPlayerTimeRef.current : localElapsedSecondsRef.current);
+      setPausedAtSec(curSec);
+      setIsPlaying(false);
+      const urlNow = activePlayerUrlRef.current || "";
+      const pType = playerTypeRef.current;
+      const isYt =
+        pType === "local" ||
+        urlNow.includes("youtube.com/embed") ||
+        urlNow.includes("youtube-nocookie.com/embed");
+      if (!isYt && (pType === "movie" || pType === "tv")) {
+        setIsStreamSuspended(true);
+      }
+    };
+
+    const applyRemotePlayOnTv = () => {
+      const container = document.getElementById("media-iframe-container");
+      container?.querySelectorAll("video, audio").forEach((el) => {
+        try {
+          void (el as HTMLMediaElement).play().catch(() => {});
+        } catch {}
+      });
+      setIsStreamSuspended(false);
+      setIsPlaying(true);
+      const iframe = document.getElementById("media-iframe") as HTMLIFrameElement | null;
+      if (iframe?.contentWindow) {
+        try {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), "*");
+          iframe.contentWindow.postMessage({ command: "play" }, "*");
+          iframe.contentWindow.postMessage(JSON.stringify({ method: "play" }), "*");
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "play" }), "*");
+        } catch {}
+      }
+    };
+
     const pollTvSync = async () => {
       try {
         const idToken = await getValidIdToken(auth).catch(() => null);
         const headers: Record<string, string> = {};
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
         const res = await fetch(`/api/sync/poll/${encodeURIComponent(tvPairCode)}?tv=1`, {
-          headers
+          headers,
+          cache: "no-store"
         });
         if (!res.ok || cancelled) return;
         const data = await res.json();
         if (data.success && data.state && !cancelled) {
           setIsTvRemoteConnected(Boolean(data.state.remoteConnected));
-          const { activeMedia, playbackState, currentTime } = data.state;
+          const { activeMedia, playbackState, currentTime, command, commandSeq } = data.state;
+          const seqNum = Number(commandSeq || 0);
+          const isNewCommand = seqNum > 0 && seqNum !== lastProcessedCommandSeqRef.current;
+          if (seqNum > 0) {
+            lastProcessedCommandSeqRef.current = seqNum;
+          }
+
+          if (command === "stop" || (isNewCommand && !activeMedia)) {
+            setLastSyncedMediaId("");
+            setPlayerType(null);
+            setActivePlayerUrl("");
+            setIsStreamSuspended(false);
+            return;
+          }
+
           if (activeMedia) {
             setTvPlayingMedia({
               id: String(activeMedia.id),
@@ -4859,26 +5008,54 @@ export default function App() {
               episode: activeMedia.episode,
               imdb_id: activeMedia.imdb_id
             });
-            const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}-${activeMedia.server || ""}`;
-            if (lastSyncedMediaIdRef.current !== mediaKey) {
+            const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}-${activeMedia.server || ""}-${activeMedia.url || ""}`;
+            const isFreshMedia = lastSyncedMediaIdRef.current !== mediaKey;
+
+            if (isFreshMedia) {
               setLastSyncedMediaId(mediaKey);
-              setTvDirectBrowseMode(false);
+              setTvShowPairingModal(false);
               localElapsedSecondsRef.current = currentTime || 0;
-              
               const startVal = currentTime || 0;
+
               if (activeMedia.type === "movie") {
                 const server = activeMedia.server || currentEmbedServer;
                 if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
                 const playId = activeMedia.imdb_id || activeMedia.id;
-                let embedUrl = getEmbedIframeUrl(server, "movie", playId);
-                
+                let embedUrl = getEmbedIframeUrl(server, "movie", playId, 1, 1, startVal > 0 ? startVal : undefined);
                 if (startVal > 0 && (server === "youtube" || server === "piped")) {
                   embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
                 }
-                
+                setPlayingMovie({
+                  id: Number(activeMedia.id) || activeMedia.id,
+                  title: activeMedia.title,
+                  overview: "",
+                  poster_path: null,
+                  backdrop_path: null,
+                  vote_average: 0,
+                  release_date: "",
+                  imdb_id: activeMedia.imdb_id || undefined
+                } as any);
+                setPlayingMovieImdbId(activeMedia.imdb_id || null);
                 setPlayerType("movie");
                 setActivePlayerUrl(embedUrl);
                 setActivePlayerTitle(activeMedia.title);
+                setIsStreamSuspended(playbackState === "paused");
+                setIsPlaying(playbackState !== "paused");
+                if (introAutoPlayEnabled && playbackState !== "paused") {
+                  setIntroPlaySeq((n) => n + 1);
+                  setShowArenaIntro(true);
+                }
+                if (/^\d+$/.test(String(activeMedia.id))) {
+                  fetch(`/api/movies/details/${encodeURIComponent(String(activeMedia.id))}`)
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((details) => {
+                      if (details?.id) {
+                        setPlayingMovie(details);
+                        if (details.imdb_id) setPlayingMovieImdbId(details.imdb_id);
+                      }
+                    })
+                    .catch(() => {});
+                }
               } else if (activeMedia.type === "tv") {
                 const server = activeMedia.server || currentEmbedServer;
                 if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
@@ -4887,51 +5064,111 @@ export default function App() {
                 setSelectedSeason(s);
                 setSelectedEpisode(e);
                 const playId = String(activeMedia.id) === "82452" ? "tt8242022" : activeMedia.id;
-                let embedUrl = getEmbedIframeUrl(server, "tv", playId, s, e);
-                
+                let embedUrl = getEmbedIframeUrl(server, "tv", playId, s, e, startVal > 0 ? startVal : undefined);
                 if (startVal > 0 && (server === "youtube" || server === "piped")) {
                   embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
                 }
-                
+                const cleanShowTitle = String(activeMedia.title || "TV Series").replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
+                setPlayingTvShow({
+                  id: Number(activeMedia.id) || activeMedia.id,
+                  title: cleanShowTitle,
+                  name: cleanShowTitle,
+                  season: s,
+                  episode: e
+                } as any);
                 setPlayerType("tv");
                 setActivePlayerUrl(embedUrl);
                 setActivePlayerTitle(activeMedia.title);
+                setIsStreamSuspended(playbackState === "paused");
+                setIsPlaying(playbackState !== "paused");
+                if (introAutoPlayEnabled && playbackState !== "paused") {
+                  setIntroPlaySeq((n) => n + 1);
+                  setShowArenaIntro(true);
+                }
+                if (/^\d+$/.test(String(activeMedia.id))) {
+                  fetch(`/api/tv/details/${encodeURIComponent(String(activeMedia.id))}`)
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((details) => {
+                      if (details?.id) setPlayingTvDetails(details);
+                    })
+                    .catch(() => {});
+                }
               } else if (activeMedia.type === "local") {
-                let embedUrl = `https://www.youtube.com/embed/${activeMedia.youtubeId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
+                const ytId = activeMedia.youtubeId || activeMedia.id;
+                let embedUrl = `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
                 if (startVal > 0) embedUrl += `&start=${startVal}`;
+                setSelectedLocalMovie({
+                  id: String(activeMedia.id),
+                  title: activeMedia.title,
+                  youtubeId: ytId,
+                  dj: "Swahili DJ",
+                  thumbnail: "",
+                  duration: "",
+                  category: "Action"
+                } as any);
                 setPlayerType("local");
                 setActivePlayerUrl(embedUrl);
                 setActivePlayerTitle(activeMedia.title);
+                setIsStreamSuspended(false);
+                setIsPlaying(playbackState !== "paused");
               } else if (activeMedia.type === "music") {
                 let embedUrl = `https://www.youtube.com/embed/${activeMedia.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
                 if (startVal > 0) embedUrl += `&start=${startVal}`;
+                setCurrentSong({ id: String(activeMedia.id), title: activeMedia.title } as any);
+                setIsPlayingSong(true);
                 setPlayerType("music");
                 setActivePlayerUrl(embedUrl);
                 setActivePlayerTitle(activeMedia.title);
+                setIsStreamSuspended(false);
+                setIsPlaying(playbackState !== "paused");
+              } else if (activeMedia.type === "live" && activeMedia.url) {
+                setPlayerType(null);
+                setActiveTab("channels");
+                setActiveChannel({
+                  id: String(activeMedia.id || "remote_live"),
+                  name: activeMedia.title || "Live TV",
+                  streamUrl: activeMedia.url,
+                  servers: { server1: activeMedia.url }
+                });
+                setActiveChannelServer("server1");
               }
-            } else {
-              const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
-              if (iframe && iframe.contentWindow && activeMedia.type !== "movie" && activeMedia.type !== "tv") {
-                if (currentTime !== undefined && currentTime !== null && Math.abs(currentTime - localElapsedSecondsRef.current) > 8) {
-                  localElapsedSecondsRef.current = currentTime;
+            } else if (isNewCommand) {
+              // Handle explicit remote control actions on the currently loaded title
+              if (command === "reload") {
+                const curUrl = activePlayerUrlRef.current;
+                if (curUrl) {
+                  setIsStreamSuspended(false);
+                  setIsPlaying(true);
+                  const cleanBase = curUrl.replace(/[?&]cb=\d+/g, "");
+                  const sep = cleanBase.includes("?") ? "&" : "?";
+                  setActivePlayerUrl("");
+                  setTimeout(() => {
+                    setActivePlayerUrl(`${cleanBase}${sep}cb=${Date.now()}`);
+                  }, 120);
+                }
+              } else if (command === "pause" || playbackState === "paused") {
+                applyRemotePauseOnTv(currentTime);
+              } else if (command === "play" || playbackState === "playing") {
+                applyRemotePlayOnTv();
+              } else if (command === "seek" && typeof currentTime === "number") {
+                localElapsedSecondsRef.current = currentTime;
+                const iframe = document.getElementById("media-iframe") as HTMLIFrameElement | null;
+                const activeNorm = normalizeServerId(activeMedia.server || currentEmbedServer);
+                if (activeMedia.type === "movie" || activeMedia.type === "tv") {
+                  if (activeNorm === "vidlink" || activeNorm === "vidfast") {
+                    const targetId = activeMedia.type === "tv"
+                      ? (String(activeMedia.id) === "82452" ? "tt8242022" : activeMedia.id)
+                      : (activeMedia.imdb_id || activeMedia.id);
+                    const nextUrl = getEmbedIframeUrl(activeNorm, activeMedia.type, targetId, activeMedia.season || 1, activeMedia.episode || 1, currentTime);
+                    const sep = nextUrl.includes("?") ? "&" : "?";
+                    setActivePlayerUrl(`${nextUrl}${sep}sk=${Date.now()}`);
+                  }
+                } else if (iframe?.contentWindow) {
                   try {
                     iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [currentTime, true] }), "*");
-                  } catch (e) {}
+                  } catch {}
                 }
               }
-            }
-
-            const iframe = document.getElementById("media-iframe") as HTMLIFrameElement;
-            if (iframe && iframe.contentWindow) {
-              try {
-                if (playbackState === "playing") {
-                  iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), "*");
-                  iframe.contentWindow.postMessage(JSON.stringify({ method: "play" }), "*");
-                } else if (playbackState === "paused") {
-                  iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "pauseVideo", args: [] }), "*");
-                  iframe.contentWindow.postMessage(JSON.stringify({ method: "pause" }), "*");
-                }
-              } catch (err) {}
             }
           }
         }
@@ -4947,7 +5184,7 @@ export default function App() {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [isTvConnected, tvPairCode, connectedTvRole, currentEmbedServer]);
+  }, [isTvConnected, tvPairCode, connectedTvRole, tvShowPairingModal, currentEmbedServer]);
 
   // Load initial content
   useEffect(() => {
@@ -4975,8 +5212,12 @@ export default function App() {
           setIsTvConnected(true);
           setConnectedTvRole(role);
           setConnectedTvName(role === "tv" ? `Smart TV Receiver #${room}` : `Smart TV #${room}`);
-          setActiveTab("cast");
+          if (role === "tv") {
+            safeSetStorage("arena_tv_host_pin", room);
+            setTvBypassAuthGate(true);
+          }
           if (role === "remote") {
+            setActiveTab("cast");
             setTvRemotePinInput(room);
             fetch("/api/sync/action", {
               method: "POST",
@@ -4991,8 +5232,8 @@ export default function App() {
       } else if (role === "tv" || isTvModeRequestedInUrl() || (isSmartTvBrowser() && !hasTvOptOut())) {
         setIsTvConnected(true);
         setConnectedTvRole("tv");
-        setTvDirectBrowseMode(true);
-        setConnectedTvName("Smart TV Screen Receiver");
+        setTvBypassAuthGate(true);
+        setConnectedTvName("Smart TV");
       } else if (tab === "sync") {
         setActiveTab("sync");
       } else if (tab === "cast") {
@@ -5145,82 +5386,6 @@ export default function App() {
     }, 300);
     return () => clearTimeout(delayDebounce);
   }, [swahiliSearchQuery, debouncedSearchQuery, swahiliCategoryFilter, activeDjFilter, activeTab]);
-
-  // Fetch lists for Smart TV Receiver Direct Browse Mode (movies, Swahili dubs, animations, TV series, Live TV & Wildlife)
-  useEffect(() => {
-    if (connectedTvRole !== "tv") return;
-
-    const delayDebounce = setTimeout(() => {
-      fetchMovies(tvSearchQuery);
-      fetchLocalMovies(tvSearchQuery);
-      fetchAnimations(tvSearchQuery);
-      fetchTvShows(tvSearchQuery);
-    }, 350);
-
-    return () => clearTimeout(delayDebounce);
-  }, [tvSearchQuery, tvDirectBrowseMode, connectedTvRole]);
-
-  // Fetch Live TV Channels & Sports streams when browsing those sections on Smart TV
-  useEffect(() => {
-    if (connectedTvRole !== "tv" || (tvCategoryFilter !== "channels" && tvCategoryFilter !== "sports")) return;
-    let isMounted = true;
-    const controller = new AbortController();
-    const loadTvModeChannels = async () => {
-      setIsScrapingChannels(true);
-      try {
-        const params = new URLSearchParams({
-          country: tvCategoryFilter === "sports" ? "ALL" : tvIptvCountry,
-          category: tvCategoryFilter === "sports" ? "SPORTS" : "ALL"
-        });
-        const res = await fetch(`/api/iptv/channels?${params.toString()}`, { signal: controller.signal });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (isMounted && data?.success) {
-          setIptvChannels(Array.isArray(data.channels) ? data.channels : []);
-          if (Array.isArray(data.premiumVIP) && data.premiumVIP.length > 0) {
-            setPremiumVipChannels(data.premiumVIP);
-          }
-        }
-      } catch (err: any) {
-        if (err?.name !== "AbortError") {
-          console.warn("Smart TV Live Channels load warning:", err?.message || err);
-        }
-      } finally {
-        if (isMounted) setIsScrapingChannels(false);
-      }
-    };
-    loadTvModeChannels();
-    return () => {
-      isMounted = false;
-      controller.abort();
-    };
-  }, [connectedTvRole, tvCategoryFilter, tvIptvCountry]);
-
-  // Fetch Wildlife 4K Documentaries when browsing Wildlife section on Smart TV
-  useEffect(() => {
-    if (connectedTvRole !== "tv" || tvCategoryFilter !== "wildlife" || tvWildlifeDocs.length > 0) return;
-    let isMounted = true;
-    const loadWildlife = async () => {
-      setIsTvWildlifeLoading(true);
-      try {
-        const res = await fetch("/api/wildlife/documentaries");
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data?.success && Array.isArray(data.documentaries)) {
-            setTvWildlifeDocs(data.documentaries);
-          }
-        }
-      } catch (err) {
-        console.warn("Smart TV wildlife load warning:", err);
-      } finally {
-        if (isMounted) setIsTvWildlifeLoading(false);
-      }
-    };
-    loadWildlife();
-    return () => {
-      isMounted = false;
-    };
-  }, [connectedTvRole, tvCategoryFilter, tvWildlifeDocs.length]);
 
   const fetchYoutubeMovies = async (query = "") => {
     if (!query) {
@@ -6542,7 +6707,8 @@ export default function App() {
       sendRemoteAction({
         media: { id: String(movie.id), type: "movie", title: movie.title, server, imdb_id: resolvedImdbId },
         playbackState: "playing",
-        currentTime: 0
+        currentTime: 0,
+        command: "media"
       });
       setCastActiveNotification(`Casting "${movie.title}" to TV Screen...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
@@ -6657,7 +6823,8 @@ export default function App() {
       sendRemoteAction({
         media: { id: String(numericShowId), type: "tv", title: `${cleanTitle} (S${safeSeason} Ep${safeEpisode})`, season: safeSeason, episode: safeEpisode, server },
         playbackState: "playing",
-        currentTime: 0
+        currentTime: 0,
+        command: "media"
       });
       setCastActiveNotification(`Casting S${safeSeason} Ep${safeEpisode} to TV Screen...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
@@ -6791,7 +6958,8 @@ export default function App() {
             imdb_id: movieImdbId
           },
           playbackState: "playing",
-          currentTime: localElapsedSecondsRef.current || 0
+          currentTime: localElapsedSecondsRef.current || 0,
+          command: "server"
         });
         setCastActiveNotification(`Switching remote TV Server to ${server.toUpperCase()}...`);
         setTimeout(() => setCastActiveNotification(""), 3000);
@@ -6980,7 +7148,8 @@ export default function App() {
           server
         },
         playbackState: "playing",
-        currentTime: startVal
+        currentTime: startVal,
+        command: "server"
       });
       setCastActiveNotification(`Switching remote TV Server to ${server.toUpperCase()}...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
@@ -7046,7 +7215,8 @@ export default function App() {
       sendRemoteAction({
         media: { id: localMovie.id, type: "local", title: localMovie.title, youtubeId: videoId },
         playbackState: "playing",
-        currentTime: 0
+        currentTime: 0,
+        command: "media"
       });
       setCastActiveNotification(`Casting "${localMovie.title}" to TV Screen...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
@@ -7118,7 +7288,8 @@ export default function App() {
       sendRemoteAction({
         media: { id: song.id, type: "music", title: song.title },
         playbackState: "playing",
-        currentTime: 0
+        currentTime: 0,
+        command: "media"
       });
       setCastActiveNotification(`Casting "${song.title}" to TV Screen...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
@@ -7327,6 +7498,7 @@ export default function App() {
       type: string;
       title: string;
       youtubeId?: string;
+      url?: string;
       season?: number;
       episode?: number;
       server?: string;
@@ -7336,6 +7508,7 @@ export default function App() {
     currentTime?: number;
     pair?: boolean;
     deviceName?: string;
+    command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media";
   }) => {
     if (!tvPairCode) return;
     try {
@@ -7357,6 +7530,11 @@ export default function App() {
     } catch (err) {
       console.error("Failed to sync TV casting state:", err);
     }
+  };
+
+  tvRemoteBridgeRef.current = {
+    isRemote: Boolean(isTvConnected && tvPairCode && connectedTvRole === "remote"),
+    sendAction: sendRemoteAction
   };
 
   function handlePlayNextEpisode() {
@@ -7497,7 +7675,7 @@ export default function App() {
     }
 
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
-      sendRemoteAction({ currentTime: nextTime });
+      sendRemoteAction({ currentTime: nextTime, command: "seek" });
       setCastActiveNotification(deltaSec > 0 ? `Moved TV Forward (+10s) ⏩` : `Moved TV Backward (-10s) ⏪`);
       setTimeout(() => setCastActiveNotification(""), 3000);
       return;
@@ -7591,7 +7769,17 @@ export default function App() {
       setIsAdShieldLocked(false);
     }
 
-    // 1. Direct HTML5 audio/video elements pause/play cleanly
+    // 1. Smart TV Remote sync (runs first so HTML5 and iframe players both sync cleanly to TV)
+    if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+      setIsStreamSuspended(false);
+      setIsPlaying(playing);
+      sendRemoteAction({ playbackState: playing ? "playing" : "paused", command: playing ? "play" : "pause" });
+      setCastActiveNotification(playing ? "Sent Play command to TV! ▶️" : "Sent Pause command to TV! ⏸️");
+      setTimeout(() => setCastActiveNotification(""), 3500);
+      return;
+    }
+
+    // 2. Direct HTML5 audio/video elements pause/play cleanly
     const container = document.getElementById("media-iframe-container");
     let controlledNative = false;
     if (container) {
@@ -7611,16 +7799,6 @@ export default function App() {
     if (controlledNative) {
       setIsStreamSuspended(false);
       setIsPlaying(playing);
-      return;
-    }
-
-    // 2. Smart TV Remote sync
-    if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
-      setIsStreamSuspended(false);
-      setIsPlaying(playing);
-      sendRemoteAction({ playbackState: playing ? "playing" : "paused" });
-      setCastActiveNotification(playing ? "Sent Play command to TV! ▶️" : "Sent Pause command to TV! ⏸️");
-      setTimeout(() => setCastActiveNotification(""), 3500);
       return;
     }
 
@@ -8840,1010 +9018,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     );
   }
 
-  if (connectedTvRole === "tv") {
-    const activeTvShowId = tvPlayingMedia?.id || playingTvShow?.id || selectedTvShow?.id;
-    const activeTvShowTitle = (
-      tvPlayingMedia?.title ||
-      activePlayerTitle ||
-      playingTvShow?.name ||
-      playingTvShow?.title ||
-      "TV Series"
-    ).replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
-    const activeTvSeason = Number(tvPlayingMedia?.season || selectedSeason || 1);
-    const activeTvEpisode = Number(tvPlayingMedia?.episode || selectedEpisode || 1);
-    const switchTvEpisodeOnScreen = (nextEp: number) => {
-      if (!activeTvShowId || nextEp < 1) return;
-      setTvPlayingMedia({
-        id: String(activeTvShowId),
-        type: "tv",
-        title: `${activeTvShowTitle} (S${activeTvSeason} Ep${nextEp})`,
-        season: activeTvSeason,
-        episode: nextEp
-      });
-      setLastSyncedMediaId(`tv-${activeTvShowId}-${activeTvSeason}-${nextEp}-${currentEmbedServer}`);
-      handlePlayTvEpisode(activeTvShowId, activeTvShowTitle, activeTvSeason, nextEp);
-      sendRemoteAction({
-        media: {
-          id: String(activeTvShowId),
-          type: "tv",
-          title: `${activeTvShowTitle} (S${activeTvSeason} Ep${nextEp})`,
-          season: activeTvSeason,
-          episode: nextEp,
-          server: currentEmbedServer
-        },
-        playbackState: "playing",
-        currentTime: 0
-      });
-    };
-
-    const tvChannelsMerged = [...premiumVipChannels, ...iptvChannels].filter((ch, idx, arr) => {
-      const key = ch.id || ch.streamUrl || ch.name;
-      return arr.findIndex((x) => (x.id || x.streamUrl || x.name) === key) === idx;
-    });
-    const qLower = tvSearchQuery.trim().toLowerCase();
-    const filteredLocalMovies = localMovies.filter(
-      (m) => !qLower || m.title.toLowerCase().includes(qLower) || m.dj.toLowerCase().includes(qLower)
-    );
-    const filteredMovies = movies.filter((m) => !qLower || m.title.toLowerCase().includes(qLower));
-    const filteredAnimations = animations.filter((m) => !qLower || m.title.toLowerCase().includes(qLower));
-    const filteredTvShows = tvShows.filter((m) => !qLower || (m.title || m.name || "").toLowerCase().includes(qLower));
-    const filteredChannels = tvChannelsMerged.filter(
-      (ch) => !qLower || String(ch.name || "").toLowerCase().includes(qLower) || String(ch.category || "").toLowerCase().includes(qLower)
-    );
-    const filteredSportsMatches = orderedMatches.filter(
-      (m) =>
-        !qLower ||
-        `${m.homeTeam} ${m.awayTeam} ${m.league}`.toLowerCase().includes(qLower)
-    );
-    const filteredWildlife = tvWildlifeDocs.filter(
-      (w) => !qLower || String(w.title || "").toLowerCase().includes(qLower) || String(w.studio || "").toLowerCase().includes(qLower)
-    );
-    const previewSeasons: any[] = Array.isArray(tvDetails?.seasons)
-      ? tvDetails.seasons.filter((s: any) => Number(s.season_number) > 0)
-      : [];
-    const previewEpisodes: any[] = Array.isArray(seasonEpisodesData?.episodes) ? seasonEpisodesData.episodes : [];
-
-    return (
-      <div id="arena-tv-receiver" className="tv-mode-active min-h-screen bg-[#020204] text-white flex flex-col justify-between font-sans relative overflow-x-hidden select-none antialiased">
-        {/* Header */}
-        <div className="w-full border-b border-white/15 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 bg-[#080c14] z-10">
-          <div className="flex items-center space-x-3">
-            <div className="w-11 h-11 bg-black rounded-xl flex items-center justify-center shadow-lg border border-sky-500/40 p-1 overflow-hidden">
-              <img src="/movie_arena_192.png?v=5" alt="Movie Arena" className="w-full h-full object-contain rounded-lg" />
-            </div>
-            <div className="text-left">
-              <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white m-0">
-                MOVIE ARENA <span className="text-sky-400">TV MODE</span>
-              </h1>
-              <p className="text-xs text-slate-300 m-0 leading-tight">
-                {isTvRemoteConnected
-                  ? "Phone Remote Paired • Arrows/OK or Phone controls"
-                  : "TV Remote Ready (Arrows · OK · Back)"}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {(playerType || tvLiveStream) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPlayerType(null);
-                  setActivePlayerUrl("");
-                  setTvLiveStream(null);
-                  setIsStreamSuspended(false);
-                  setTvDirectBrowseMode(true);
-                }}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-black uppercase bg-sky-500 hover:bg-sky-400 text-slate-950 border border-sky-300 cursor-pointer flex items-center gap-1.5"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Catalog</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setTvShowPairingModal(true)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase transition-colors flex items-center space-x-2 cursor-pointer border bg-[#101826] hover:bg-[#1a263b] border-sky-400/50 text-sky-300"
-            >
-              <Smartphone className="w-4 h-4" />
-              <span>Pair Phone (PIN: {tvPairCode})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTvOptOut(true);
-                setConnectedTvRole(null);
-                setIsTvConnected(false);
-                setTvDirectBrowseMode(false);
-                setTvLiveStream(null);
-              }}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 cursor-pointer"
-            >
-              Exit TV Mode
-            </button>
-          </div>
-        </div>
-
-        {/* Content Arena */}
-        <div className="flex-grow flex flex-col items-center justify-start p-4 sm:p-8 z-10 w-full max-w-7xl mx-auto">
-          {tvLiveStream ? (
-            /* LIVE TV / SPORTS / WILDLIFE HLS STREAM PLAYER ON SMART TV */
-            <div className="w-full space-y-4 text-left">
-              <div className="w-full aspect-video bg-black rounded-2xl overflow-hidden border-2 border-white/15 shadow-2xl relative">
-                <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-8 h-8 animate-spin text-sky-400" /></div>}>
-                  <SportStreamPlayer url={tvLiveStream.url} title={tvLiveStream.title} />
-                </Suspense>
-              </div>
-              <div className="bg-[#0a0f18] border border-white/15 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base sm:text-lg font-black text-white">{tvLiveStream.title}</h2>
-                  {tvLiveStream.subtitle && (
-                    <p className="text-xs text-slate-300 mt-0.5">{tvLiveStream.subtitle}</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    data-tv-autofocus="true"
-                    onClick={() => {
-                      setTvLiveStream(null);
-                      setTvDirectBrowseMode(true);
-                    }}
-                    className="min-h-[44px] px-4 py-2.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer flex items-center gap-1.5"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>Back to Channels</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const prev = tvLiveStream;
-                      setTvLiveStream(null);
-                      setTimeout(() => setTvLiveStream(prev), 80);
-                    }}
-                    className="min-h-[44px] px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase rounded-xl border border-white/15 cursor-pointer flex items-center gap-1.5"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    <span>Reconnect Stream</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : playerType && activePlayerUrl ? (
-            /* ACTIVE MOVIE / SERIES / SWAHILI VIDEO VIEW FOR SMART TV */
-            <div className="w-full space-y-4 text-left">
-              <div
-                id="media-iframe-container"
-                className="w-full aspect-video bg-black rounded-2xl overflow-hidden border-2 border-white/15 shadow-2xl relative"
-              >
-                {!isStreamSuspended ? (
-                  <iframe
-                    key={activePlayerUrl}
-                    id="media-iframe"
-                    src={activePlayerUrl}
-                    title={activePlayerTitle || "TV Stream"}
-                    className="w-full h-full border-none"
-                    style={{ filter: `brightness(${playerBrightness}%)` }}
-                    allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write; web-share"
-                    referrerPolicy="no-referrer-when-downgrade"
-                    allowFullScreen
-                    onLoad={() => {
-                      const frame = document.getElementById("media-iframe") as HTMLIFrameElement | null;
-                      if (frame?.contentWindow) {
-                        try {
-                          frame.contentWindow.postMessage(JSON.stringify({ event: "listening" }), "*");
-                        } catch {}
-                      }
-                    }}
-                  />
-                ) : (
-                  <div className="w-full h-full bg-[#070b14] flex flex-col items-center justify-center p-6 text-center space-y-4">
-                    <div className="w-16 h-16 rounded-full bg-sky-500/20 border-2 border-sky-400 flex items-center justify-center text-sky-300">
-                      <Pause className="w-8 h-8" />
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-black text-white">Paused at {formatPlaybackSec(pausedAtSec)}</h3>
-                      <p className="text-sm text-slate-300 mt-1">Playback is paused so sound stops cleanly.</p>
-                    </div>
-                    <button
-                      type="button"
-                      data-tv-autofocus="true"
-                      onClick={() => handlePlayToggle(true)}
-                      className="min-h-[48px] px-7 py-3 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm uppercase rounded-xl cursor-pointer flex items-center gap-2 shadow-xl"
-                    >
-                      <Play className="w-5 h-5 fill-slate-950" />
-                      <span>Resume Playback</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Real Synced Film/Episode Subtitles Banner */}
-                {selectedSubtitleTrack !== "Off" && activeSubtitleCueText && !isStreamSuspended && (
-                  <div className="absolute bottom-14 left-1/2 -translate-x-1/2 w-[90%] max-w-3xl pointer-events-none z-20 flex justify-center">
-                    <div className="bg-black/85 border border-white/20 px-5 py-2.5 rounded-xl text-center shadow-2xl">
-                      <p className="text-white text-base sm:text-xl font-bold leading-snug whitespace-pre-line">
-                        {activeSubtitleCueText}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                <div className="absolute bottom-0 left-0 w-full bg-black/85 px-5 py-2.5 border-t border-white/10 flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-200 truncate max-w-lg text-left">
-                    Playing on TV: <strong className="text-white uppercase text-sm ml-1 font-bold">{activePlayerTitle}</strong>
-                  </span>
-                  <span className="text-emerald-400 font-bold uppercase">
-                    {isTvRemoteConnected ? "Phone Synced" : "TV Remote Mode"}
-                  </span>
-                </div>
-              </div>
-
-              {playerControlNotice && (
-                <div className="bg-sky-500/15 border border-sky-400/40 text-sky-200 px-4 py-2.5 rounded-xl text-xs font-semibold">
-                  {playerControlNotice}
-                </div>
-              )}
-
-              {/* Big Remote-Friendly TV Control Dock */}
-              <div className="bg-[#090d16] border border-white/15 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    data-tv-autofocus={!isStreamSuspended ? "true" : undefined}
-                    onClick={() => handlePlayToggle(!isPlaying)}
-                    className={`min-h-[48px] px-5 py-2.5 rounded-xl font-black text-xs uppercase cursor-pointer flex items-center gap-2 ${
-                      isPlaying ? "bg-sky-500 hover:bg-sky-400 text-slate-950" : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
-                    }`}
-                  >
-                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    <span>{isPlaying ? "Pause" : "Resume"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleSeekBackward}
-                    className="min-h-[48px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs uppercase cursor-pointer flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>-10s</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleSeekForward}
-                    className="min-h-[48px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs uppercase cursor-pointer flex items-center gap-1.5"
-                  >
-                    <RotateCw className="w-4 h-4" />
-                    <span>+10s</span>
-                  </button>
-
-                  {playerType === "tv" && activeTvShowId && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={activeTvEpisode <= 1}
-                        onClick={() => switchTvEpisodeOnScreen(activeTvEpisode - 1)}
-                        className={`min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase border ${
-                          activeTvEpisode <= 1
-                            ? "bg-white/5 border-white/10 text-slate-500 cursor-not-allowed"
-                            : "bg-white/10 hover:bg-white/20 border-white/20 text-white cursor-pointer"
-                        }`}
-                      >
-                        Prev Ep ({Math.max(1, activeTvEpisode - 1)})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchTvEpisodeOnScreen(activeTvEpisode + 1)}
-                        className="min-h-[48px] px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black uppercase rounded-xl cursor-pointer"
-                      >
-                        Next Ep ({activeTvEpisode + 1})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const showObj = playingTvShow || selectedTvShow || { id: activeTvShowId, name: activeTvShowTitle, title: activeTvShowTitle };
-                          setTvSeriesPreview(showObj as Movie);
-                          handleSelectTvShow(showObj, activeTvSeason, activeTvEpisode);
-                        }}
-                        className="min-h-[48px] px-4 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold uppercase rounded-xl cursor-pointer"
-                      >
-                        All Seasons &amp; Episodes
-                      </button>
-                    </>
-                  )}
-
-                  {(playerType === "movie" || playerType === "tv") && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectedSubtitleTrack !== "Off") {
-                            setSelectedSubtitleTrack("Off");
-                            setActiveSubtitleCueText("");
-                          } else {
-                            loadRealSubtitlesForActiveTitle({ lang: "eng" });
-                          }
-                        }}
-                        className={`min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase border cursor-pointer flex items-center gap-1.5 ${
-                          selectedSubtitleTrack !== "Off"
-                            ? "bg-sky-500 text-slate-950 border-sky-300"
-                            : "bg-white/10 hover:bg-white/20 border-white/15 text-white"
-                        }`}
-                      >
-                        <Subtitles className="w-4 h-4" />
-                        <span>{isSubtitlesLoading ? "Loading CC..." : selectedSubtitleTrack !== "Off" ? "Subtitles: ON" : "Subtitles (CC)"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !autoPlayNext;
-                          setAutoPlayNext(next);
-                          safeSetStorage("arena_autoplay_next", String(next));
-                        }}
-                        className={`min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase border cursor-pointer flex items-center gap-1.5 ${
-                          autoPlayNext
-                            ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
-                            : "bg-white/10 border-white/15 text-slate-300"
-                        }`}
-                      >
-                        <Repeat className="w-4 h-4" />
-                        <span>Auto-Play: {autoPlayNext ? "ON" : "OFF"}</span>
-                      </button>
-
-                      <select
-                        aria-label="Select Streaming Server"
-                        value={normalizeServerId(currentEmbedServer)}
-                        onChange={(e) => handleTvChangeServer(e.target.value)}
-                        className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#101826] border border-sky-400/50 text-white text-xs font-bold cursor-pointer"
-                      >
-                        {STREAMING_SERVERS.map((srv) => {
-                          const statusInfo = getServerStatusInfo(srv.id);
-                          return (
-                            <option key={srv.id} value={srv.id} className="bg-[#0a0f18] text-white">
-                              {srv.label} - {srv.name} {statusInfo ? (statusInfo.ok ? "(Online)" : "(Busy)") : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleAutoFixCurrentStream}
-                    className="min-h-[48px] px-4 py-2.5 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-300 text-xs font-black uppercase rounded-xl flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>Switch Working Server</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleReloadCurrentStream}
-                    className="min-h-[48px] px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase rounded-xl flex items-center gap-1.5 cursor-pointer border border-white/15"
-                  >
-                    <RefreshCw className="w-4 h-4 shrink-0" />
-                    <span>Reload</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivePlayerUrl("");
-                      setPlayerType(null);
-                      setIsStreamSuspended(false);
-                      setTvDirectBrowseMode(true);
-                    }}
-                    className="min-h-[48px] px-4 py-2.5 bg-white/10 border border-white/15 hover:bg-white/20 text-white text-xs font-bold uppercase rounded-xl cursor-pointer"
-                  >
-                    Browse Catalog
-                  </button>
-                </div>
-
-                {subtitleStatusMsg && (
-                  <p className="text-xs text-slate-300">{subtitleStatusMsg}</p>
-                )}
-              </div>
-            </div>
-          ) : (
-            /* COMPLETE 10-FOOT SMART TV CINEMA BROWSER (NO NESTED SCROLL TRAPS) */
-            <div className="w-full space-y-6 text-left">
-              {/* Top Remote-Friendly Category Bar & Search */}
-              <div className="bg-[#090d16] border border-white/15 rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-black uppercase text-white tracking-wide">
-                      Watch on Smart TV
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-300">
-                      Use remote arrows and OK to browse Movies, Series, Swahili DJs, Live TV, Sports &amp; Wildlife. Press Back anytime to return.
-                    </p>
-                  </div>
-                  <div className="relative w-full md:w-80">
-                    <input
-                      type="text"
-                      placeholder="Search any title, show or channel..."
-                      value={tvSearchQuery}
-                      onChange={(e) => setTvSearchQuery(e.target.value)}
-                      className="w-full min-h-[44px] bg-black border-2 border-white/15 focus:border-sky-400 rounded-xl pl-10 pr-20 py-2 text-sm text-white placeholder-slate-400 font-semibold"
-                    />
-                    <Search className="w-4 h-4 text-sky-400 absolute left-3.5 top-3.5 pointer-events-none" />
-                    <button
-                      type="button"
-                      onClick={() => startVoiceSearch("tv")}
-                      className={`absolute right-9 top-1.5 p-2 rounded-lg cursor-pointer border ${
-                        isVoiceListening && voiceTarget === "tv"
-                          ? "bg-sky-500 border-sky-400 text-black"
-                          : "bg-white/10 hover:bg-white/20 border-white/10 text-sky-400"
-                      }`}
-                      title="Voice search"
-                    >
-                      <Mic className="w-4 h-4" />
-                    </button>
-                    {tvSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setTvSearchQuery("")}
-                        className="absolute right-2.5 top-2 text-sky-400 hover:text-white cursor-pointer font-bold text-lg leading-none px-1"
-                        aria-label="Clear search"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Big TV Category Buttons */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {[
-                    { id: "all" as const, label: "All Featured" },
-                    { id: "movies" as const, label: "Movies" },
-                    { id: "tv" as const, label: "TV Series" },
-                    { id: "commentary" as const, label: "Swahili DJ Dubs" },
-                    { id: "channels" as const, label: "Live TV Channels" },
-                    { id: "sports" as const, label: "Football & Sports" },
-                    { id: "animations" as const, label: "Cartoons & Anime" },
-                    { id: "wildlife" as const, label: "Wildlife 4K" }
-                  ].map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      data-tv-autofocus={tvCategoryFilter === cat.id ? "true" : undefined}
-                      onClick={() => setTvCategoryFilter(cat.id)}
-                      className={`min-h-[44px] px-4 py-2 text-xs sm:text-sm font-extrabold uppercase rounded-xl transition-colors cursor-pointer ${
-                        tvCategoryFilter === cat.id
-                          ? "bg-sky-500 text-slate-950 font-black"
-                          : "bg-[#121a2a] text-slate-200 hover:bg-white/20 border border-white/10"
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* LIVE TV CHANNELS SECTION */}
-              {tvCategoryFilter === "channels" && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-2.5">
-                    <h3 className="text-sm font-black text-sky-400 uppercase tracking-wider flex items-center gap-2">
-                      <Radio className="w-4 h-4" />
-                      <span>Live TV Channels ({filteredChannels.length})</span>
-                    </h3>
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { code: "ALL", label: "All World TV" },
-                        { code: "KE", label: "Kenya TV" },
-                        { code: "US", label: "USA TV" },
-                        { code: "GB", label: "UK TV" }
-                      ].map((c) => (
-                        <button
-                          key={c.code}
-                          type="button"
-                          onClick={() => setTvIptvCountry(c.code)}
-                          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                            tvIptvCountry === c.code ? "bg-sky-500 text-slate-950" : "bg-[#121a2a] text-slate-200 border border-white/10"
-                          }`}
-                        >
-                          {c.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {isScrapingChannels ? (
-                    <div className="py-12 flex items-center justify-center gap-2 text-sky-300 text-sm font-bold">
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>Loading Live TV Channels...</span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                      {filteredChannels.map((ch, idx) => (
-                        <button
-                          key={`${ch.id || ch.name}-${idx}`}
-                          type="button"
-                          onClick={() => {
-                            setTvLiveStream({
-                              url: ch.streamUrl,
-                              title: ch.name || "Live TV",
-                              subtitle: `${ch.category || "Live Broadcast"} · ${ch.country || "Global"}`
-                            });
-                          }}
-                          className="min-h-[88px] w-full text-left bg-[#101826] border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-4 rounded-2xl cursor-pointer flex items-center gap-3.5 transition-colors"
-                        >
-                          <div className="w-12 h-12 rounded-xl bg-black border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
-                            <img
-                              src={ch.logo || "/movie_arena_icon.webp"}
-                              alt={ch.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain p-1"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/movie_arena_icon.webp"; }}
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-black text-white truncate">{ch.name}</p>
-                            <p className="text-xs text-sky-300 mt-0.5 truncate">{ch.category || "Live TV"} · {ch.country || "HD"}</p>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* FOOTBALL & LIVE SPORTS SECTION */}
-              {tvCategoryFilter === "sports" && (
-                <div className="space-y-4">
-                  <h3 className="text-sm font-black text-emerald-400 uppercase tracking-wider border-b border-white/15 pb-2">
-                    Live Football Matches &amp; Sports TV
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                    {filteredSportsMatches.slice(0, 12).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          const targetStream = m.streamUrl || m.servers?.paramount_aq || m.servers?.server1 || "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8";
-                          setTvLiveStream({
-                            url: targetStream,
-                            title: `${m.homeTeam} vs ${m.awayTeam}`,
-                            subtitle: `${m.league} · ${m.status === "LIVE" ? "LIVE NOW" : m.gameTime}`
-                          });
-                        }}
-                        className="text-left bg-[#101826] border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-4 rounded-2xl cursor-pointer space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-sky-300 font-bold truncate">{m.league}</span>
-                          <span className={m.status === "LIVE" ? "text-emerald-400 font-black" : "text-slate-400"}>
-                            {m.status === "LIVE" ? `LIVE ${m.minute || ""}'` : m.gameTime}
-                          </span>
-                        </div>
-                        <p className="text-base font-black text-white">
-                          {m.homeTeam} <span className="text-slate-400 font-normal">vs</span> {m.awayTeam}
-                        </p>
-                        <p className="text-xs text-slate-300">
-                          {m.status === "LIVE" ? `Score: ${m.homeScore} - ${m.awayScore}` : m.tvChannel || "Watch Live Broadcast"}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                  {filteredChannels.length > 0 && (
-                    <div className="space-y-3 pt-4">
-                      <h4 className="text-xs font-black text-sky-300 uppercase tracking-wider">24/7 Sports TV Channels</h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                        {filteredChannels.map((ch, idx) => (
-                          <button
-                            key={`${ch.id || ch.name}-${idx}`}
-                            type="button"
-                            onClick={() => setTvLiveStream({ url: ch.streamUrl, title: ch.name, subtitle: ch.category || "Sports TV" })}
-                            className="min-h-[76px] text-left bg-[#101826] border-2 border-white/10 hover:border-sky-400 p-3.5 rounded-2xl cursor-pointer flex items-center gap-3"
-                          >
-                            <Play className="w-6 h-6 text-sky-400 shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-sm font-black text-white truncate">{ch.name}</p>
-                              <p className="text-xs text-slate-300 truncate">{ch.category || "Sports Live"}</p>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* WILDLIFE 4K DOCUMENTARIES SECTION */}
-              {tvCategoryFilter === "wildlife" && (
-                <div className="space-y-4">
-                  <h3 className="text-sm font-black text-emerald-400 uppercase tracking-wider border-b border-white/15 pb-2">
-                    Wildlife &amp; Nature 4K Documentaries
-                  </h3>
-                  {isTvWildlifeLoading ? (
-                    <div className="py-12 flex items-center justify-center gap-2 text-sky-300 text-sm font-bold">
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>Loading Wildlife Documentaries...</span>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-                      {filteredWildlife.map((doc) => (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          onClick={() =>
-                            setTvLiveStream({
-                              url: doc.servers?.server1 || doc.streamUrl,
-                              title: doc.title,
-                              subtitle: `${doc.studio || "Wildlife 4K"} · ${doc.duration || "HD"}`
-                            })
-                          }
-                          className="text-left bg-[#101826] border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-3 rounded-2xl cursor-pointer space-y-2.5"
-                        >
-                          <div className="relative aspect-video rounded-xl overflow-hidden bg-black">
-                            <img
-                              src={doc.thumbnail || wildlifeWatermarkImg}
-                              alt={doc.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = wildlifeWatermarkImg; }}
-                            />
-                            <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                              <Play className="w-10 h-10 text-sky-400 fill-sky-400 bg-black/70 p-2 rounded-full" />
-                            </div>
-                          </div>
-                          <p className="text-sm font-black text-white line-clamp-1">{doc.title}</p>
-                          <p className="text-xs text-slate-300 line-clamp-1">{doc.studio} · {doc.duration}</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 1. SWAHILI COMMENTARIES */}
-              {(tvCategoryFilter === "all" || tvCategoryFilter === "commentary") && (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-black text-sky-400 uppercase tracking-widest border-b border-sky-500/20 pb-1.5 flex items-center space-x-2">
-                    <span>Swahili Commentaries (DJ Dubs)</span>
-                    <span className="text-xs text-slate-300 font-mono">({filteredLocalMovies.length})</span>
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-                    {(tvCategoryFilter === "all" ? filteredLocalMovies.slice(0, 8) : filteredLocalMovies).map((lm) => (
-                      <button
-                        type="button"
-                        key={lm.id}
-                        onClick={() => handlePlayLocalMovie(lm)}
-                        className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-3 rounded-2xl cursor-pointer transition-colors group"
-                      >
-                        <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-2 text-center" style={getPosterFallbackGradient(lm.title)}>
-                          <span className="text-xs font-bold text-slate-300 line-clamp-2 pointer-events-none">{lm.title}</span>
-                          <img
-                            src={lm.thumbnail}
-                            alt={lm.title}
-                            referrerPolicy="no-referrer"
-                            className="absolute inset-0 w-full h-full object-cover z-[1]"
-                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                          />
-                          <div className="absolute inset-0 bg-black/35 flex items-center justify-center z-[2]">
-                            <Play className="w-10 h-10 text-sky-400 fill-sky-400 bg-black/65 p-2.5 rounded-full" />
-                          </div>
-                          <span className="absolute bottom-2 right-2 bg-black/85 px-2 py-0.5 rounded font-mono text-[11px] text-slate-200 z-[2]">
-                            {lm.duration}
-                          </span>
-                        </div>
-                        <div className="mt-3 space-y-1">
-                          <h4 className="text-sm font-black text-white leading-snug line-clamp-1">{lm.title}</h4>
-                          <p className="text-xs text-sky-300 font-semibold">{lm.dj} Swahili</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 2. MOVIES */}
-              {(tvCategoryFilter === "all" || tvCategoryFilter === "movies") && (
-                <div className="space-y-3.5 pt-2">
-                  <h3 className="text-xs font-black text-cyan-300 uppercase tracking-widest border-b border-white/15 pb-1.5 flex items-center space-x-2">
-                    <span>Movies</span>
-                    <span className="text-xs text-slate-300 font-mono">({filteredMovies.length})</span>
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-                    {(tvCategoryFilter === "all" ? filteredMovies.slice(0, 10) : filteredMovies).map((m) => {
-                      const smartPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster" });
-                      return (
-                        <button
-                          type="button"
-                          key={m.id}
-                          onClick={() => {
-                            if (isLikelyTvShow(m)) {
-                              setTvSeriesPreview(m);
-                              handleSelectTvShow(m, 1, 1);
-                            } else {
-                              handlePlayMovie(m);
-                            }
-                          }}
-                          className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-2.5 rounded-2xl cursor-pointer transition-colors group"
-                        >
-                          <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title)}>
-                            <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title}</span>
-                            <img
-                              src={smartPoster}
-                              alt={m.title}
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover z-[1]"
-                              onError={(e) => handleMediaImageError(e, { title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
-                            />
-                            <span className="absolute top-2 right-2 rounded bg-sky-500 text-black px-1.5 py-0.5 font-sans font-black text-[10px] z-[2]">
-                              ★ {Number(m.vote_average || 0).toFixed(1)}
-                            </span>
-                          </div>
-                          <div className="mt-2.5 text-center">
-                            <h4 className="text-xs sm:text-sm font-bold text-white leading-tight line-clamp-1">{m.title}</h4>
-                            <p className="text-[11px] text-slate-400 font-mono mt-0.5">{m.release_date?.slice(0, 4) || "Movie"}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 3. TV SERIES (OPENS SEASON & EPISODE PICKER ON TV) */}
-              {(tvCategoryFilter === "all" || tvCategoryFilter === "tv") && filteredTvShows.length > 0 && (
-                <div className="space-y-3.5 pt-2">
-                  <h3 className="text-xs font-black text-sky-300 uppercase tracking-widest border-b border-white/15 pb-1.5 flex items-center space-x-2">
-                    <span>TV Series &amp; Shows</span>
-                    <span className="text-xs text-slate-300 font-mono">({filteredTvShows.length})</span>
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-                    {(tvCategoryFilter === "all" ? filteredTvShows.slice(0, 10) : filteredTvShows).map((m) => {
-                      const smartTvPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title || m.name, mediaType: "tv", id: m.id, size: tmdbPosterSize, kind: "poster" });
-                      return (
-                        <button
-                          type="button"
-                          key={m.id}
-                          onClick={() => {
-                            setTvSeriesPreview(m);
-                            handleSelectTvShow(m, 1, 1);
-                          }}
-                          className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-2.5 rounded-2xl cursor-pointer transition-colors group"
-                        >
-                          <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title || m.name || "TV Series")}>
-                            <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title || m.name}</span>
-                            <img
-                              src={smartTvPoster}
-                              alt={m.title || m.name}
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover z-[1]"
-                              onError={(e) => handleMediaImageError(e, { title: m.title || m.name, mediaType: "tv", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
-                            />
-                          </div>
-                          <div className="mt-2.5 text-center">
-                            <h4 className="text-xs sm:text-sm font-bold text-white leading-tight line-clamp-1">{m.title || m.name}</h4>
-                            <p className="text-[11px] text-sky-300 font-mono mt-0.5">Select Season &amp; Episode</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 4. CARTOONS & ANIME */}
-              {(tvCategoryFilter === "all" || tvCategoryFilter === "animations") && filteredAnimations.length > 0 && (
-                <div className="space-y-3.5 pt-2">
-                  <h3 className="text-xs font-black text-sky-400 uppercase tracking-widest border-b border-sky-500/20 pb-1.5 flex items-center space-x-2">
-                    <span>Cartoons &amp; Anime</span>
-                    <span className="text-xs text-slate-300 font-mono">({filteredAnimations.length})</span>
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-                    {(tvCategoryFilter === "all" ? filteredAnimations.slice(0, 10) : filteredAnimations).map((m) => {
-                      const smartAnimPoster = resolvePosterUrl(m.poster_path || m.backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster" });
-                      return (
-                        <button
-                          type="button"
-                          key={m.id}
-                          onClick={() => handlePlayMovie(m)}
-                          className="w-full text-left bg-neutral-900 border-2 border-white/10 hover:border-sky-400 focus:border-sky-400 p-2.5 rounded-2xl cursor-pointer transition-colors group"
-                        >
-                          <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-neutral-950 flex items-center justify-center p-3 text-center" style={getPosterFallbackGradient(m.title)}>
-                            <span className="text-xs font-bold text-slate-200 pointer-events-none">{m.title}</span>
-                            <img
-                              src={smartAnimPoster}
-                              alt={m.title}
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover z-[1]"
-                              onError={(e) => handleMediaImageError(e, { title: m.title, mediaType: isLikelyTvShow(m) ? "tv" : "movie", id: m.id, size: tmdbPosterSize, kind: "poster", fallbackPath: m.backdrop_path || m.poster_path })}
-                            />
-                          </div>
-                          <div className="mt-2.5 text-center">
-                            <h4 className="text-xs sm:text-sm font-bold text-white leading-tight line-clamp-1">{m.title}</h4>
-                            <p className="text-[11px] text-slate-400 font-mono mt-0.5">Animation</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* TV SERIES SEASON & EPISODE PICKER MODAL FOR TV REMOTE */}
-        {tvSeriesPreview && (
-          <div
-            id="tv-series-modal"
-            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 sm:p-8 overflow-y-auto"
-          >
-            <div className="w-full max-w-4xl bg-[#0d1422] border-2 border-sky-400/50 rounded-3xl p-5 sm:p-7 space-y-5 my-auto shadow-2xl">
-              <div className="flex items-start justify-between gap-4 border-b border-white/15 pb-4">
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-black text-white">
-                    {tvSeriesPreview.name || tvSeriesPreview.title}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                    Pick a Season and Episode using your TV remote arrows and OK button.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  data-tv-autofocus="true"
-                  onClick={() => {
-                    setTvSeriesPreview(null);
-                    setSelectedTvShow(null);
-                  }}
-                  className="min-h-[44px] px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase rounded-xl cursor-pointer flex items-center gap-1.5"
-                >
-                  <X className="w-4 h-4" />
-                  <span>Close</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {(previewSeasons.length > 0
-                  ? previewSeasons
-                  : Array.from({ length: Math.max(1, Number(tvDetails?.number_of_seasons || 3)) }, (_, i) => ({
-                      season_number: i + 1,
-                      name: `Season ${i + 1}`
-                    }))
-                ).map((s: any) => {
-                  const sNum = Number(s.season_number || 1);
-                  return (
-                    <button
-                      key={sNum}
-                      type="button"
-                      onClick={() => setSelectedSeason(sNum)}
-                      className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black uppercase cursor-pointer ${
-                        selectedSeason === sNum
-                          ? "bg-sky-500 text-slate-950"
-                          : "bg-white/10 text-slate-200 hover:bg-white/20"
-                      }`}
-                    >
-                      Season {sNum}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {isSeasonEpisodesLoading ? (
-                <div className="py-10 flex items-center justify-center gap-2 text-sky-300 text-sm font-bold">
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Loading Season {selectedSeason} Episodes...</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-h-[50vh] overflow-y-auto pr-1">
-                  {(previewEpisodes.length > 0
-                    ? previewEpisodes
-                    : Array.from({ length: 12 }, (_, idx) => ({
-                        episode_number: idx + 1,
-                        name: `Episode ${idx + 1}`
-                      }))
-                  ).map((ep: any) => {
-                    const epNum = Number(ep.episode_number || 1);
-                    return (
-                      <button
-                        key={epNum}
-                        type="button"
-                        onClick={() => {
-                          const targetShow = tvSeriesPreview;
-                          setTvSeriesPreview(null);
-                          handlePlayTvEpisode(
-                            targetShow.id,
-                            targetShow.name || targetShow.title || "TV Series",
-                            selectedSeason,
-                            epNum
-                          );
-                        }}
-                        className="min-h-[56px] text-left p-3.5 rounded-2xl bg-black/50 hover:bg-sky-500/20 border-2 border-white/15 hover:border-sky-400 cursor-pointer flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-sky-400 uppercase">
-                            S{selectedSeason} · Episode {epNum}
-                          </p>
-                          <p className="text-sm font-bold text-white truncate mt-0.5">
-                            {ep.name || `Episode ${epNum}`}
-                          </p>
-                        </div>
-                        <Play className="w-5 h-5 text-sky-400 shrink-0" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* PHONE REMOTE PAIRING MODAL (PIN + QR) */}
-        {tvShowPairingModal && (
-          <div
-            id="tv-pairing-modal"
-            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-          >
-            <div className="w-full max-w-xl bg-[#0d1422] border-2 border-sky-400/50 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl text-left">
-              <div className="flex items-start justify-between gap-3 border-b border-white/15 pb-3">
-                <div>
-                  <h2 className="text-xl font-black text-white uppercase">Pair Phone as TV Remote</h2>
-                  <p className="text-xs text-slate-300 mt-1">
-                    Optional: Open Movie Arena on your phone, tap Link Smart TV, and enter this PIN or scan the QR code.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  data-tv-autofocus="true"
-                  onClick={() => setTvShowPairingModal(false)}
-                  className="min-h-[44px] px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="flex flex-col sm:flex-row items-center gap-5 bg-black/60 border border-white/10 rounded-2xl p-5">
-                <div className="flex-1 text-center sm:text-left">
-                  <p className="text-xs text-slate-400 uppercase font-bold tracking-wider">TV Pairing PIN</p>
-                  <p className="text-4xl font-black font-mono text-sky-400 tracking-widest mt-1">
-                    {tvPairCode || "523908"}
-                  </p>
-                  <p className="text-xs mt-2 text-emerald-300 font-semibold">
-                    {isTvRemoteConnected ? "Phone Paired & Ready!" : "Waiting for phone connection..."}
-                  </p>
-                </div>
-                <div className="w-32 h-32 bg-white p-2 rounded-xl shrink-0 border border-sky-500/40">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
-                    alt="TV Pairing QR Code"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                    onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Footer info bar */}
-        <div className="w-full border-t border-white/10 py-4 px-6 sm:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 bg-black/80 z-10">
-          <span>Bookmark {getSharedOrigin()}/tv on your TV browser for instant 1-click access anytime.</span>
-          <button
-            type="button"
-            onClick={() => {
-              setTvOptOut(true);
-              setConnectedTvRole(null);
-              setIsTvConnected(false);
-              setTvDirectBrowseMode(false);
-              setTvLiveStream(null);
-            }}
-            className="min-h-[40px] px-3 py-1.5 text-slate-200 hover:text-white uppercase font-bold cursor-pointer rounded-lg border border-white/15"
-          >
-            Exit TV Mode ×
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const isTvModeLayout = connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
 
   return (
-    <div id="arena-hub-container" className="min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative">
+    <div id="arena-hub-container" className={`min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative ${isTvModeLayout ? "tv-mode-active" : ""}`}>
       {/* Gentle 3D Perspective Falling Snow (Auto-pauses whenever ANY film, TV series, Live TV, Watch Party, Sports, or Wildlife video is playing) */}
       {!(
         playerType ||
@@ -10103,7 +9281,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </Suspense>
       )}
 
-      {!firebaseUser && !isAuthChecking ? (
+      {!firebaseUser && !isAuthChecking && !tvBypassAuthGate ? (
         <Suspense fallback={<div className="min-h-screen bg-[#0a0f18] flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-cyan-400" /></div>}>
           <AuthGate 
             onAuthenticated={(user, profile) => {
@@ -10121,9 +9299,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             isPwaStandalone={isPwaStandalone}
             onOpenBirthdayTribute={() => setIsBirthdayModalOpen(true)}
             onEnterTvMode={() => {
+              setTvOptOut(false);
               setConnectedTvRole("tv");
               setIsTvConnected(true);
-              setTvDirectBrowseMode(true);
+              setTvBypassAuthGate(true);
             }}
           />
         </Suspense>
@@ -10225,6 +9404,30 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <option value="audio" className="bg-neutral-950 text-white">Server 4: Direct Audio</option>
                   </select>
                 )}
+
+                <button
+                  id="theatre-pair-phone-btn"
+                  type="button"
+                  onClick={() => {
+                    setTvOptOut(false);
+                    if (connectedTvRole !== "remote") {
+                      setConnectedTvRole("tv");
+                    }
+                    setIsTvConnected(true);
+                    setTvShowPairingModal(true);
+                  }}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                    isTvRemoteConnected
+                      ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                      : "bg-[#101826] hover:bg-sky-500/20 border-sky-400/40 text-sky-300"
+                  }`}
+                  title="Pair your phone as a remote control for this screen"
+                >
+                  <Tv className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {isTvRemoteConnected ? "Remote Paired" : `Pair Phone (${tvPairCode || "TV"})`}
+                  </span>
+                </button>
 
                 <a
                   href={
@@ -10592,7 +9795,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       className={
                         isWebFullscreen 
                           ? "fixed inset-0 w-screen h-screen z-[99999] bg-black flex flex-col justify-center items-center p-0 m-0 rounded-none border-none animate-fadeIn" 
-                          : `w-full aspect-video min-h-[220px] sm:min-h-[380px] bg-neutral-900 rounded-xl overflow-hidden border shadow-2xl relative z-10 transition-all ${transitionDurationClass}`
+                          : `w-full aspect-video tv-player-stage-box min-h-[260px] sm:min-h-[380px] lg:min-h-[480px] bg-neutral-900 rounded-xl overflow-hidden border shadow-2xl relative z-10 transition-all ${transitionDurationClass}`
                       }
                       style={
                         !isWebFullscreen && isAmbientGlowActive
@@ -10619,7 +9822,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               {playerType === "music" && musicPlayerServer === "audio" ? (
                 /* Dynamic direct MP3 streaming element - completely immune to YouTube Error 153/Embed Blocks */
-                <div className="w-full h-full bg-gradient-to-br from-neutral-950 via-[#0d0e15] to-[#040408] flex flex-col items-center justify-center p-4 relative overflow-hidden">
+                <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-neutral-950 via-[#0d0e15] to-[#040408] flex flex-col items-center justify-center p-4 overflow-hidden">
                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 bg-emerald-500/10 rounded-full blur-[100px] pointer-events-none"></div>
 
                   {isAudioStreamLoading ? (
@@ -10694,14 +9897,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                   {isSandboxMirrorActive && (playerType === "movie" || playerType === "tv") ? (
                     sandboxMirrorState.loading ? (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
+                      <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
                         <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
                         <p className="text-xs font-semibold text-zinc-200">
                           Finding sandbox-free video mirror for &ldquo;{activePlayerTitle}&rdquo;...
                         </p>
                       </div>
                     ) : isStreamSuspended ? (
-                      <div className="w-full h-full bg-[#090c14]" />
+                      <div className="absolute inset-0 w-full h-full bg-[#090c14]" />
                     ) : (sandboxMirrorState.useDailymotion && sandboxMirrorState.dailymotionId) || sandboxMirrorState.youtubeId ? (
                       <iframe
                         key={`mirror-frame-${sandboxMirrorState.useDailymotion ? "dm" : "yt"}-${sandboxMirrorState.youtubeId || sandboxMirrorState.dailymotionId}`}
@@ -10716,7 +9919,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "media-iframe" }), "*");
                           } catch {}
                         }}
-                        className="w-full h-full min-h-[220px] transition-all duration-300"
+                        className="absolute inset-0 w-full h-full border-0 transition-all duration-300"
                         style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
                         allowFullScreen
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
@@ -10725,7 +9928,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         loading="eager"
                       ></iframe>
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
+                      <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
                         <p className="text-sm font-bold text-white">No in-preview mirror found for this title.</p>
                         <p className="text-xs text-zinc-400 max-w-md">
                           Open the player in a full browser tab so all 9 streaming servers play without parent-frame sandbox restrictions.
@@ -10740,7 +9943,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </div>
                     )
                   ) : detectInsideIframe() && (playerType === "movie" || playerType === "tv") && !sandboxGuardDismissed ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-5 sm:p-8 gap-4">
+                    <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-5 sm:p-8 gap-4">
                       <div className="max-w-lg space-y-2">
                         <h4 className="text-base sm:text-lg font-bold text-white">
                           Open in a Full Browser Tab to Play All 9 Servers
@@ -10785,7 +9988,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </div>
                     </div>
                   ) : isStreamSuspended ? (
-                    <div className="w-full h-full bg-[#090c14]" />
+                    <div className="absolute inset-0 w-full h-full bg-[#090c14]" />
                   ) : (
                     <iframe 
                       key={`theatre-frame-${playerType}-${playingMovie?.id || playingTvShow?.id || selectedLocalMovie?.id || currentSong?.id || 'media'}-${currentEmbedServer}-${activePlayerUrl}`}
@@ -10796,7 +9999,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "media-iframe" }), "*");
                         } catch {}
                       }}
-                      className="w-full h-full min-h-[220px] transition-all duration-300"
+                      className="absolute inset-0 w-full h-full border-0 transition-all duration-300"
                       style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
                       allowFullScreen
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
@@ -11386,43 +10589,41 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       })}
                     </div>
 
-                    {detectInsideIframe() && (
-                      <div className="p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                        <p className="text-zinc-200">
-                          Running in an embedded preview frame. Open in a full tab or use our preview mirror if servers appear blocked.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {!isSandboxMirrorActive ? (
-                            <button
-                              type="button"
-                              onClick={handleActivateSandboxMirror}
-                              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs cursor-pointer"
-                            >
-                              Play Preview Mirror
-                            </button>
-                          ) : (
-                            <>
-                              {sandboxMirrorState.dailymotionId && sandboxMirrorState.youtubeId && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSandboxMirrorState((prev) => ({ ...prev, useDailymotion: !prev.useDailymotion }))}
-                                  className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer"
-                                >
-                                  {sandboxMirrorState.useDailymotion ? "Use YouTube Mirror" : "Use Dailymotion Mirror"}
-                                </button>
-                              )}
+                    <div className="p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                      <p className="text-zinc-200">
+                        If external streaming servers fail, buffer, or are blocked on your Smart TV or browser, switch to our built-in Preview Mirror.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!isSandboxMirrorActive ? (
+                          <button
+                            type="button"
+                            onClick={handleActivateSandboxMirror}
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs cursor-pointer"
+                          >
+                            Play Preview Mirror
+                          </button>
+                        ) : (
+                          <>
+                            {sandboxMirrorState.dailymotionId && sandboxMirrorState.youtubeId && (
                               <button
                                 type="button"
-                                onClick={() => setIsSandboxMirrorActive(false)}
+                                onClick={() => setSandboxMirrorState((prev) => ({ ...prev, useDailymotion: !prev.useDailymotion }))}
                                 className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer"
                               >
-                                Back to Servers
+                                {sandboxMirrorState.useDailymotion ? "Use YouTube Mirror" : "Use Dailymotion Mirror"}
                               </button>
-                            </>
-                          )}
-                        </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setIsSandboxMirrorActive(false)}
+                              className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs cursor-pointer"
+                            >
+                              Back to Servers
+                            </button>
+                          </>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </>
                 )}
 
@@ -12070,6 +11271,49 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               )}
             </button>
 
+            {/* Smart TV & Phone Remote Pairing Trigger */}
+            <button
+              id="header-pair-tv-btn"
+              type="button"
+              onClick={() => {
+                setTvOptOut(false);
+                if (connectedTvRole !== "remote") {
+                  setConnectedTvRole("tv");
+                }
+                setIsTvConnected(true);
+                setTvShowPairingModal(true);
+              }}
+              className={`min-h-[40px] text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
+                isTvRemoteConnected
+                  ? "bg-emerald-500/15 border-emerald-400/50 text-emerald-300"
+                  : connectedTvRole === "remote" && isTvConnected
+                    ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
+                    : "bg-[#101826] hover:bg-sky-500/15 border-white/15 text-sky-300"
+              }`}
+              title="Show 6-digit PIN & QR Code to pair a phone remote to this screen"
+            >
+              <Tv className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {isTvRemoteConnected
+                  ? "TV Remote Paired"
+                  : connectedTvRole === "remote" && isTvConnected
+                    ? `Remote #${tvPairCode}`
+                    : `Pair Phone (${tvPairCode || "TV"})`}
+              </span>
+            </button>
+
+            {!(appProfile || firebaseUser) && (
+              <button
+                id="header-signin-btn"
+                type="button"
+                onClick={() => setTvBypassAuthGate(false)}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                title="Sign in or create an account"
+              >
+                Sign In
+              </button>
+            )}
+
             {/* User Profile Dropdown (Houses Account, Settings, Data Saver, Updates, Share, Sell App, Sign Out) */}
             {(appProfile || firebaseUser) && (
               <div className="relative font-sans shrink-0">
@@ -12515,9 +11759,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               tvUrl={`${getSharedOrigin()}/tv`}
               legacyTvUrl={`${getSharedOrigin()}/?role=tv`}
               onOpenTvMode={() => {
+                setTvOptOut(false);
                 setConnectedTvRole("tv");
                 setIsTvConnected(true);
-                setTvDirectBrowseMode(true);
+                setTvBypassAuthGate(true);
+                setTvShowPairingModal(true);
               }}
               onCopyLink={async (url, notice) => {
                 const ok = await safeCopyText(url);
@@ -12542,26 +11788,44 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               onLinkPhoneToTv={(pin) => handleLinkPhoneToTv(pin)}
               onSendPlay={() => {
                 setIsPlaying(true);
-                sendRemoteAction({ playbackState: "playing" });
+                sendRemoteAction({ playbackState: "playing", command: "play" });
                 setCastActiveNotification("Sent Play command to TV.");
                 setTimeout(() => setCastActiveNotification(""), 3000);
               }}
               onSendPause={() => {
                 setIsPlaying(false);
-                sendRemoteAction({ playbackState: "paused" });
+                sendRemoteAction({ playbackState: "paused", command: "pause" });
                 setCastActiveNotification("Sent Pause command to TV.");
                 setTimeout(() => setCastActiveNotification(""), 3000);
               }}
               onSendReload={() => {
-                sendRemoteAction({ playbackState: "playing", currentTime: 0 });
+                sendRemoteAction({ playbackState: "playing", currentTime: 0, command: "reload" });
                 setCastActiveNotification("Restarting video on TV...");
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onSeekBackward={handleSeekBackward}
+              onSeekForward={handleSeekForward}
+              onSendStop={() => {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setIsPlaying(false);
+                sendRemoteAction({ media: null, playbackState: "paused", currentTime: 0, command: "stop" });
+                setCastActiveNotification("Stopped playback on Smart TV.");
                 setTimeout(() => setCastActiveNotification(""), 3000);
               }}
               onBrowseMovies={() => switchTabWithAnimation("movies")}
               onDisconnectTv={() => {
+                if (connectedTvRole === "tv") {
+                  setTvOptOut(true);
+                }
+                const wasRemote = connectedTvRole === "remote";
                 setIsTvConnected(false);
                 setConnectedTvRole(null);
                 setTvRemotePinInput("");
+                if (wasRemote) {
+                  const savedHostPin = (safeGetStorage("arena_tv_host_pin") || "").replace(/\D/g, "");
+                  setTvPairCode(savedHostPin.length === 6 ? savedHostPin : String(Math.floor(100000 + Math.random() * 900000)));
+                }
               }}
               castNotification={castActiveNotification}
             />
@@ -22000,7 +21264,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* FLOATING NETFLIX-STYLE CAST CONTROLLER BAR FOR SMART REMOTES */}
       {isTvConnected && tvPairCode && connectedTvRole === "remote" && (
-        <div className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[420px] bg-neutral-900/95 backdrop-blur-md border border-sky-500/40 rounded-2xl p-4 shadow-2xl shadow-neutral-900/40 z-[9999] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
+        <div className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[440px] bg-neutral-900/95 backdrop-blur-md border border-sky-500/40 rounded-2xl p-4 shadow-2xl shadow-neutral-900/40 z-[9999] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
             <div className="flex items-center space-x-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -22008,25 +21272,28 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-500"></span>
               </span>
               <p className="text-[11px] font-bold text-white uppercase tracking-wider font-mono">
-                Casting to {connectedTvName || "Smart TV"}
+                Casting to {connectedTvName || "Smart TV"} · PIN {tvPairCode}
               </p>
             </div>
             
             <div className="flex items-center space-x-1.5">
               <button 
+                type="button"
                 onClick={() => {
                   setActiveTab("cast");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className="text-[10px] bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 px-2.5 py-1 rounded-lg font-bold font-mono uppercase tracking-wide transition-all cursor-pointer"
               >
-                Open Remote 📱
+                Open Remote
               </button>
               <button 
+                type="button"
                 onClick={() => {
                   setIsTvConnected(false);
                   setConnectedTvRole(null);
-                  setTvPairCode("");
+                  const savedHostPin = (safeGetStorage("arena_tv_host_pin") || "").replace(/\D/g, "");
+                  setTvPairCode(savedHostPin.length === 6 ? savedHostPin : String(Math.floor(100000 + Math.random() * 900000)));
                 }}
                 className="text-gray-400 hover:text-red-400 p-1 rounded-lg transition-all cursor-pointer"
                 title="Disconnect TV"
@@ -22036,46 +21303,87 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
-            <div className="space-y-0.5 max-w-[65%] min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="space-y-0.5 max-w-[52%] min-w-0">
               <p className="text-[10px] text-gray-500 font-mono uppercase">Currently Streaming</p>
-              <h5 className="text-xs font-bold text-white font-sans truncate" title={activePlayerTitle || "Standby Screensaver"}>
-                {activePlayerTitle || "📺 Standby Screensaver Logo"}
+              <h5 className="text-xs font-bold text-white font-sans truncate" title={activePlayerTitle || "Standby"}>
+                {activePlayerTitle || "Pick any movie, episode or Live TV channel"}
               </h5>
             </div>
 
-            <div className="flex items-center space-x-2 shrink-0">
+            <div className="flex items-center space-x-1.5 shrink-0">
               <button
+                type="button"
+                onClick={handleSeekBackward}
+                className="px-2 h-8 rounded-full bg-white/5 hover:bg-white/15 text-gray-200 flex items-center justify-center gap-0.5 text-[10px] font-bold active:scale-95 transition-all outline-none cursor-pointer"
+                title="Back 10 seconds on TV"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>10s</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   const nextState = !isPlaying;
                   setIsPlaying(nextState);
-                  sendRemoteAction({ playbackState: nextState ? "playing" : "paused" });
-                  setCastActiveNotification(`Caster set to: ${nextState ? "PLAYING" : "PAUSED"}`);
+                  sendRemoteAction({
+                    playbackState: nextState ? "playing" : "paused",
+                    command: nextState ? "play" : "pause"
+                  });
+                  setCastActiveNotification(`Sent ${nextState ? "PLAY" : "PAUSE"} command to TV`);
                   setTimeout(() => setCastActiveNotification(""), 3000);
                 }}
-                className="w-8 h-8 rounded-full bg-sky-600 hover:bg-sky-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all outline-none cursor-pointer"
+                className="w-9 h-9 rounded-full bg-sky-600 hover:bg-sky-500 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all outline-none cursor-pointer"
                 title={isPlaying ? "Pause TV" : "Play TV"}
               >
                 {isPlaying ? <Pause className="w-4 h-4 text-white" /> : <Play className="w-4 h-4 fill-white ml-0.5 text-white" />}
               </button>
 
               <button
+                type="button"
+                onClick={handleSeekForward}
+                className="px-2 h-8 rounded-full bg-white/5 hover:bg-white/15 text-gray-200 flex items-center justify-center gap-0.5 text-[10px] font-bold active:scale-95 transition-all outline-none cursor-pointer"
+                title="Forward 10 seconds on TV"
+              >
+                <span>10s</span>
+                <RotateCw className="w-3 h-3" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
-                  sendRemoteAction({ playbackState: "playing", currentTime: 0 });
+                  sendRemoteAction({ playbackState: "playing", currentTime: 0, command: "reload" });
                   setCastActiveNotification("Sent Instant Reload Signal to Smart TV!");
                   setTimeout(() => setCastActiveNotification(""), 3000);
                 }}
-                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-gray-300 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
-                title="Reload Stream"
+                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
+                title="Reload Stream on TV"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayerType(null);
+                  setActivePlayerUrl("");
+                  setIsPlaying(false);
+                  sendRemoteAction({ media: null, playbackState: "paused", currentTime: 0, command: "stop" });
+                  setCastActiveNotification("Stopped playback on Smart TV");
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }}
+                className="w-8 h-8 rounded-full bg-red-600/20 hover:bg-red-600/40 text-red-300 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
+                title="Stop Playback on TV"
+              >
+                <Square className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
           
           {castActiveNotification && (
             <p className="text-[10.5px] font-mono text-sky-400 text-center animate-pulse py-1 bg-neutral-900/20 border border-sky-500/10 rounded-lg">
-              👉 {castActiveNotification}
+              {castActiveNotification}
             </p>
           )}
         </div>
