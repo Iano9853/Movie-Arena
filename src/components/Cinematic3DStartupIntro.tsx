@@ -2,62 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { Film, Trophy, Compass, Play, X } from "lucide-react";
 import { maximizeMovieVolume, setMasterAudioGain, setDialogueClarifier } from "../utils/audioBooster";
+import { playArenaSignatureAura } from "../utils/arenaSignatureAudio";
 
 interface Cinematic3DStartupIntroProps {
   onComplete: () => void;
   onOpenFootball?: () => void;
   onOpenWildlife?: () => void;
-}
-
-// 🎵 Gentle, Refined Cinema Intro Chime (Soft, warm golden acoustic swell)
-function playGentleCinemaChime() {
-  try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.001, ctx.currentTime);
-    masterGain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + 0.3);
-    masterGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.0);
-    masterGain.connect(ctx.destination);
-
-    // Warm sub-bass note (52Hz)
-    const subOsc = ctx.createOscillator();
-    subOsc.type = "sine";
-    subOsc.frequency.setValueAtTime(52, ctx.currentTime);
-    subOsc.frequency.exponentialRampToValueAtTime(42, ctx.currentTime + 1.8);
-
-    const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.25, ctx.currentTime);
-    subGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.8);
-    subOsc.connect(subGain);
-    subGain.connect(masterGain);
-    subOsc.start(ctx.currentTime);
-    subOsc.stop(ctx.currentTime + 2.0);
-
-    // Soft Harmonic Gold Chord (C4 - 261.6Hz, G4 - 392.0Hz)
-    [261.63, 392.00].forEach((freq) => {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-
-      const noteGain = ctx.createGain();
-      noteGain.gain.setValueAtTime(0.01, ctx.currentTime);
-      noteGain.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 0.25);
-      noteGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.9);
-
-      osc.connect(noteGain);
-      noteGain.connect(masterGain);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 2.0);
-    });
-  } catch (e) {
-    // Graceful fallback
-  }
 }
 
 // ⚽ Crisp Classic Soccer Ball Texture
@@ -186,7 +136,10 @@ export default function Cinematic3DStartupIntro({
     maximizeMovieVolume();
     setMasterAudioGain(3.0);
     setDialogueClarifier(true);
-    playGentleCinemaChime();
+    const audioHandle = playArenaSignatureAura();
+    return () => {
+      audioHandle.stop();
+    };
   }, []);
 
   useEffect(() => {

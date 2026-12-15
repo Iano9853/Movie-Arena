@@ -11,6 +11,7 @@ import {
   Award,
   ChevronRight
 } from "lucide-react";
+import { playArenaSignatureAura, type SignatureAuraHandle } from "../utils/arenaSignatureAudio";
 
 interface CinemaWelcomeExperienceProps {
   user: any;
@@ -30,55 +31,35 @@ export default function CinemaWelcomeExperience({
 
   const displayName = profile?.fullName || user?.displayName || user?.email?.split("@")[0] || "VIP Member";
 
-  // Play subtle web audio sound effects if enabled
-  const playCinemaChime = (freq: number = 440, type: OscillatorType = "sine", duration: number = 0.4) => {
-    if (!soundEnabled) return;
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
-    } catch (e) {
-      // Audio context might be restricted before interaction
-    }
-  };
-
   // Cinema sequence orchestrator
   useEffect(() => {
+    let auraHandle: SignatureAuraHandle | null = null;
+
     // 1. Curtains open
     const t1 = setTimeout(() => {
       setPhase("countdown");
-      playCinemaChime(523.25, "triangle", 0.3); // C5
     }, 1200);
 
     // 2. Countdown 3... 2... 1...
     const t2 = setTimeout(() => {
       setCountdown(2);
-      playCinemaChime(587.33, "triangle", 0.3); // D5
     }, 2200);
 
     const t3 = setTimeout(() => {
       setCountdown(1);
-      playCinemaChime(659.25, "triangle", 0.3); // E5
     }, 3200);
 
     const t4 = setTimeout(() => {
       setPhase("premiere");
       setCountdown("🎬");
-      playCinemaChime(880, "sine", 0.8); // A5 fanfare
+      if (soundEnabled) {
+        auraHandle = playArenaSignatureAura({ muted: false });
+      }
     }, 4200);
 
     // 3. Grand Welcome on Screen
     const t5 = setTimeout(() => {
       setPhase("welcome");
-      playCinemaChime(1046.5, "sine", 1.2); // C6 chord
     }, 5200);
 
     return () => {
@@ -87,8 +68,9 @@ export default function CinemaWelcomeExperience({
       clearTimeout(t3);
       clearTimeout(t4);
       clearTimeout(t5);
+      auraHandle?.stop();
     };
-  }, []);
+  }, [soundEnabled]);
 
   // Auto-launch countdown once welcome screen is revealed
   useEffect(() => {

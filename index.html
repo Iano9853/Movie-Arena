@@ -44,12 +44,57 @@
     <link rel="dns-prefetch" href="https://vidsrc.to" />
     <link rel="dns-prefetch" href="https://moviesapi.to" />
     <script>
+      if (typeof globalThis === 'undefined') {
+        try { window.globalThis = window; } catch (e) {}
+      }
+      if (typeof window.queueMicrotask !== 'function') {
+        window.queueMicrotask = function(cb) {
+          if (typeof Promise !== 'undefined') {
+            Promise.resolve().then(cb);
+          } else {
+            setTimeout(cb, 0);
+          }
+        };
+      }
+      if (typeof Promise !== 'undefined' && typeof Promise.allSettled !== 'function') {
+        Promise.allSettled = function(promises) {
+          return Promise.all(Array.prototype.slice.call(promises || []).map(function(p) {
+            return Promise.resolve(p).then(
+              function(value) { return { status: 'fulfilled', value: value }; },
+              function(reason) { return { status: 'rejected', reason: reason }; }
+            );
+          }));
+        };
+      }
       if (!Array.prototype.at) {
         Array.prototype.at = function(n) {
           n = Math.trunc(n) || 0;
           if (n < 0) n += this.length;
           if (n < 0 || n >= this.length) return undefined;
           return this[n];
+        };
+      }
+      if (!Array.prototype.flat) {
+        Array.prototype.flat = function(depth) {
+          var d = depth === undefined ? 1 : Number(depth);
+          if (isNaN(d) || d <= 0) return Array.prototype.slice.call(this);
+          var out = [];
+          for (var i = 0; i < this.length; i++) {
+            if (i in this) {
+              var val = this[i];
+              if (Array.isArray(val) && d > 0) {
+                out = out.concat(val.flat(d - 1));
+              } else {
+                out.push(val);
+              }
+            }
+          }
+          return out;
+        };
+      }
+      if (!Array.prototype.flatMap) {
+        Array.prototype.flatMap = function(fn, thisArg) {
+          return this.map(fn, thisArg).flat(1);
         };
       }
       if (!String.prototype.replaceAll) {
@@ -65,6 +110,39 @@
           return Object.prototype.hasOwnProperty.call(obj, prop);
         };
       }
+      if (!Object.fromEntries) {
+        Object.fromEntries = function(entries) {
+          var obj = {};
+          if (!entries) return obj;
+          var arr = Array.isArray(entries) ? entries : Array.from(entries);
+          for (var i = 0; i < arr.length; i++) {
+            if (arr[i]) obj[arr[i][0]] = arr[i][1];
+          }
+          return obj;
+        };
+      }
+      if (typeof window.AbortController === 'undefined') {
+        window.AbortController = function() {
+          var listeners = [];
+          var sig = {
+            aborted: false,
+            onabort: null,
+            addEventListener: function(type, fn) {
+              if (type === 'abort' && typeof fn === 'function') listeners.push(fn);
+            },
+            removeEventListener: function(type, fn) {
+              if (type === 'abort') listeners = listeners.filter(function(f) { return f !== fn; });
+            }
+          };
+          this.signal = sig;
+          this.abort = function() {
+            if (sig.aborted) return;
+            sig.aborted = true;
+            if (typeof sig.onabort === 'function') { try { sig.onabort(); } catch (e) {} }
+            listeners.slice().forEach(function(fn) { try { fn(); } catch (e) {} });
+          };
+        };
+      }
       if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
         AbortSignal.timeout = function(ms) {
           var ctrl = new AbortController();
@@ -72,20 +150,39 @@
           return ctrl.signal;
         };
       }
+      if (typeof window.ResizeObserver === 'undefined') {
+        window.ResizeObserver = function() {
+          this.observe = function() {};
+          this.unobserve = function() {};
+          this.disconnect = function() {};
+        };
+      }
+      window.__arenaBootError = '';
+      window.addEventListener('error', function(e) {
+        if (!window.__arenaBootError && document.getElementById('initial-boot-fallback')) {
+          window.__arenaBootError = (e && (e.message || (e.error && e.error.message))) || 'Script load error';
+        }
+      });
+      window.addEventListener('unhandledrejection', function(e) {
+        if (!window.__arenaBootError && document.getElementById('initial-boot-fallback')) {
+          var r = e && e.reason;
+          window.__arenaBootError = (r && r.message) ? r.message : (typeof r === 'string' ? r : 'Startup promise rejected');
+        }
+      });
       window.deferredPWAInstallPrompt = null;
       window.__arenaSwRegPromise = null;
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();
         window.deferredPWAInstallPrompt = e;
-        window.dispatchEvent(new CustomEvent('pwa-prompt-ready'));
+        try { window.dispatchEvent(new CustomEvent('pwa-prompt-ready')); } catch (err) {}
       });
       window.addEventListener('appinstalled', function() {
         window.deferredPWAInstallPrompt = null;
-        window.dispatchEvent(new CustomEvent('pwa-installed'));
+        try { window.dispatchEvent(new CustomEvent('pwa-installed')); } catch (err) {}
       });
       if ('serviceWorker' in navigator) {
         try {
-          window.__arenaSwRegPromise = navigator.serviceWorker.register('/sw.js?v=8', {
+          window.__arenaSwRegPromise = navigator.serviceWorker.register('/sw.js?v=9', {
             scope: '/',
             updateViaCache: 'none'
           });
@@ -100,10 +197,10 @@
       <div id="initial-boot-fallback" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0a0f18;color:#f1f5f9;padding:24px;text-align:center;">
         <img src="/movie_arena_icon.webp" alt="Movie Arena" style="width:68px;height:68px;border-radius:16px;border:1px solid rgba(6,182,212,0.45);margin-bottom:16px;object-fit:contain;" />
         <div style="font-weight:800;letter-spacing:0.12em;text-transform:uppercase;font-size:16px;color:#fff;">MOVIE <span style="color:#38bdf8;">ARENA</span></div>
-        <div id="boot-status-text" style="font-size:12px;color:#94a3b8;margin-top:8px;">Loading Cinema, Live TV & Stadium Engine...</div>
+        <div id="boot-status-text" style="font-size:12px;color:#94a3b8;margin-top:8px;max-width:420px;line-height:1.5;">Loading Cinema, Live TV & Stadium Engine...</div>
         <div id="boot-recovery-actions" style="display:none;margin-top:18px;gap:10px;justify-content:center;flex-wrap:wrap;">
           <button onclick="location.reload()" style="background:#06b6d4;color:#082f49;border:none;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:12px;">Reload App</button>
-          <button onclick="(async function(){try{if('caches' in window){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k);}));}if('serviceWorker' in navigator){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister();}));}localStorage.removeItem('arena_sw_version');}catch(e){}location.reload();})()" style="background:#101826;color:#e2e8f0;border:1px solid rgba(255,255,255,0.12);padding:10px 18px;border-radius:10px;font-weight:600;cursor:pointer;font-size:12px;">Reset Cache & Reopen</button>
+          <button onclick="(function(){try{var p=Promise.resolve();if('caches' in window){p=p.then(function(){return caches.keys();}).then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));});}if('serviceWorker' in navigator&&navigator.serviceWorker.getRegistrations){p=p.then(function(){return navigator.serviceWorker.getRegistrations();}).then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));});}p.then(function(){try{localStorage.removeItem('arena_sw_version');}catch(e){}location.reload();},function(){location.reload();});}catch(e){location.reload();}})()" style="background:#101826;color:#e2e8f0;border:1px solid rgba(255,255,255,0.12);padding:10px 18px;border-radius:10px;font-weight:600;cursor:pointer;font-size:12px;">Reset Cache & Reopen</button>
         </div>
       </div>
     </div>
@@ -113,10 +210,14 @@
         if (el) {
           var txt = document.getElementById('boot-status-text');
           var act = document.getElementById('boot-recovery-actions');
-          if (txt) txt.textContent = 'Taking longer than expected to boot. Tap below to refresh or reset stale cache:';
+          if (txt) {
+            txt.textContent = window.__arenaBootError
+              ? ('Startup notice: ' + String(window.__arenaBootError).slice(0, 140) + ' — Tap below to refresh or reset cache:')
+              : 'Taking longer than expected to boot. Tap below to refresh or reset stale cache:';
+          }
           if (act) act.style.display = 'flex';
         }
-      }, 8000);
+      }, 12000);
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

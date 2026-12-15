@@ -102,7 +102,8 @@ const EmbedAppModal = lazyWithRetry(() => import("./components/EmbedAppModal"));
 const AppStartupLoader = lazyWithRetry(() => import("./components/AppStartupLoader"));
 const Section3DSearchBar = lazyWithRetry(() => import("./components/Section3DSearchBar"));
 const PlayStoreComplianceModal = lazyWithRetry(() => import("./components/PlayStoreComplianceModal"));
-const ArenaIntroAnimation = lazyWithRetry(() => import("./components/ArenaIntroAnimation"));
+import ArenaIntroAnimation from "./components/ArenaIntroAnimation";
+import { unlockArenaSignatureAudio } from "./utils/arenaSignatureAudio";
 const SuperAiVoiceModal = lazyWithRetry(() => import("./components/SuperAiVoiceModal"));
 const FootballCenter = lazyWithRetry(() => import("./components/FootballCenter"));
 const WildlifeDocumentariesHub = lazyWithRetry(() => import("./components/WildlifeDocumentariesHub"));
@@ -648,6 +649,7 @@ export default function App() {
   const [activePlayerUrl, setActivePlayerUrl] = useState<string>("");
   const [activePlayerTitle, setActivePlayerTitle] = useState<string>("");
   const [showArenaIntro, setShowArenaIntro] = useState<boolean>(false);
+  const [introPlaySeq, setIntroPlaySeq] = useState<number>(0);
   const [introAutoPlayEnabled, setIntroAutoPlayEnabled] = useState<boolean>(() => {
     return safeGetStorage("arena_intro_enabled") !== "false";
   });
@@ -6522,6 +6524,8 @@ export default function App() {
     setPlayingMovieImdbId(resolvedImdbId);
 
     if (introAutoPlayEnabled) {
+      unlockArenaSignatureAudio();
+      setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
 
@@ -6590,6 +6594,8 @@ export default function App() {
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
+      unlockArenaSignatureAudio();
+      setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
     setSelectedTvShow(null);
@@ -7026,6 +7032,8 @@ export default function App() {
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
+      unlockArenaSignatureAudio();
+      setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
 
@@ -10675,14 +10683,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 </div>
               ) : (
                 <>
-                  {/* 🎬 Movie Arena Netflix-Style Intro Animation */}
+                  {/* 🎬 Movie Arena Signature Intro Animation */}
                   {showArenaIntro && (
-                    <Suspense fallback={null}>
-                      <ArenaIntroAnimation
-                        title={activePlayerTitle}
-                        onComplete={() => setShowArenaIntro(false)}
-                      />
-                    </Suspense>
+                    <ArenaIntroAnimation
+                      key={introPlaySeq}
+                      title={activePlayerTitle}
+                      onComplete={() => setShowArenaIntro(false)}
+                    />
                   )}
 
                   {isSandboxMirrorActive && (playerType === "movie" || playerType === "tv") ? (
@@ -11706,7 +11713,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     isAiDirectorActive={isAiDirectorActive}
                     onAiDirectorToggle={(active) => setIsAiDirectorActive(active)}
                     aiDirectorLog={aiDirectorLog}
-                    onReplayIntro={() => setShowArenaIntro(true)}
+                    onReplayIntro={() => {
+                      unlockArenaSignatureAudio();
+                      setIntroPlaySeq((n) => n + 1);
+                      setShowArenaIntro(true);
+                    }}
                   />
                 </Suspense>
               </div>
@@ -11743,7 +11754,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     isAiDirectorActive={isAiDirectorActive}
                     onAiDirectorToggle={(active) => setIsAiDirectorActive(active)}
                     aiDirectorLog={aiDirectorLog}
-                    onReplayIntro={() => setShowArenaIntro(true)}
+                    onReplayIntro={() => {
+                      unlockArenaSignatureAudio();
+                      setIntroPlaySeq((n) => n + 1);
+                      setShowArenaIntro(true);
+                    }}
                   />
                 </Suspense>
               </div>

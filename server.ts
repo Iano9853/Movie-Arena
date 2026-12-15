@@ -15099,12 +15099,17 @@ const startServer = async () => {
   const isProdMode = process.env.NODE_ENV === "production" || (runningCompiledBundle && process.env.NODE_ENV !== "development");
 
   if (!isProdMode) {
-    const vite = await createViteServer({
+    const viteReadyPromise = createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: "spa",
     });
+    viteReadyPromise.catch((err) => {
+      console.error("[Vite Dev Middleware Error]:", err);
+    });
+
     app.get("/@vite/client", async (_req, res, next) => {
       try {
+        const vite = await viteReadyPromise;
         const result = await vite.transformRequest("/@vite/client");
         if (result?.code) {
           const cleanCode = result.code.replace(
@@ -15117,7 +15122,11 @@ const startServer = async () => {
       } catch {}
       return next();
     });
-    app.use(vite.middlewares);
+    app.use((req, res, next) => {
+      viteReadyPromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     const resolvedDistRoot = path.resolve(distPath);
@@ -15222,7 +15231,7 @@ const startServer = async () => {
       try {
         triggerBackgroundCuratedHealthSweep();
       } catch {}
-    }, 3000);
+    }, 15000);
   });
 };
 

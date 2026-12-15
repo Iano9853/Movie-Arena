@@ -1,4 +1,4 @@
-const CACHE_NAME = 'movie-arena-pwa-v8-20261214';
+const CACHE_NAME = 'movie-arena-pwa-v9-20261215';
 const STATIC_ICONS = [
   '/manifest.json?v=5',
   '/movie_arena_icon.webp',
@@ -14,8 +14,10 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        Promise.allSettled(
-          STATIC_ICONS.map((asset) => cache.add(new Request(asset, { cache: 'reload' })))
+        Promise.all(
+          STATIC_ICONS.map((asset) =>
+            cache.add(new Request(asset, { cache: 'reload' })).catch(() => null)
+          )
         )
       )
       .then(() => self.skipWaiting())

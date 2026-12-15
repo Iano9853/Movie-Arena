@@ -421,7 +421,7 @@ export default function AppSettingsModal({
                         </h4>
                       </div>
                       <p className="text-[11px] text-gray-400">
-                        {t("settings_intro_desc", "Play the 9.0s cinematic aperture heraldic fanfare before starting a film.")}
+                        {t("settings_intro_desc", "Show the Movie Arena logo reveal and cinema signature sound when starting a film.")}
                       </p>
                     </div>
                     <button

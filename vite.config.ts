@@ -1,4 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
+import legacy from '@vitejs/plugin-legacy';
 import react from '@vitejs/plugin-react';
 import { transform as lightningTransform } from 'lightningcss';
 import path from 'path';
@@ -85,7 +86,16 @@ function smartTvCssCompatPlugin(): Plugin {
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), smartTvCssCompatPlugin()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      legacy({
+        targets: ['chrome >= 53', 'safari >= 11', 'samsung >= 7', 'defaults', 'not IE 11'],
+        renderLegacyChunks: true,
+        modernPolyfills: true,
+      }),
+      smartTvCssCompatPlugin(),
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

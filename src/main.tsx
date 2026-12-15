@@ -24,7 +24,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   const regPromise =
     existingPromise && typeof existingPromise.then === 'function'
       ? existingPromise
-      : navigator.serviceWorker.register('/sw.js?v=8', { scope: '/', updateViaCache: 'none' });
+      : navigator.serviceWorker.register('/sw.js?v=9', { scope: '/', updateViaCache: 'none' });
 
   (window as any).__arenaSwRegPromise = regPromise
     .then((reg) => {
