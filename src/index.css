@@ -206,15 +206,52 @@ button, a, [role="button"] {
   }
 }
 
-/* Smart TV 10-foot remote focus rings & lightweight GPU protection */
+/* Smart TV 10-foot remote focus rings, compact card proportions & lightweight GPU protection */
 .tv-mode-active [class*="backdrop-blur"] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
 .tv-mode-active .blur-3xl,
+.tv-mode-active .blur-2xl,
+.tv-mode-active .blur-xl,
 .tv-mode-active [class*="blur-["] {
   display: none !important;
+}
+
+.tv-mode-active .animate-ping,
+.tv-mode-active .animate-pulse,
+.tv-mode-active .animate-bounce,
+.tv-mode-active .animate-ambient-glow,
+.tv-mode-active .animate-aurora-glow,
+.tv-mode-active .animate-nebula-glow,
+.tv-mode-active .xmas-sleigh-glide,
+.tv-mode-active .xmas-twinkle {
+  animation: none !important;
+}
+
+/* Disable CSS content-visibility & scale/shadow animations on Smart TVs to prevent compositor hanging */
+.tv-mode-active .poster-card-opt,
+.tv-mode-active .home-section-opt {
+  content-visibility: visible !important;
+  contain-intrinsic-size: auto !important;
+  contain: style !important;
+  transition: border-color 120ms ease !important;
+}
+
+.tv-mode-active .poster-card-opt:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.tv-mode-active .poster-card-opt:focus,
+.tv-mode-active .poster-card-opt:focus-visible {
+  transform: scale(1.03) !important;
+  border-color: #38bdf8 !important;
+  outline: 3px solid #38bdf8 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
+  z-index: 15 !important;
 }
 
 .tv-mode-active button:focus,
@@ -227,6 +264,59 @@ button, a, [role="button"] {
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
 }
 
+/* Adapt poster grids & card sizing for Smart TV screens (540p, 720p, 1080p, 4K) so cards aren't oversized */
+.tv-mode-active .max-w-7xl {
+  max-width: 100% !important;
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+}
+
+@media (min-width: 640px) {
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
+  }
+}
+
+@media (min-width: 900px) {
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
+  }
+}
+
+@media (min-width: 1180px) {
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
+  }
+}
+
+@media (min-width: 1480px) {
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    gap: 0.85rem !important;
+  }
+}
+
+.tv-mode-active .poster-card-opt {
+  border-radius: 0.65rem !important;
+}
+
+.tv-mode-active .poster-card-opt > div:last-child {
+  padding: 0.45rem 0.55rem !important;
+}
+
+.tv-mode-active .poster-card-opt h4 {
+  font-size: 0.72rem !important;
+  line-height: 1.2 !important;
+}
+
+.tv-mode-active .tv-hero-banner {
+  min-height: 200px !important;
+  max-height: 270px !important;
+}
+
 /* Fallback heights for older Smart TV browsers that do not support CSS aspect-ratio */
 @supports not (aspect-ratio: 16 / 9) {
   .aspect-video {
@@ -235,10 +325,10 @@ button, a, [role="button"] {
     max-height: 76vh;
   }
   .aspect-\[2\/3\] {
-    min-height: 220px;
+    min-height: 200px;
   }
   .aspect-\[16\/10\] {
-    min-height: 150px;
+    min-height: 140px;
   }
   .aspect-square {
     min-height: 120px;
@@ -247,6 +337,12 @@ button, a, [role="button"] {
 
 .tv-player-stage-box {
   min-height: 260px;
+}
+
+.tv-mode-active .tv-player-stage-box {
+  min-height: 300px;
+  height: 66vh;
+  max-height: 74vh;
 }
 
 @media (min-width: 640px) {
@@ -260,3 +356,4 @@ button, a, [role="button"] {
     min-height: 480px;
   }
 }
+

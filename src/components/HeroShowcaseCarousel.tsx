@@ -30,6 +30,7 @@ interface HeroShowcaseCarouselProps {
   onPoolCycle?: () => void;
   slideBackdropSize: string;
   isDataSaver: boolean;
+  isTvMode?: boolean;
 }
 
 const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
@@ -37,7 +38,8 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
   isActive,
   onPoolCycle,
   slideBackdropSize,
-  isDataSaver
+  isDataSaver,
+  isTvMode = false
 }: HeroShowcaseCarouselProps) {
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const touchStartXRef = useRef<number | null>(null);
@@ -70,7 +72,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
 
   // Smoothly warm up ONLY the next slide's artwork when idle so auto-advances feel instant on mobile
   useEffect(() => {
-    if (isDataSaver || !isActive || !nextSlide?.imageUrl) return;
+    if (isDataSaver || isTvMode || !isActive || !nextSlide?.imageUrl) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     if (preloadedUrlsRef.current.has(nextSlide.imageUrl)) return;
@@ -102,7 +104,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
       cancelled = true;
       clearTimeout(preloadTimer);
     };
-  }, [nextSlide?.imageUrl, isDataSaver, isActive]);
+  }, [nextSlide?.imageUrl, isDataSaver, isTvMode, isActive]);
 
   if (!currentSlide) return null;
   const isSideArtwork = currentSlide.imageFit === "contain-panel";
@@ -136,7 +138,9 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
         touchStartXRef.current = null;
         isPausedRef.current = false;
       }}
-      className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#101826] shadow-xl min-h-[300px] sm:min-h-[360px] flex flex-col justify-between select-none"
+      className={`tv-hero-banner relative rounded-2xl overflow-hidden border border-white/10 bg-[#101826] shadow-xl flex flex-col justify-between select-none ${
+        isTvMode ? "min-h-[200px] sm:min-h-[230px]" : "min-h-[300px] sm:min-h-[360px]"
+      }`}
     >
       {/* Full-Bleed Backdrop / Watermark Mode */}
       {!isSideArtwork && currentSlide.imageUrl && (
@@ -194,11 +198,13 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
 
       {/* Main Slide Content */}
       <div
-        className={`relative z-10 p-5 sm:px-14 sm:py-8 flex-1 flex ${
-          isSideArtwork ? "flex-col-reverse md:flex-row items-center gap-5 md:gap-8" : "items-center"
+        className={`relative z-10 flex-1 flex ${
+          isTvMode ? "p-4 sm:px-12 sm:py-4" : "p-5 sm:px-14 sm:py-8"
+        } ${
+          isSideArtwork ? "flex-col-reverse md:flex-row items-center gap-4 md:gap-6" : "items-center"
         }`}
       >
-        <div className={`space-y-3 text-left ${isSideArtwork ? "w-full md:w-[55%]" : "max-w-2xl"}`}>
+        <div className={`text-left ${isTvMode ? "space-y-2" : "space-y-3"} ${isSideArtwork ? "w-full md:w-[55%]" : "max-w-2xl"}`}>
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-block px-2.5 py-1 rounded-md font-black text-[10px] sm:text-[11px] uppercase tracking-wider ${currentSlide.badgeClass}`}
@@ -210,11 +216,13 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
             </span>
           </div>
 
-          <h1 className="text-xl sm:text-3xl lg:text-4xl font-display font-black uppercase tracking-tight text-white leading-[1.08]">
+          <h1 className={`font-display font-black uppercase tracking-tight text-white leading-[1.08] ${
+            isTvMode ? "text-lg sm:text-2xl lg:text-3xl" : "text-xl sm:text-3xl lg:text-4xl"
+          }`}>
             {currentSlide.title}
           </h1>
 
-          <p className="text-xs sm:text-sm text-slate-300 line-clamp-3 max-w-xl leading-relaxed">
+          <p className={`text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed ${isTvMode ? "line-clamp-2" : "line-clamp-3"}`}>
             {currentSlide.subtitle}
           </p>
 

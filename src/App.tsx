@@ -209,80 +209,6 @@ function MarqueeCountdownClock({ targetDateRaw }: { targetDateRaw?: string }) {
         <span className="text-sm font-black text-sky-400 block">{String(secs).padStart(2, "0")}</span>
         <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secs</span>
       </div>
-      {/* PHONE REMOTE PAIRING MODAL (PIN + QR) */}
-      {tvShowPairingModal && (
-        <div
-          id="tv-pairing-modal"
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-xl bg-[#0d1422] border-2 border-sky-400/50 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl text-left">
-            <div className="flex items-start justify-between gap-3 border-b border-white/15 pb-3">
-              <div>
-                <h2 className="text-xl font-black text-white uppercase">Pair Phone as TV Remote</h2>
-                <p className="text-xs text-slate-300 mt-1">
-                  Open Movie Arena on your phone, tap Watch on TV &rarr; Enter PIN, or scan this QR code with your phone camera.
-                </p>
-              </div>
-              <button
-                type="button"
-                data-tv-autofocus="true"
-                onClick={() => setTvShowPairingModal(false)}
-                className="min-h-[44px] px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer shrink-0"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-5 bg-black/60 border border-white/10 rounded-2xl p-5">
-              <div className="flex-1 text-center sm:text-left space-y-2">
-                <p className="text-xs text-slate-400 uppercase font-bold tracking-wider">TV Pairing PIN</p>
-                <p className="text-4xl font-black font-mono text-sky-400 tracking-widest">
-                  {tvPairCode || "523908"}
-                </p>
-                <p className={`text-xs font-semibold ${isTvRemoteConnected ? "text-emerald-300" : "text-sky-300"}`}>
-                  {isTvRemoteConnected ? "Phone Paired & Ready!" : "Waiting for phone connection..."}
-                </p>
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await safeCopyText(tvPairCode || "");
-                      if (ok) showToast(`Copied TV PIN ${tvPairCode}`, "success");
-                    }}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copy PIN</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await safeCopyText(`${getSharedOrigin()}/tv`);
-                      if (ok) showToast("Copied Smart TV link", "success");
-                    }}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copy TV Link</span>
-                  </button>
-                </div>
-              </div>
-              <div className="w-36 h-36 bg-white p-2 rounded-xl shrink-0 border border-sky-500/40">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&color=090d16&bgcolor=ffffff&qzone=2&data=${encodeURIComponent(getSharedOrigin() + "/?room=" + (tvPairCode || "523908") + "&role=remote")}`}
-                  alt="TV Pairing QR Code"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
-                  onError={(e) => { const img = e.currentTarget; if (!img.dataset.fb) { img.dataset.fb = "1"; img.src = "/movie_arena_icon.webp"; } }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }
@@ -858,7 +784,24 @@ export default function App() {
     return safeGetStorage("arena_data_saver") === "true";
   });
 
-  const tmdbPosterSize = useMemo(() => (isDataSaver || isMobileDevice() ? "w185" : "w342"), [isDataSaver]);
+  const [connectedTvRole, setConnectedTvRole] = useState<"remote" | "tv" | null>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const role = params.get("role");
+      if (role === "tv" || role === "remote") return role;
+      if (isTvModeRequestedInUrl() || (isSmartTvBrowser() && !hasTvOptOut())) {
+        return "tv";
+      }
+    }
+    return null;
+  });
+
+  const isTvModeLayout = connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
+
+  const tmdbPosterSize = useMemo(
+    () => (isDataSaver || isMobileDevice() || isTvModeLayout ? "w185" : "w342"),
+    [isDataSaver, isTvModeLayout]
+  );
 
   const setDataSaverState = useCallback((next: boolean) => {
     setIsDataSaver(next);
@@ -1272,13 +1215,13 @@ export default function App() {
       { outer: "rgba(249,115,22,0.45)", inner: "rgba(249,115,22,0.7)", shadow: "rgba(249,115,22,0.6)", border: "rgba(249,115,22,0.65)" }    // Sunset Glow (Western/Warm Scene)
     ];
     
-    if (!isAmbientGlowActive || !playerType) {
+    if (!isAmbientGlowActive || !playerType || isTvModeLayout || lowPowerMode) {
       return;
     }
 
     const titleSeed = (activePlayerTitle || "Cinema").charCodeAt(0) % palette.length;
     setDynamicAura(palette[titleSeed]);
-    if (isMobileDevice()) {
+    if (isMobileDevice() || isTvModeLayout) {
       return;
     }
 
@@ -1293,11 +1236,11 @@ export default function App() {
     return () => {
       clearInterval(colorInterval);
     };
-  }, [ambientGlowColor, activePlayerTitle, isAmbientGlowActive, playerType]);
+  }, [ambientGlowColor, activePlayerTitle, isAmbientGlowActive, playerType, isTvModeLayout, lowPowerMode]);
 
   // Automated AI Cinematic Director & Scene Scanner - dynamically matches background modes
   useEffect(() => {
-    if (!isAiDirectorActive || !isAmbientGlowActive) {
+    if (!isAiDirectorActive || !isAmbientGlowActive || isTvModeLayout || lowPowerMode) {
       return;
     }
 
@@ -1336,7 +1279,7 @@ export default function App() {
 
   // Acoustic Beat Sync & Music Tone Pulse Engine - active only during desktop playback with throttled cadence
   useEffect(() => {
-    if (!isAmbientGlowActive || !playerType || ambilightPulseMode === "off" || isMobileDevice()) {
+    if (!isAmbientGlowActive || !playerType || ambilightPulseMode === "off" || isMobileDevice() || isTvModeLayout || lowPowerMode) {
       setFlickerMultiplier(1.0);
       return;
     }
@@ -1406,11 +1349,11 @@ export default function App() {
       }, 1200);
       return () => clearInterval(interval);
     }
-  }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene, playerType]);
+  }, [ambilightPulseMode, isAmbientGlowActive, cinematicScene, playerType, isTvModeLayout, lowPowerMode]);
 
   // Dynamic Cinematic Scene Sequencer - automatically rotates scenes during playback
   useEffect(() => {
-    if (!isAmbientGlowActive || ambilightPulseMode !== "theater") {
+    if (!isAmbientGlowActive || ambilightPulseMode !== "theater" || isTvModeLayout || lowPowerMode) {
       return;
     }
 
@@ -1427,7 +1370,7 @@ export default function App() {
     return () => {
       clearInterval(cycleInterval);
     };
-  }, [ambilightPulseMode, isAmbientGlowActive]);
+  }, [ambilightPulseMode, isAmbientGlowActive, isTvModeLayout, lowPowerMode]);
 
   const triggerNativePromptEvent = async (promptEvent: any): Promise<"accepted" | "dismissed" | "error"> => {
     if (!promptEvent || typeof promptEvent.prompt !== "function") {
@@ -2013,7 +1956,6 @@ export default function App() {
   const [directAudioStreamUrl, setDirectAudioStreamUrl] = useState<string>("");
   const [isAudioStreamLoading, setIsAudioStreamLoading] = useState<boolean>(false);
   const [musicStreamError, setMusicStreamError] = useState<string>("");
-  const [tvPlayingMedia, setTvPlayingMedia] = useState<{ id: string; type: string; title: string; season?: number; episode?: number; imdb_id?: string | null } | null>(null);
   const lastProcessedCommandSeqRef = useRef<number>(0);
   const [tvBypassAuthGate, setTvBypassAuthGate] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -3193,18 +3135,6 @@ export default function App() {
     safeSetStorage("arena_tv_host_pin", freshPin);
     return freshPin;
   });
-  const [connectedTvRole, setConnectedTvRole] = useState<"remote" | "tv" | null>(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const role = params.get("role");
-      if (role === "tv" || role === "remote") return role;
-      if (isTvModeRequestedInUrl() || (isSmartTvBrowser() && !hasTvOptOut())) {
-        return "tv";
-      }
-    }
-    return null;
-  });
-  
   // Smart TV pairing modal toggle
   const [tvShowPairingModal, setTvShowPairingModal] = useState(false);
 
@@ -3473,6 +3403,15 @@ export default function App() {
             e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
           if (runSpatialDpadStep(dir, scope)) {
             e.preventDefault();
+            return;
+          }
+        }
+
+        if ((e.key === "Enter" || e.key === " ") && !isTypingField && targetTag !== "select") {
+          const cardEl = activeEl as HTMLElement | null;
+          if (cardEl && cardEl.tagName !== "BUTTON" && cardEl.tagName !== "A" && cardEl.classList.contains("poster-card-opt")) {
+            e.preventDefault();
+            cardEl.click();
             return;
           }
         }
@@ -4972,6 +4911,7 @@ export default function App() {
     };
 
     const pollTvSync = async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
         const idToken = await getValidIdToken(auth).catch(() => null);
         const headers: Record<string, string> = {};
@@ -5000,14 +4940,6 @@ export default function App() {
           }
 
           if (activeMedia) {
-            setTvPlayingMedia({
-              id: String(activeMedia.id),
-              type: activeMedia.type,
-              title: activeMedia.title,
-              season: activeMedia.season,
-              episode: activeMedia.episode,
-              imdb_id: activeMedia.imdb_id
-            });
             const mediaKey = `${activeMedia.type}-${activeMedia.id}-${activeMedia.season || 0}-${activeMedia.episode || 0}-${activeMedia.server || ""}-${activeMedia.url || ""}`;
             const isFreshMedia = lastSyncedMediaIdRef.current !== mediaKey;
 
@@ -5041,7 +4973,7 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
                 setIsStreamSuspended(playbackState === "paused");
                 setIsPlaying(playbackState !== "paused");
-                if (introAutoPlayEnabled && playbackState !== "paused") {
+                if (introAutoPlayEnabled && !isTvModeLayout && playbackState !== "paused") {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
@@ -5081,7 +5013,7 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
                 setIsStreamSuspended(playbackState === "paused");
                 setIsPlaying(playbackState !== "paused");
-                if (introAutoPlayEnabled && playbackState !== "paused") {
+                if (introAutoPlayEnabled && !isTvModeLayout && playbackState !== "paused") {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
@@ -5178,13 +5110,14 @@ export default function App() {
     };
 
     pollTvSync();
-    const intervalId = setInterval(pollTvSync, 1500);
+    const pollIntervalMs = isTvRemoteConnected || tvShowPairingModal ? 1500 : 2800;
+    const intervalId = setInterval(pollTvSync, pollIntervalMs);
 
     return () => {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [isTvConnected, tvPairCode, connectedTvRole, tvShowPairingModal, currentEmbedServer]);
+  }, [isTvConnected, tvPairCode, connectedTvRole, tvShowPairingModal, currentEmbedServer, isTvRemoteConnected, isTvModeLayout]);
 
   // Load initial content
   useEffect(() => {
@@ -5275,6 +5208,22 @@ export default function App() {
     const warmHeroPoolsQuietly = async () => {
       if (!isBootActive) return;
       try {
+        const isLowSpecTv = isTvModeLayout || isSmartTvBrowser();
+        if (isLowSpecTv) {
+          const cRes = await fetch("/api/cartoons/popular?page=1").then((r) => safeReadJson(r, {})).catch(() => ({}));
+          if (isBootActive && Array.isArray(cRes?.results)) {
+            startTransition(() => {
+              setCartoons((prev) => (prev.length === 0 ? cRes.results.filter((it: any) => !isAsianOrAnime(it)) : prev));
+            });
+          }
+          const tRes = await fetch("/api/tv/popular?page=1").then((r) => safeReadJson(r, {})).catch(() => ({}));
+          if (isBootActive && Array.isArray(tRes?.results)) {
+            startTransition(() => {
+              setTvShows((prev) => (prev.length === 0 ? tRes.results : prev));
+            });
+          }
+          return;
+        }
         const [cRes, tRes, aRes, kRes] = await Promise.allSettled([
           fetch("/api/cartoons/popular?page=1").then((r) => safeReadJson(r, {})),
           fetch("/api/tv/popular?page=1").then((r) => safeReadJson(r, {})),
@@ -5304,17 +5253,18 @@ export default function App() {
     const ric = (window as any).requestIdleCallback;
     let idleWarmupId: number | null = null;
     let fallbackWarmupTimer: ReturnType<typeof setTimeout> | null = null;
-    if (typeof ric === "function") {
+    const isTvStartup = isTvModeLayout || isSmartTvBrowser();
+    if (typeof ric === "function" && !isTvStartup) {
       idleWarmupId = ric(() => { warmHeroPoolsQuietly(); }, { timeout: 2400 });
     } else {
-      fallbackWarmupTimer = setTimeout(() => { warmHeroPoolsQuietly(); }, 1800);
+      fallbackWarmupTimer = setTimeout(() => { warmHeroPoolsQuietly(); }, isTvStartup ? 4500 : 1800);
     }
 
     const deferredExtrasTimer = setTimeout(() => {
       if (!isBootActive) return;
-      fetchUpcomingMovies();
+      if (!isTvStartup) fetchUpcomingMovies();
       fetchStreamServerHealth(false);
-    }, 5500);
+    }, isTvStartup ? 7000 : 5500);
 
     return () => {
       isBootActive = false;
@@ -6272,7 +6222,6 @@ export default function App() {
           setComingSoonQuery(cleanText);
           setSearchQuery(cleanText);
         } else if (target === "tv") {
-          setTvSearchQuery(cleanText);
           setSearchQuery(cleanText);
         } else if (target === "channels" || target === "arena_tv") {
           setChannelsSearch(cleanText);
@@ -6677,6 +6626,13 @@ export default function App() {
 
     // Immediately launch player with TMDB ID without waiting for asynchronous network round-trips
     const embedUrl = getEmbedIframeUrl(server, "movie", movie.id);
+    setIsStreamSuspended(false);
+    if (isTvModeLayout) {
+      setIsAdShieldLocked(false);
+      if (Object.keys(streamServerHealth).length === 0) {
+        void fetchStreamServerHealth(false);
+      }
+    }
     setIsSandboxMirrorActive(false);
     setSandboxGuardDismissed(false);
     setActivePlayerTitle(movie.title);
@@ -6688,7 +6644,7 @@ export default function App() {
     setIsPlaying(true);
     setPlayingMovieImdbId(resolvedImdbId);
 
-    if (introAutoPlayEnabled) {
+    if (introAutoPlayEnabled && !isTvModeLayout) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -6714,10 +6670,14 @@ export default function App() {
       setTimeout(() => setCastActiveNotification(""), 3000);
     }
     
-    // Smooth scroll to top of viewport to immediately focus the media theatre player canvas
+    // Scroll to top of viewport to immediately focus the media theatre player canvas
     setTimeout(() => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }, 100);
+      try {
+        window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }, 80);
 
     // Non-blocking background fetch for supplemental metadata if not cached yet
     if (!resolvedImdbId) {
@@ -6750,6 +6710,13 @@ export default function App() {
 
     const embedUrl = getEmbedIframeUrl(server, "tv", playId, safeSeason, safeEpisode);
 
+    setIsStreamSuspended(false);
+    if (isTvModeLayout) {
+      setIsAdShieldLocked(false);
+      if (Object.keys(streamServerHealth).length === 0) {
+        void fetchStreamServerHealth(false);
+      }
+    }
     setIsSandboxMirrorActive(false);
     setSandboxGuardDismissed(false);
     setPlayerType("tv");
@@ -6759,7 +6726,7 @@ export default function App() {
     setSelectedSeason(safeSeason);
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
-    if (introAutoPlayEnabled) {
+    if (introAutoPlayEnabled && !isTvModeLayout) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -6830,10 +6797,14 @@ export default function App() {
       setTimeout(() => setCastActiveNotification(""), 3000);
     }
 
-    // Smooth scroll to top of viewport to immediately focus the media theatre player canvas
+    // Scroll to top of viewport to immediately focus the media theatre player canvas
     setTimeout(() => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }, 100);
+      try {
+        window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+    }, 80);
   };
 
   const getEmbedIframeUrl = (
@@ -7093,68 +7064,6 @@ export default function App() {
     ]);
   };
 
-  const handleTvChangeServer = (server: string) => {
-    setCurrentEmbedServer(server as any);
-    
-    // Find the currently active title playing detail either from standard states or synced remote states
-    let activeId = "";
-    let activeType = "movie";
-    let isTvShow = false;
-
-    if (tvPlayingMedia) {
-      activeId = tvPlayingMedia.imdb_id || tvPlayingMedia.id;
-      activeType = tvPlayingMedia.type;
-      isTvShow = tvPlayingMedia.type === "tv";
-    } else if (playerType === "movie" && (selectedMovie || playingMovie)) {
-      activeId = playingMovieImdbId || (selectedMovie as any)?.imdb_id || (playingMovie as any)?.imdb_id || String(selectedMovie?.id || playingMovie?.id);
-      activeType = "movie";
-    } else if (playerType === "tv" && (selectedTvShow || playingTvShow)) {
-      const activeShow = selectedTvShow || playingTvShow;
-      activeId = String(activeShow?.id);
-      activeType = "tv";
-      isTvShow = true;
-    }
-
-    if (!activeId) return;
-
-    let embedUrl = "";
-    const startVal = localElapsedSecondsRef.current || 0;
-
-    if (!isTvShow) {
-      embedUrl = getEmbedIframeUrl(server, "movie", activeId);
-    } else {
-      const s = tvPlayingMedia?.season || selectedSeason || 1;
-      const e = tvPlayingMedia?.episode || selectedEpisode || 1;
-      const playId = activeId === "82452" ? "tt8242022" : activeId;
-      embedUrl = getEmbedIframeUrl(server, "tv", playId, s, e);
-    }
-
-    if (startVal > 0) {
-      embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
-    }
-
-    setActivePlayerUrl(embedUrl);
-
-    if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
-      const s = tvPlayingMedia?.season || selectedSeason || 1;
-      const e = tvPlayingMedia?.episode || selectedEpisode || 1;
-      sendRemoteAction({
-        media: {
-          id: activeId,
-          type: activeType,
-          title: activePlayerTitle,
-          season: isTvShow ? s : undefined,
-          episode: isTvShow ? e : undefined,
-          server
-        },
-        playbackState: "playing",
-        currentTime: startVal,
-        command: "server"
-      });
-      setCastActiveNotification(`Switching remote TV Server to ${server.toUpperCase()}...`);
-      setTimeout(() => setCastActiveNotification(""), 3000);
-    }
-  };
 
   // Helper to strip YouTube URLs down to raw 11-char video IDs
   const cleanYoutubeId = (raw: string | undefined | null): string => {
@@ -7196,11 +7105,13 @@ export default function App() {
     setSelectedMovie(null);
     setSelectedTvShow(null);
     setSelectedLocalMovie(localMovie);
+    setIsStreamSuspended(false);
+    if (isTvModeLayout) setIsAdShieldLocked(false);
     setPlayerType("local");
     setActivePlayerTitle(localMovie.title);
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
-    if (introAutoPlayEnabled) {
+    if (introAutoPlayEnabled && !isTvModeLayout) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -7224,13 +7135,17 @@ export default function App() {
 
     // Auto-scroll to focus theatre stage player canvas immediately
     setTimeout(() => {
-      const stage = document.getElementById("theatre-stage");
-      if (stage) {
-        stage.scrollIntoView({ behavior: "smooth", block: "start" });
-      } else {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+      try {
+        const stage = document.getElementById("theatre-stage");
+        if (stage) {
+          stage.scrollIntoView({ behavior: isTvModeLayout ? "auto" : "smooth", block: "start" });
+        } else {
+          window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" });
+        }
+      } catch {
+        window.scrollTo(0, 0);
       }
-    }, 100);
+    }, 80);
   };
 
   // Switch music player server or fallback engine (bypasses Error 153 copyright blocks)
@@ -8341,8 +8256,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
   }, []);
 
   const slideBackdropSize = useMemo(
-    () => (isMobileDevice() ? (isDataSaver ? "w500" : "w780") : "w1280"),
-    [isDataSaver]
+    () => (isMobileDevice() || isTvModeLayout ? (isDataSaver ? "w500" : "w780") : "w1280"),
+    [isDataSaver, isTvModeLayout]
   );
 
   const orderedMatches = useMemo(() => {
@@ -9018,11 +8933,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
     );
   }
 
-  const isTvModeLayout = connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
-
   return (
     <div id="arena-hub-container" className={`min-h-screen bg-[#0a0f18] text-white flex flex-col font-sans select-none antialiased relative ${isTvModeLayout ? "tv-mode-active" : ""}`}>
-      {/* Gentle 3D Perspective Falling Snow (Auto-pauses whenever ANY film, TV series, Live TV, Watch Party, Sports, or Wildlife video is playing) */}
+      {/* Gentle 3D Perspective Falling Snow (Auto-pauses whenever ANY film, TV series, Live TV, Watch Party, Sports, or Wildlife video is playing, or in Smart TV mode) */}
       {!(
         playerType ||
         Boolean(activeTab === "channels" && activeChannel) ||
@@ -9032,7 +8945,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         activeTab === "arena_tv" ||
         activeTab === "j_kids" ||
         lowPowerMode ||
-        isDataSaver
+        isDataSaver ||
+        isTvModeLayout
       ) && (
         <Suspense fallback={null}>
           <ChristmasSnowOverlay paused={false} />
@@ -9040,7 +8954,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       )}
       
       {/* 🏝️ / 💿 DYNAMIC ISLAND (Guest/Signed-out) & ROTATING TRACK DISC (Signed-in) */}
-      {isMusicDockReady && (
+      {isMusicDockReady && (!isTvModeLayout || playerType === "music") && (
         <Suspense fallback={null}>
           <DynamicIslandMusicPlayer 
             isMovieStreaming={Boolean(playerType)} 
@@ -9887,7 +9801,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               ) : (
                 <>
                   {/* 🎬 Movie Arena Signature Intro Animation */}
-                  {showArenaIntro && (
+                  {showArenaIntro && !isTvModeLayout && (
                     <ArenaIntroAnimation
                       key={introPlaySeq}
                       title={activePlayerTitle}
@@ -10023,7 +9937,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               )}
 
               {/* Secure Ad Shield overlay blocking accidental popup ads when locked */}
-              {isAdShieldLocked && (
+              {isAdShieldLocked && !isTvModeLayout && (
                 <div 
                   className="absolute inset-0 bg-white/[0.01] flex items-start justify-end p-3 cursor-pointer z-10"
                   onClick={() => {
@@ -10289,21 +10203,88 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <span>Next Server</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setIsAdShieldLocked(prev => !prev)}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        isAdShieldLocked
-                          ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
-                          : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-200"
-                      }`}
-                    >
-                      <Shield className="w-3.5 h-3.5" />
-                      <span>{isAdShieldLocked ? "Lock: ON" : "Lock Touches"}</span>
-                    </button>
+                    {!isTvModeLayout && (
+                      <button
+                        type="button"
+                        onClick={() => setIsAdShieldLocked(prev => !prev)}
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          isAdShieldLocked
+                            ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+                            : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-200"
+                        }`}
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>{isAdShieldLocked ? "Lock: ON" : "Lock Touches"}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* Instant TV / Browser Stream Recovery Strip */}
+              {(playerType === "movie" || playerType === "tv") && (
+                <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-zinc-400">
+                      Video blank or stuck?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAutoFixCurrentStream}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>Switch Best Server</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleActivateSandboxMirror}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                        isSandboxMirrorActive
+                          ? "bg-sky-500 text-black border-sky-400"
+                          : "bg-white/5 hover:bg-white/10 text-sky-300 border-sky-500/35"
+                      }`}
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>Play Built-in Mirror</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReloadCurrentStream}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-zinc-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Reload</span>
+                    </button>
+                  </div>
+
+                  {isTvModeLayout && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {STREAMING_SERVERS.map((srv, idx) => {
+                        const isActive = normalizeServerId(currentEmbedServer) === srv.id && !isSandboxMirrorActive;
+                        const statusInfo = getServerStatusInfo(srv.id);
+                        return (
+                          <button
+                            key={srv.id}
+                            type="button"
+                            onClick={() => updateEmbedServer(srv.id)}
+                            className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                              isActive
+                                ? "bg-sky-500 text-black border-sky-400"
+                                : statusInfo && !statusInfo.ok
+                                  ? "bg-red-950/30 border-red-500/30 text-zinc-400"
+                                  : "bg-white/5 hover:bg-white/10 border-white/15 text-zinc-200"
+                            }`}
+                            title={`${srv.label}: ${srv.name}`}
+                          >
+                            S{idx + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Clean Segmented Tabs Strip to access all advanced player features without clutter */}
               <div className="pt-2 border-t border-white/10 flex items-center gap-2 overflow-x-auto pb-1">
@@ -12872,6 +12853,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 onPoolCycle={handleHeroPoolCycle}
                 slideBackdropSize={slideBackdropSize}
                 isDataSaver={isDataSaver}
+                isTvMode={isTvModeLayout}
               />
             )}
 
@@ -13339,6 +13321,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         return (
                         <div
                           key={`movie-fallback-tv-${show.id}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectTvShow(show)}
                           className="poster-card-opt group bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
@@ -13554,6 +13538,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                     <div
                       key={`search-tv-also-${show.id}`}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleSelectTvShow(show)}
                       className="poster-card-opt group bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                     >
@@ -13829,6 +13815,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={item.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (isTvShow) {
                             setActiveTab("tv");
@@ -14087,6 +14075,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={anime.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (isTvShow) {
                             setActiveTab("tv");
@@ -14321,6 +14311,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={item.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (isTvShow) {
                             setActiveTab("tv");
@@ -14499,6 +14491,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={item.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           setActiveTab("tv");
                           handleSelectTvShow(item);
@@ -14667,6 +14661,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={item.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleSelectMovie(item)}
                         className="poster-card-opt group bg-neutral-950 border border-white/5 rounded-xl overflow-hidden cursor-pointer hover:border-sky-500/35 hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                       >
@@ -14910,6 +14906,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={item.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (isTvShow) {
                             setActiveTab("tv");
@@ -15355,6 +15353,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         return (
                         <div
                           key={`tv-fallback-movie-${movie.id}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectMovie(movie)}
                           className="poster-card-opt group bg-neutral-950 border border-sky-500/20 hover:border-sky-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
@@ -15407,6 +15407,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     return (
                       <div 
                         key={show.id} 
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           handleSelectTvShow(show);
                         }}
@@ -15512,6 +15514,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         return (
                         <div
                           key={`search-movie-also-${movie.id}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectMovie(movie)}
                           className="poster-card-opt group bg-neutral-950 border border-sky-500/20 hover:border-sky-400 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
                         >
@@ -18417,11 +18421,12 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="flex items-center gap-2">
                   {/* PLAY FULL MOVIE BUTTON */}
                   <button 
+                    data-tv-autofocus="true"
                     onClick={() => {
                       handlePlayMovie(selectedMovie);
                       setSelectedMovie(null);
                     }}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none"
+                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
                   >
                     <Play className="w-4 h-4 fill-white" />
                     <span>Watch Full Movie 🍿</span>
@@ -18889,6 +18894,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="flex items-center gap-2">
                   {/* PLAY SELECTED EPISODE BUTTON */}
                   <button 
+                    data-tv-autofocus="true"
                     onClick={() => {
                       handlePlayTvEpisode(selectedTvShow.id, selectedTvShow.name || selectedTvShow.title, selectedSeason, selectedEpisode);
                       setPlayingTvShow(selectedTvShow);
@@ -18896,7 +18902,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       setSelectedTvShow(null);
                       setTvDetails(null);
                     }}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0 animate-pulse hover:animate-none"
+                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
                   >
                     <Play className="w-4 h-4 fill-white" />
                     <span>Play S{selectedSeason} E{selectedEpisode} 🍿</span>
@@ -22031,6 +22037,84 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             ownerEmail="mutinditechnologies@gmail.com"
           />
         </Suspense>
+      )}
+
+      {/* 📺 SMART TV PHONE PAIRING MODAL */}
+      {tvShowPairingModal && (
+        <div
+          id="tv-pairing-modal"
+          className="fixed inset-0 z-[99990] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setTvShowPairingModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-[#0b101b] border border-sky-500/40 rounded-3xl p-6 shadow-2xl space-y-5 text-center relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setTvShowPairingModal(false)}
+              className="absolute top-4 right-4 p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white cursor-pointer"
+              aria-label="Close pairing dialog"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold">
+                <Tv className="w-4 h-4" />
+                <span>{isTvRemoteConnected ? "Phone Remote Connected" : "Pair Your Phone Remote"}</span>
+              </div>
+              <h3 className="text-xl font-display font-bold text-white pt-1">
+                Control This TV From Your Phone
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Scan the QR code with your phone camera, or open Watch on TV on your phone and enter this PIN:
+              </p>
+            </div>
+
+            <div className="bg-[#060911] border border-sky-500/30 rounded-2xl p-4 space-y-3">
+              <div className="text-4xl font-mono font-black tracking-[0.28em] text-sky-400 select-all">
+                {tvPairCode || "------"}
+              </div>
+              {tvPairCode && (
+                <div className="flex justify-center">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`${getSharedOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`)}`}
+                    alt={`QR code for PIN ${tvPairCode}`}
+                    className="w-40 h-40 rounded-xl bg-white p-2 border border-white/20"
+                  />
+                </div>
+              )}
+              <p className="text-[11px] text-zinc-400 font-mono break-all">
+                {`${getSharedOrigin()}/?pair=${tvPairCode}`}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                data-tv-autofocus="true"
+                onClick={async () => {
+                  const pairLink = `${getSharedOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`;
+                  const ok = await safeCopyText(pairLink);
+                  if (ok) {
+                    showToast("Phone pairing link copied!", "success");
+                  }
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs cursor-pointer"
+              >
+                Copy Pairing Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setTvShowPairingModal(false)}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs cursor-pointer"
+              >
+                Keep Watching on TV
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Non-blocking Floating Toast Notifications */}

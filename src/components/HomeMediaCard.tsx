@@ -52,8 +52,17 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={displayTitle}
       onClick={() => onSelect(movie)}
-      className="poster-card-opt group bg-[#101826] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-cyan-400/60 sm:hover:scale-[1.02] sm:hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(movie);
+        }
+      }}
+      className="poster-card-opt group bg-[#101826] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-cyan-400/60 sm:hover:scale-[1.02] sm:hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between focus:outline-none"
     >
       <div className="relative aspect-[2/3] bg-[#0a0f18]" style={getPosterFallbackGradient(displayTitle)}>
         <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-slate-200 pointer-events-none">

@@ -142,7 +142,7 @@ export function runSpatialDpadStep(
       candidates.find((el) => el.getAttribute("data-tv-autofocus") === "true") || candidates[0];
     preferred.focus({ preventScroll: false });
     try {
-      preferred.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      preferred.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
     } catch {
       preferred.scrollIntoView(false);
     }
@@ -204,7 +204,7 @@ export function runSpatialDpadStep(
   if (bestEl) {
     bestEl.focus({ preventScroll: false });
     try {
-      bestEl.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      bestEl.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
     } catch {
       bestEl.scrollIntoView(false);
     }
