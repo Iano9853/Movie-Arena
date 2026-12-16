@@ -22,6 +22,8 @@ import {
   getFallbackSearch,
   getFallbackDetails,
   getFallbackSeasonEpisodes,
+  resolveTmdbIdForMedia,
+  isNumericTmdbId,
   metahubPoster,
   metahubBackdrop
 } from "./server/catalogFallback";
@@ -4670,7 +4672,7 @@ app.get("/api/movies/search", async (req, res) => {
              (qLower.includes("ecstasy") && titleLower.includes("ecstasy")) ||
              (qLower.includes("ectasy") && titleLower.includes("ecstasy")) ||
              (qLower.includes("faking") && titleLower.includes("faking")) ||
-             ("spider-man brand new day".includes(qLower)) || 
+             (qLower.length >= 6 && "spider-man brand new day".includes(qLower) && titleLower.includes("brand new day")) || 
              (qLower.includes("spiderman") && titleLower.includes("spider"));
     });
 
@@ -5466,16 +5468,45 @@ app.get("/api/movies/details/:id", async (req, res) => {
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title details unavailable", media_type: "movie" });
     }
-    const response = await fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
+    let resolvedLookupId = id;
+    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : undefined;
+    if (!isNumericTmdbId(id)) {
+      if (resolvedImdbForLookup) {
+        try {
+          const findRes = await fetch(`https://api.themoviedb.org/3/find/${encodeURIComponent(resolvedImdbForLookup)}?api_key=${TMDB_API_KEY_RESOLVED}&external_source=imdb_id`);
+          if (findRes.ok) {
+            const findData = await findRes.json();
+            const foundMovie = findData?.movie_results?.[0];
+            const foundTv = findData?.tv_results?.[0];
+            if (foundMovie?.id) {
+              resolvedLookupId = String(foundMovie.id);
+            } else if (foundTv?.id) {
+              const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${foundTv.id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
+              if (tvRes.ok) {
+                const tvData = await tvRes.json();
+                if (tvData && (tvData.name || tvData.title) && tvData.status_code !== 34) {
+                  return res.json({ configured: true, media_type: "tv", tmdb_id: Number(tvData.id) || undefined, imdb_id: tvData.external_ids?.imdb_id || resolvedImdbForLookup, ...tvData });
+                }
+              }
+            }
+          }
+        } catch {}
+      } else {
+        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "movie" });
+        if (resolved.tmdbId) resolvedLookupId = String(resolved.tmdbId);
+      }
+    }
+
+    const response = await fetch(`https://api.themoviedb.org/3/movie/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
     const data = await response.json();
     
     // If TMDB returns 404 (status_code 34) or missing title, automatically fallback to TV endpoint
     if (!response.ok || data.status_code === 34 || (!data.title && data.name)) {
-      const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
+      const tvRes = await fetch(`https://api.themoviedb.org/3/tv/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
       if (tvRes.ok) {
         const tvData = await tvRes.json();
         if (tvData && (tvData.name || tvData.title) && tvData.status_code !== 34) {
-          return res.json({ configured: true, media_type: "tv", ...tvData });
+          return res.json({ configured: true, media_type: "tv", tmdb_id: Number(tvData.id) || undefined, imdb_id: tvData.external_ids?.imdb_id || resolvedImdbForLookup, ...tvData });
         }
       }
       const fb = await getFallbackDetails(id, "movie");
@@ -5483,7 +5514,13 @@ app.get("/api/movies/details/:id", async (req, res) => {
       return res.status(404).json({ error: "Title not found", status_code: 34 });
     }
     
-    return res.json({ configured: true, ...data, media_type: "movie" });
+    return res.json({
+      configured: true,
+      ...data,
+      tmdb_id: isNumericTmdbId(data.id) ? Number(data.id) : undefined,
+      imdb_id: data.imdb_id || resolvedImdbForLookup,
+      media_type: "movie"
+    });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
     const fb = await getFallbackDetails(id, "movie");
@@ -5501,16 +5538,45 @@ app.get("/api/tv/details/:id", async (req, res) => {
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title details unavailable" });
     }
-    const response = await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
+    let resolvedLookupId = id;
+    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : undefined;
+    if (!isNumericTmdbId(id)) {
+      if (resolvedImdbForLookup) {
+        try {
+          const findRes = await fetch(`https://api.themoviedb.org/3/find/${encodeURIComponent(resolvedImdbForLookup)}?api_key=${TMDB_API_KEY_RESOLVED}&external_source=imdb_id`);
+          if (findRes.ok) {
+            const findData = await findRes.json();
+            const foundTv = findData?.tv_results?.[0];
+            const foundMovie = findData?.movie_results?.[0];
+            if (foundTv?.id) {
+              resolvedLookupId = String(foundTv.id);
+            } else if (foundMovie?.id) {
+              const movieRes = await fetch(`https://api.themoviedb.org/3/movie/${foundMovie.id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
+              if (movieRes.ok) {
+                const movieData = await movieRes.json();
+                if (movieData && (movieData.title || movieData.name)) {
+                  return res.json({ configured: true, media_type: "movie", tmdb_id: Number(movieData.id) || undefined, imdb_id: movieData.imdb_id || resolvedImdbForLookup, ...movieData });
+                }
+              }
+            }
+          }
+        } catch {}
+      } else {
+        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "tv" });
+        if (resolved.tmdbId) resolvedLookupId = String(resolved.tmdbId);
+      }
+    }
+
+    const response = await fetch(`https://api.themoviedb.org/3/tv/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
     const data = await response.json();
 
     // If TV endpoint fails or returns 404, fallback to movie endpoint
     if (!response.ok || data.status_code === 34 || (!data.name && !data.title)) {
-      const movieRes = await fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
+      const movieRes = await fetch(`https://api.themoviedb.org/3/movie/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
       if (movieRes.ok) {
         const movieData = await movieRes.json();
         if (movieData && (movieData.title || movieData.name)) {
-          return res.json({ configured: true, media_type: "movie", ...movieData });
+          return res.json({ configured: true, media_type: "movie", tmdb_id: Number(movieData.id) || undefined, imdb_id: movieData.imdb_id || resolvedImdbForLookup, ...movieData });
         }
       }
       const fb = await getFallbackDetails(id, "tv");
@@ -5600,12 +5666,82 @@ app.get("/api/tv/details/:id", async (req, res) => {
       }
     }
     
-    return res.json({ configured: true, media_type: "tv", ...data });
+    return res.json({
+      configured: true,
+      media_type: "tv",
+      tmdb_id: isNumericTmdbId(data.id) ? Number(data.id) : undefined,
+      imdb_id: data.external_ids?.imdb_id || resolvedImdbForLookup,
+      ...data
+    });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
     const fb = await getFallbackDetails(id, "tv");
     if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
+  }
+});
+
+// Resolve any IMDb / TVMaze / AniList / slug / title reference into a canonical numeric TMDB ID
+app.get("/api/media/resolve-tmdb", async (req, res) => {
+  const id = String(req.query.id || "").trim();
+  const imdbId = String(req.query.imdb_id || "").trim();
+  const title = String(req.query.title || "").trim();
+  const rawType = String(req.query.type || "movie").toLowerCase();
+  const mediaType: "movie" | "tv" = rawType === "tv" ? "tv" : "movie";
+
+  try {
+    if (isNumericTmdbId(id) && id !== "1002" && id !== "121") {
+      return res.json({ ok: true, tmdbId: Number(id), imdbId: imdbId || null, mediaType });
+    }
+
+    if (isTMDBConfigured()) {
+      const lookupImdb = imdbId || (/^tt\d+$/i.test(id) ? id : "");
+      if (lookupImdb) {
+        const findRes = await fetch(`https://api.themoviedb.org/3/find/${encodeURIComponent(lookupImdb)}?api_key=${TMDB_API_KEY_RESOLVED}&external_source=imdb_id`);
+        if (findRes.ok) {
+          const fd = await findRes.json();
+          const hit = mediaType === "tv"
+            ? (fd?.tv_results?.[0] || fd?.movie_results?.[0])
+            : (fd?.movie_results?.[0] || fd?.tv_results?.[0]);
+          if (hit?.id && isNumericTmdbId(hit.id)) {
+            return res.json({
+              ok: true,
+              tmdbId: Number(hit.id),
+              imdbId: lookupImdb,
+              mediaType: fd?.tv_results?.[0]?.id === hit.id ? "tv" : "movie"
+            });
+          }
+        }
+      }
+
+      if (title) {
+        const searchEndpoint = mediaType === "tv" ? "tv" : "movie";
+        const sRes = await fetch(`https://api.themoviedb.org/3/search/${searchEndpoint}?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(title)}&language=en-US&page=1`);
+        if (sRes.ok) {
+          const sd = await sRes.json();
+          const first = sd?.results?.[0];
+          if (first?.id && isNumericTmdbId(first.id)) {
+            return res.json({ ok: true, tmdbId: Number(first.id), imdbId: imdbId || null, mediaType });
+          }
+        }
+      }
+    }
+
+    const resolved = await resolveTmdbIdForMedia({
+      id,
+      imdbId: imdbId || undefined,
+      title: title || undefined,
+      mediaType
+    });
+    return res.json({
+      ok: Boolean(resolved.tmdbId),
+      tmdbId: resolved.tmdbId,
+      imdbId: resolved.imdbId,
+      mediaType: resolved.mediaType
+    });
+  } catch (err: any) {
+    console.error("[Resolve TMDB Error]:", err?.message || err);
+    return res.json({ ok: false, tmdbId: null, imdbId: imdbId || null, mediaType });
   }
 });
 
@@ -6868,12 +7004,13 @@ app.get("/api/movies/sandbox-fallback", async (req, res) => {
     const bestTrailer = (Array.isArray(trailerYt) ? trailerYt : []).find((v: any) => v?.id && matchesTitle(String(v.title || ""))) || (Array.isArray(trailerYt) ? trailerYt[0] : null);
 
     const payload = {
-      success: Boolean(longYt || longDm || bestTrailer),
+      success: Boolean(longYt || longDm),
       isFullFeature: Boolean(longYt || longDm),
-      youtubeId: longYt?.id || bestTrailer?.id || null,
-      youtubeTitle: longYt?.title || bestTrailer?.title || null,
+      youtubeId: longYt?.id || null,
+      youtubeTitle: longYt?.title || null,
       dailymotionId: longDm?.id || null,
-      dailymotionTitle: longDm?.title || null
+      dailymotionTitle: longDm?.title || null,
+      trailerYoutubeId: bestTrailer?.id || null
     };
     if (payload.success) {
       sandboxMovieFallbackCache.set(cacheKey, { data: payload, ts: Date.now() });

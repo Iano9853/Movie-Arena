@@ -1,23 +1,56 @@
 export type DpadDirection = "up" | "down" | "left" | "right";
 
 const SMART_TV_UA_REGEX =
-  /SmartTV|SMART-TV|Tizen|Web0S|webOS|NetCast|VIDAA|Hisense|BRAVIA|GoogleTV|Android TV|MIBOX|SHIELD|\bAFT[A-Z0-9]+\b|Silk\/|Roku|AppleTV|CrKey|Xbox|PlayStation|HbbTV|Viera|Philips|Opera TV|Aquos|TV Bro|BrowseHere/i;
+  /SmartTV|SMART-TV|Smart-TV|Linux;\s*Tizen|Tizen|Web0S|webOS|NetCast|VIDAA|Hisense|BRAVIA|GoogleTV|Android TV|MIBOX|SHIELD|\bAFT[A-Z0-9]+\b|Silk\/|Roku|AppleTV|CrKey|Xbox|PlayStation|HbbTV|Viera|Philips|Opera TV|Aquos|TV Bro|BrowseHere|Foxxum|Seraphic|Sraf|Zeasn|WhaleTV|Whale OS|TitanOS|Cobalt|Leanback|PANASONIC|Sony|Toshiba|FireTV|KAIOS/i;
 
 const TV_OPT_OUT_KEY = "arena_tv_opt_out";
+const TV_FORCE_KEY = "arena_tv_force_mode";
+
+export function hasTvForceMode(): boolean {
+  try {
+    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+      return window.localStorage.getItem(TV_FORCE_KEY) === "1";
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return false;
+}
+
+export function setTvForceMode(force: boolean): void {
+  try {
+    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+      if (force) {
+        window.localStorage.setItem(TV_FORCE_KEY, "1");
+        if (typeof window.sessionStorage !== "undefined") {
+          window.sessionStorage.removeItem(TV_OPT_OUT_KEY);
+        }
+      } else {
+        window.localStorage.removeItem(TV_FORCE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 export function isSmartTvBrowser(): boolean {
   if (typeof window === "undefined" || typeof navigator === "undefined") return false;
   try {
+    if (hasTvForceMode()) return true;
     const ua = navigator.userAgent || "";
     if (SMART_TV_UA_REGEX.test(ua)) return true;
     const navAny = navigator as any;
     const winAny = window as any;
-    if (navAny.tizen || winAny.tizen || winAny.webOS || winAny.webOSSystem) {
+    if (navAny.tizen || winAny.tizen || winAny.webOS || winAny.webOSSystem || winAny.PalmServiceBridge || winAny.__hisense__) {
       return true;
     }
-    if (/Android/i.test(ua) && !/Mobile/i.test(ua) && typeof window.innerWidth === "number" && window.innerWidth >= 1200) {
-      // Android tablet vs Android TV fallback: only treat as TV when user didn't have touch points
-      if ((navigator.maxTouchPoints || 0) === 0) return true;
+    const maxTouch = navigator.maxTouchPoints || 0;
+    if (/Android/i.test(ua) && !/Mobile/i.test(ua) && typeof window.innerWidth === "number" && window.innerWidth >= 900 && maxTouch === 0) {
+      return true;
+    }
+    if (/Linux/i.test(ua) && !/Mobile/i.test(ua) && maxTouch === 0 && typeof window.screen !== "undefined" && window.screen.width >= 1280 && /TV|BRAVIA|AFT|SHIELD/i.test(ua)) {
+      return true;
     }
   } catch {
     // Ignore restricted environment properties

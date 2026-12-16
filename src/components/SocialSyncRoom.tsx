@@ -1623,7 +1623,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                                       episode: 1
                                     })
                                   }
-                                  className="bg-transparent text-xs font-semibold text-zinc-200 px-2 py-1.5 focus:outline-none cursor-pointer"
+                                  className="bg-[#0d1018] text-xs font-semibold text-zinc-200 px-2 py-1.5 rounded-lg focus:outline-none cursor-pointer"
                                 >
                                   {tvSeasons.map((s) => (
                                     <option key={s.season_number} value={s.season_number} className="bg-[#0d1018]">

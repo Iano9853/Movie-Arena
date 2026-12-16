@@ -28,6 +28,28 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
+html:not(.light-theme) {
+  color-scheme: dark;
+}
+
+select,
+select option,
+input,
+textarea {
+  color-scheme: dark;
+}
+
+select {
+  background-color: #101826;
+  color: #f8fafc;
+}
+
+select option,
+select optgroup {
+  background-color: #0a0f18;
+  color: #f8fafc;
+}
+
 #root {
   min-height: 100vh;
   min-height: 100dvh;
@@ -265,42 +287,89 @@ button, a, [role="button"] {
 }
 
 /* Adapt poster grids & card sizing for Smart TV screens (540p, 720p, 1080p, 4K) so cards aren't oversized */
+.tv-mode-active {
+  overflow-x: hidden !important;
+}
+
 .tv-mode-active .max-w-7xl {
   max-width: 100% !important;
   padding-left: 1rem !important;
   padding-right: 1rem !important;
 }
 
-@media (min-width: 640px) {
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+.tv-mode-active .poster-card-opt {
+  border-radius: 0.65rem !important;
+  max-width: 240px !important;
+  width: 100% !important;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.tv-mode-active .arena-poster-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 0.6rem !important;
+}
+
+@media (min-width: 560px) {
+  .tv-mode-active .arena-poster-grid,
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
+  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
+  .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 0.65rem !important;
+  }
+  .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.7rem !important;
   }
 }
 
-@media (min-width: 900px) {
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+@media (min-width: 760px) {
+  .tv-mode-active .arena-poster-grid,
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
+  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
+  .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 0.7rem !important;
+  }
+  .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
+  }
+}
+
+@media (min-width: 1020px) {
+  .tv-mode-active .arena-poster-grid,
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
+  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"] {
     grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     gap: 0.75rem !important;
   }
 }
 
-@media (min-width: 1180px) {
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+@media (min-width: 1320px) {
+  .tv-mode-active .arena-poster-grid,
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
+  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"] {
     grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    gap: 0.75rem !important;
-  }
-}
-
-@media (min-width: 1480px) {
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     gap: 0.85rem !important;
   }
 }
 
-.tv-mode-active .poster-card-opt {
-  border-radius: 0.65rem !important;
+@media (min-width: 1680px) {
+  .tv-mode-active .arena-poster-grid,
+  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    gap: 0.9rem !important;
+  }
+}
+
+/* Even outside explicit TV detection, never let poster cards blow up to full width on big TVs */
+@media (min-width: 640px) {
+  .poster-card-opt {
+    max-width: 260px;
+  }
 }
 
 .tv-mode-active .poster-card-opt > div:last-child {
@@ -308,30 +377,57 @@ button, a, [role="button"] {
 }
 
 .tv-mode-active .poster-card-opt h4 {
-  font-size: 0.72rem !important;
+  font-size: 0.74rem !important;
   line-height: 1.2 !important;
 }
 
 .tv-mode-active .tv-hero-banner {
-  min-height: 200px !important;
-  max-height: 270px !important;
+  min-height: 170px !important;
+  max-height: 235px !important;
 }
 
-/* Fallback heights for older Smart TV browsers that do not support CSS aspect-ratio */
-@supports not (aspect-ratio: 16 / 9) {
+/* Force dark button defaults when TV browsers drop modern color-mix backgrounds */
+.tv-mode-active button,
+.tv-mode-active select {
+  color-scheme: dark;
+}
+
+/* Fallback box proportions for older Smart TV browsers that do not support CSS aspect-ratio */
+@supports not (aspect-ratio: 2 / 3) {
   .aspect-video {
-    min-height: 300px;
-    height: 48vw;
-    max-height: 76vh;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-bottom: 56.25% !important;
+    position: relative !important;
   }
-  .aspect-\[2\/3\] {
-    min-height: 200px;
+  .aspect-\[2\/3\],
+  .arena-poster-box {
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-bottom: 145% !important;
+    position: relative !important;
+    overflow: hidden !important;
+  }
+  .aspect-\[2\/3\] > img,
+  .arena-poster-box > img {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
   }
   .aspect-\[16\/10\] {
-    min-height: 140px;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-bottom: 62.5% !important;
+    position: relative !important;
   }
   .aspect-square {
-    min-height: 120px;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-bottom: 100% !important;
+    position: relative !important;
   }
 }
 
@@ -340,20 +436,20 @@ button, a, [role="button"] {
 }
 
 .tv-mode-active .tv-player-stage-box {
-  min-height: 300px;
-  height: 66vh;
-  max-height: 74vh;
+  min-height: 280px;
+  height: 62vh;
+  max-height: 70vh;
 }
 
 @media (min-width: 640px) {
   .tv-player-stage-box {
-    min-height: 380px;
+    min-height: 360px;
   }
 }
 
 @media (min-width: 1024px) {
   .tv-player-stage-box {
-    min-height: 480px;
+    min-height: 460px;
   }
 }
 

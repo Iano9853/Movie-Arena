@@ -62,9 +62,9 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
           onSelect(movie);
         }
       }}
-      className="poster-card-opt group bg-[#101826] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-cyan-400/60 sm:hover:scale-[1.02] sm:hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between focus:outline-none"
+      className="poster-card-opt group w-full bg-[#101826] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-cyan-400/60 sm:hover:scale-[1.02] sm:hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between focus:outline-none"
     >
-      <div className="relative aspect-[2/3] bg-[#0a0f18]" style={getPosterFallbackGradient(displayTitle)}>
+      <div className="arena-poster-box relative w-full aspect-[2/3] overflow-hidden bg-[#0a0f18]" style={getPosterFallbackGradient(displayTitle)}>
         <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-slate-200 pointer-events-none">
           {displayTitle}
         </div>
@@ -74,7 +74,7 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          className="relative z-[1] w-full h-full object-cover"
+          className="absolute inset-0 z-[1] w-full h-full object-cover"
           onError={(e) =>
             handleMediaImageError(e, {
               title: displayTitle,

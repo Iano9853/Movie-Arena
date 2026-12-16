@@ -55,6 +55,35 @@ function flattenCssLayers(css: string): string {
   return result;
 }
 
+function extractCssVars(css: string): Map<string, string> {
+  const vars = new Map<string, string>();
+  const rootRe = /(?::root|:host)[^{]*\{([^}]*)\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = rootRe.exec(css)) !== null) {
+    const decls = m[1];
+    const declRe = /(--[\w-]+)\s*:\s*([^;]+)/g;
+    let dm: RegExpExecArray | null;
+    while ((dm = declRe.exec(decls)) !== null) {
+      vars.set(dm[1].trim(), dm[2].trim());
+    }
+  }
+  return vars;
+}
+
+function inlineSimpleColorMixVars(css: string): string {
+  const vars = extractCssVars(css);
+  const varRe = /var\((--[\w-]+)(?:,\s*([^)]+))?\)/g;
+  // Strip @property declarations that older Smart TV engines do not understand
+  let out = css.replace(/@property\s+--[\w-]+\s*\{[^}]*\}/g, '');
+  // Resolve var(--...) inside color-mix(...) (supporting nested var(...) parentheses)
+  for (let pass = 0; pass < 3; pass++) {
+    out = out.replace(/color-mix\((?:[^()]+|\([^()]*\))*\)/g, (full) =>
+      full.replace(varRe, (_vm: string, name: string, fallback?: string) => vars.get(name) || fallback || _vm)
+    );
+  }
+  return out;
+}
+
 function smartTvCssCompatPlugin(): Plugin {
   return {
     name: 'smart-tv-css-compat',
@@ -65,14 +94,14 @@ function smartTvCssCompatPlugin(): Plugin {
         if (!fileName.endsWith('.css') || chunk.type !== 'asset') continue;
         const rawCss = typeof chunk.source === 'string' ? chunk.source : Buffer.from(chunk.source).toString('utf8');
         try {
-          const unwrapped = flattenCssLayers(rawCss);
+          const unwrapped = inlineSimpleColorMixVars(flattenCssLayers(rawCss));
           const transformed = lightningTransform({
             filename: fileName,
             code: Buffer.from(unwrapped, 'utf8'),
             minify: true,
             targets: {
-              chrome: 69 << 16,
-              safari: 12 << 16,
+              chrome: 60 << 16,
+              safari: 11 << 16,
             },
           });
           chunk.source = Buffer.from(transformed.code).toString('utf8');

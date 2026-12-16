@@ -83,7 +83,7 @@ import HomeMediaCard from "./components/HomeMediaCard";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
-import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement } from "./lib/smartTv";
+import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, hasTvForceMode, setTvForceMode, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement } from "./lib/smartTv";
 import {
   saveOfflineMediaBlob,
   getOfflineMediaBlob,
@@ -402,7 +402,7 @@ export default function App() {
       if (tab === "football_center" || tab === "football" || tab === "sports" || tab === "live") return "football_center";
       if (tab === "wildlife" || tab === "nature" || tab === "natgeo" || tab === "safari") return "wildlife";
       if (tab === "sync") return "sync";
-      if (role === "tv" || role === "remote") return "cast";
+      if (role === "remote") return "cast";
       if (room) return "sync"; // Social Watch Room invite link directly opens Social Watching section!
       if (tab && ["movies", "swahili", "tv", "channels", "music", "concierge", "creator", "sync", "animations", "cartoons", "anime", "kdrama", "highschool", "reality", "short_films", "guide", "coming_soon", "cast", "history", "arena_tv", "j_kids", "downloads", "football_center", "wildlife"].includes(tab)) {
         return tab as any;
@@ -744,16 +744,20 @@ export default function App() {
     loading: boolean;
     youtubeId: string | null;
     dailymotionId: string | null;
+    trailerFallbackId?: string | null;
     isFullFeature: boolean;
     useDailymotion: boolean;
     title: string | null;
+    notice?: string | null;
   }>({
     loading: false,
     youtubeId: null,
     dailymotionId: null,
+    trailerFallbackId: null,
     isFullFeature: false,
     useDailymotion: false,
-    title: null
+    title: null,
+    notice: null
   });
   const [selectedSubtitleTrack, setSelectedSubtitleTrack] = useState("Off");
   const [subtitleCues, setSubtitleCues] = useState<Array<{ startSec: number; endSec: number; text: string }>>([]);
@@ -796,7 +800,24 @@ export default function App() {
     return null;
   });
 
-  const isTvModeLayout = connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
+  const [tvForceMode, setTvForceModeState] = useState<boolean>(() => hasTvForceMode());
+  const isTvModeLayout = tvForceMode || connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
+
+  const handleToggleTvModeLayout = useCallback(() => {
+    setTvForceModeState((prev) => {
+      const currentActive = prev || connectedTvRole === "tv" || (isSmartTvBrowser() && !hasTvOptOut());
+      const next = !currentActive;
+      setTvForceMode(next);
+      setTvOptOut(!next);
+      if (next) {
+        setTvBypassAuthGate(true);
+        setIsAdShieldLocked(false);
+      } else if (connectedTvRole === "tv") {
+        setConnectedTvRole(null);
+      }
+      return next;
+    });
+  }, [connectedTvRole]);
 
   const tmdbPosterSize = useMemo(
     () => (isDataSaver || isMobileDevice() || isTvModeLayout ? "w185" : "w342"),
@@ -855,6 +876,7 @@ export default function App() {
   // Media Lists
   const [movies, setMovies] = useState<Movie[]>([]);
   const [isMoviesLoading, setIsMoviesLoading] = useState(false);
+  const [moviesFetchError, setMoviesFetchError] = useState(false);
   const [animations, setAnimations] = useState<Movie[]>([]);
   const [isAnimationsLoading, setIsAnimationsLoading] = useState(false);
   const [cartoons, setCartoons] = useState<Movie[]>([]);
@@ -911,6 +933,7 @@ export default function App() {
   
   const [tvShows, setTvShows] = useState<Movie[]>([]);
   const [isTvLoading, setIsTvLoading] = useState(false);
+  const [tvShowsFetchError, setTvShowsFetchError] = useState(false);
   const [selectedTvShow, setSelectedTvShow] = useState<Movie | null>(null);
   const [tvDetails, setTvDetails] = useState<any>(null);
   const [selectedSeason, setSelectedSeason] = useState(1);
@@ -1913,7 +1936,7 @@ export default function App() {
     let lastError: any = null;
     for (let i = 0; i < attempts; i++) {
       const controller = new AbortController();
-      const timeoutMs = i === 0 ? 10000 : 14000;
+      const timeoutMs = i === 0 ? 20000 : 28000;
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetch(url, { signal: controller.signal });
@@ -4837,6 +4860,7 @@ export default function App() {
   const didRunFilterEffectRef = useRef<boolean>(false);
   const moviesRequestSeqRef = useRef<number>(0);
   const tvRequestSeqRef = useRef<number>(0);
+  const playRequestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     lastSyncedMediaIdRef.current = lastSyncedMediaId;
@@ -4952,13 +4976,17 @@ export default function App() {
               if (activeMedia.type === "movie") {
                 const server = activeMedia.server || currentEmbedServer;
                 if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
-                const playId = activeMedia.imdb_id || activeMedia.id;
+                const playId = /^\d+$/.test(String(activeMedia.id))
+                  ? Number(activeMedia.id)
+                  : ((activeMedia as any).tmdb_id && /^\d+$/.test(String((activeMedia as any).tmdb_id))
+                      ? Number((activeMedia as any).tmdb_id)
+                      : (activeMedia.imdb_id || activeMedia.id));
                 let embedUrl = getEmbedIframeUrl(server, "movie", playId, 1, 1, startVal > 0 ? startVal : undefined);
                 if (startVal > 0 && (server === "youtube" || server === "piped")) {
                   embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
                 }
                 setPlayingMovie({
-                  id: Number(activeMedia.id) || activeMedia.id,
+                  id: /^\d+$/.test(String(playId)) ? Number(playId) : (Number(activeMedia.id) || activeMedia.id),
                   title: activeMedia.title,
                   overview: "",
                   poster_path: null,
@@ -4977,13 +5005,27 @@ export default function App() {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
-                if (/^\d+$/.test(String(activeMedia.id))) {
-                  fetch(`/api/movies/details/${encodeURIComponent(String(activeMedia.id))}`)
+                if (/^\d+$/.test(String(playId))) {
+                  fetch(`/api/movies/details/${encodeURIComponent(String(playId))}`)
                     .then((r) => (r.ok ? r.json() : null))
                     .then((details) => {
                       if (details?.id) {
                         setPlayingMovie(details);
                         if (details.imdb_id) setPlayingMovieImdbId(details.imdb_id);
+                      }
+                    })
+                    .catch(() => {});
+                } else {
+                  const rp = new URLSearchParams({ id: String(playId), title: activeMedia.title || "", type: "movie" });
+                  if (activeMedia.imdb_id) rp.set("imdb_id", String(activeMedia.imdb_id));
+                  fetch(`/api/media/resolve-tmdb?${rp.toString()}`)
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((resolved) => {
+                      if (resolved?.tmdbId && /^\d+$/.test(String(resolved.tmdbId))) {
+                        const tid = Number(resolved.tmdbId);
+                        let nextUrl = getEmbedIframeUrl(server, "movie", tid, 1, 1, startVal > 0 ? startVal : undefined);
+                        setActivePlayerUrl(nextUrl);
+                        setPlayingMovie((prev: any) => (prev ? { ...prev, id: tid, tmdb_id: tid, imdb_id: resolved.imdbId || prev.imdb_id } : prev));
                       }
                     })
                     .catch(() => {});
@@ -4995,14 +5037,20 @@ export default function App() {
                 const e = activeMedia.episode || 1;
                 setSelectedSeason(s);
                 setSelectedEpisode(e);
-                const playId = String(activeMedia.id) === "82452" ? "tt8242022" : activeMedia.id;
+                const playId = String(activeMedia.id) === "82452"
+                  ? "tt8242022"
+                  : (/^\d+$/.test(String(activeMedia.id))
+                      ? Number(activeMedia.id)
+                      : ((activeMedia as any).tmdb_id && /^\d+$/.test(String((activeMedia as any).tmdb_id))
+                          ? Number((activeMedia as any).tmdb_id)
+                          : activeMedia.id));
                 let embedUrl = getEmbedIframeUrl(server, "tv", playId, s, e, startVal > 0 ? startVal : undefined);
                 if (startVal > 0 && (server === "youtube" || server === "piped")) {
                   embedUrl += (embedUrl.includes("?") ? "&" : "?") + `start=${startVal}`;
                 }
                 const cleanShowTitle = String(activeMedia.title || "TV Series").replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
                 setPlayingTvShow({
-                  id: Number(activeMedia.id) || activeMedia.id,
+                  id: /^\d+$/.test(String(playId)) ? Number(playId) : (Number(activeMedia.id) || activeMedia.id),
                   title: cleanShowTitle,
                   name: cleanShowTitle,
                   season: s,
@@ -5017,11 +5065,25 @@ export default function App() {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
-                if (/^\d+$/.test(String(activeMedia.id))) {
-                  fetch(`/api/tv/details/${encodeURIComponent(String(activeMedia.id))}`)
+                if (/^\d+$/.test(String(playId))) {
+                  fetch(`/api/tv/details/${encodeURIComponent(String(playId))}`)
                     .then((r) => (r.ok ? r.json() : null))
                     .then((details) => {
                       if (details?.id) setPlayingTvDetails(details);
+                    })
+                    .catch(() => {});
+                } else if (String(playId) !== "tt8242022") {
+                  const rp = new URLSearchParams({ id: String(playId), title: cleanShowTitle, type: "tv" });
+                  if (activeMedia.imdb_id) rp.set("imdb_id", String(activeMedia.imdb_id));
+                  fetch(`/api/media/resolve-tmdb?${rp.toString()}`)
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((resolved) => {
+                      if (resolved?.tmdbId && /^\d+$/.test(String(resolved.tmdbId))) {
+                        const tid = Number(resolved.tmdbId);
+                        let nextUrl = getEmbedIframeUrl(server, "tv", tid, s, e, startVal > 0 ? startVal : undefined);
+                        setActivePlayerUrl(nextUrl);
+                        setPlayingTvShow((prev: any) => (prev ? { ...prev, id: tid, tmdb_id: tid } : prev));
+                      }
                     })
                     .catch(() => {});
                 }
@@ -5717,17 +5779,25 @@ export default function App() {
   const fetchMovies = async (query = "", genreFilter = activeMovieGenre, sortFilter = activeMovieSort) => {
     const reqSeq = ++moviesRequestSeqRef.current;
     setIsMoviesLoading(true);
+    setMoviesFetchError(false);
     setMoviesPage(1);
     try {
       const endpoint = query 
         ? `/api/movies/search?query=${encodeURIComponent(query)}&page=1` 
         : `/api/movies/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
-      const data = await safeReadJson(res, {});
+      const data = await safeReadJson(res, {} as any);
       if (reqSeq !== moviesRequestSeqRef.current) return;
-      setMovies(data.results || []);
+      const list = Array.isArray(data?.results) ? data.results : [];
+      setMovies(list);
+      if (!res.ok && list.length === 0) {
+        setMoviesFetchError(true);
+      }
     } catch (e) {
       console.error(e);
+      if (reqSeq === moviesRequestSeqRef.current) {
+        setMoviesFetchError(true);
+      }
     } finally {
       if (reqSeq === moviesRequestSeqRef.current) {
         setIsMoviesLoading(false);
@@ -6100,7 +6170,9 @@ export default function App() {
 
   const fetchTvShows = async (query = "", genreFilter = activeTvGenre, sortFilter = activeTvSort) => {
     setIsTvLoading(true);
+    setTvShowsFetchError(false);
     setTvShowsPage(1);
+    const reqSeq = ++tvRequestSeqRef.current;
     try {
       let cleanQuery = query;
 
@@ -6112,18 +6184,26 @@ export default function App() {
           .trim();
       }
 
-      const reqSeq = ++tvRequestSeqRef.current;
       const endpoint = cleanQuery
         ? `/api/tv/search?query=${encodeURIComponent(cleanQuery)}&page=1`
         : `/api/tv/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
       const res = await fetchWithColdStartRetry(endpoint);
-      const data = await safeReadJson(res, {});
+      const data = await safeReadJson(res, {} as any);
       if (reqSeq !== tvRequestSeqRef.current) return;
-      setTvShows(data.results || []);
+      const list = Array.isArray(data?.results) ? data.results : [];
+      setTvShows(list);
+      if (!res.ok && list.length === 0) {
+        setTvShowsFetchError(true);
+      }
     } catch (e) {
       console.error(e);
+      if (reqSeq === tvRequestSeqRef.current) {
+        setTvShowsFetchError(true);
+      }
     } finally {
-      setIsTvLoading(false);
+      if (reqSeq === tvRequestSeqRef.current) {
+        setIsTvLoading(false);
+      }
     }
   };
 
@@ -6428,6 +6508,24 @@ export default function App() {
     }
   };
 
+  const SYNTHETIC_SPECIAL_IDS = new Set([1002, 121, 82452]);
+  const toPositiveTmdbInt = (val: any): number | null => {
+    if (val === null || val === undefined || val === "") return null;
+    const str = String(val).trim();
+    if (!/^\d+$/.test(str)) return null;
+    const n = Number(str);
+    if (!Number.isSafeInteger(n) || n <= 0 || SYNTHETIC_SPECIAL_IDS.has(n)) return null;
+    return n;
+  };
+  const extractNumericTmdbId = (item?: any, details?: any): number | null => {
+    return (
+      toPositiveTmdbInt(details?.tmdb_id) ||
+      toPositiveTmdbInt(item?.tmdb_id) ||
+      toPositiveTmdbInt(details?.id) ||
+      toPositiveTmdbInt(item?.id)
+    );
+  };
+
   // Get single TV Show season details
   const fetchTvShowDetails = async (id: number | string, forcedSeason?: number, forcedEpisode?: number) => {
     try {
@@ -6447,11 +6545,14 @@ export default function App() {
         return;
       }
       setTvDetails(data);
-      if (data && (data.poster_path || data.backdrop_path)) {
+      const resolvedNumericId = toPositiveTmdbInt(data?.tmdb_id) || toPositiveTmdbInt(data?.id);
+      if (data && (data.poster_path || data.backdrop_path || resolvedNumericId || data.imdb_id)) {
         setSelectedTvShow((prev: any) =>
-          prev && String(prev.id) === String(id)
+          prev && (String(prev.id) === String(id) || (data.imdb_id && String(prev.imdb_id) === String(data.imdb_id)))
             ? {
                 ...prev,
+                ...(resolvedNumericId ? { tmdb_id: resolvedNumericId, id: toPositiveTmdbInt(prev.id) ? prev.id : resolvedNumericId } : {}),
+                ...(data.imdb_id ? { imdb_id: prev.imdb_id || data.imdb_id } : {}),
                 poster_path: prev.poster_path || data.poster_path,
                 backdrop_path: data.backdrop_path || prev.backdrop_path || data.poster_path,
               }
@@ -6540,11 +6641,14 @@ export default function App() {
       }
 
       setMovieDetails(data);
-      if (data && (data.poster_path || data.backdrop_path)) {
+      const resolvedNumericId = toPositiveTmdbInt(data?.tmdb_id) || toPositiveTmdbInt(data?.id);
+      if (data && (data.poster_path || data.backdrop_path || resolvedNumericId || data.imdb_id)) {
         setSelectedMovie((prev: any) =>
-          prev && String(prev.id) === String(id)
+          prev && (String(prev.id) === String(id) || (data.imdb_id && String(prev.imdb_id) === String(data.imdb_id)))
             ? {
                 ...prev,
+                ...(resolvedNumericId ? { tmdb_id: resolvedNumericId, id: toPositiveTmdbInt(prev.id) ? prev.id : resolvedNumericId } : {}),
+                ...(data.imdb_id ? { imdb_id: prev.imdb_id || data.imdb_id } : {}),
                 poster_path: prev.poster_path || data.poster_path,
                 backdrop_path: data.backdrop_path || prev.backdrop_path || data.poster_path,
               }
@@ -6582,12 +6686,16 @@ export default function App() {
       handleSelectTvShow(movie);
       return;
     }
+    setModalTrailerUrl(null);
+    setActiveTeaserTrailerKey(null);
     setSelectedMovie(movie);
     setMovieDetails(null);
     fetchMovieDetails(movie.id);
   };
 
   const handleSelectTvShow = (show: any, initialSeason?: number, initialEpisode?: number) => {
+    setModalTrailerUrl(null);
+    setActiveTeaserTrailerKey(null);
     setSelectedTvShow(show);
     setTvDetails(null);
     const targetS = (initialSeason !== undefined && Number(initialSeason) > 0) ? Number(initialSeason) : 1;
@@ -6601,6 +6709,7 @@ export default function App() {
 
   // Trigger Movie Playback - Instant Zero-Lag Launch
   const handlePlayMovie = (movie: Movie, serverOverride?: string) => {
+    const reqSeq = ++playRequestSeqRef.current;
     let server = serverOverride || currentEmbedServer;
     if (!serverOverride && !manualServerPickedRef.current && streamServerHealth[normalizeServerId(server)]?.ok === false) {
       server = pickBestNextServer(server).id;
@@ -6608,27 +6717,51 @@ export default function App() {
 
     const titleLower = (movie.title || "").toLowerCase();
     const strId = String(movie.id);
+    const isSyntheticSpecialMovie =
+      strId === "1002" ||
+      strId.toLowerCase() === "spiderman_bnd_1002" ||
+      strId === "121" ||
+      strId.toLowerCase() === "spiderman_beyond_121" ||
+      titleLower.includes("brand new day") ||
+      titleLower.includes("beyond the spider-verse");
 
     // Synchronously resolve known custom premiere IDs
     let resolvedImdbId = (movie as any).imdb_id || (movie as any).imdbId || null;
-    
+
     if (!resolvedImdbId) {
       if (strId === "1002" || strId === "spiderman_bnd_1002" || titleLower.includes("brand new day")) {
         resolvedImdbId = "tt27036446";
       } else if (strId === "121" || strId === "spiderman_beyond_121" || titleLower.includes("beyond the spider-verse")) {
         resolvedImdbId = "tt26744314";
+      } else if (strId === "vivamax_ecstasy_faking_it") {
+        resolvedImdbId = "tt31464878";
       }
     }
 
-    if (!resolvedImdbId && movieDetails && movieDetails.id === movie.id && movieDetails.imdb_id) {
-      resolvedImdbId = movieDetails.imdb_id;
+    const matchingMovieDetails =
+      movieDetails &&
+      (String(movieDetails.id) === strId ||
+        (resolvedImdbId && movieDetails.imdb_id === resolvedImdbId) ||
+        ((movie as any).tmdb_id && String(movieDetails.id) === String((movie as any).tmdb_id)))
+        ? movieDetails
+        : null;
+
+    if (!resolvedImdbId && matchingMovieDetails?.imdb_id) {
+      resolvedImdbId = matchingMovieDetails.imdb_id;
     }
 
+    const knownTmdbId = isSyntheticSpecialMovie ? null : extractNumericTmdbId(movie, matchingMovieDetails);
+    const effectivePlayId: string | number = knownTmdbId || movie.id;
+
     // Immediately launch player with TMDB ID without waiting for asynchronous network round-trips
-    const embedUrl = getEmbedIframeUrl(server, "movie", movie.id);
+    const embedUrl = getEmbedIframeUrl(server, "movie", effectivePlayId);
     setIsStreamSuspended(false);
+    setModalTrailerUrl(null);
+    setActiveTeaserTrailerKey(null);
     if (isTvModeLayout) {
+      setShowArenaIntro(false);
       setIsAdShieldLocked(false);
+      setPlayerPanelTab("servers");
       if (Object.keys(streamServerHealth).length === 0) {
         void fetchStreamServerHealth(false);
       }
@@ -6639,7 +6772,11 @@ export default function App() {
     setPlayerType("movie");
     setActivePlayerUrl(embedUrl);
     setSelectedMovie(null);
-    setPlayingMovie(movie);
+    setPlayingMovie(
+      knownTmdbId
+        ? ({ ...movie, id: knownTmdbId, tmdb_id: knownTmdbId, imdb_id: resolvedImdbId || (movie as any).imdb_id } as any)
+        : movie
+    );
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
     setPlayingMovieImdbId(resolvedImdbId);
@@ -6652,16 +6789,21 @@ export default function App() {
 
     // Save to watch history immediately
     addToWatchHistory({
-      mediaId: movie.id,
+      mediaId: knownTmdbId || movie.id,
       title: movie.title,
       type: activeTab === "animations" ? "animations" : "movie",
       posterPath: movie.poster_path,
-      mediaDetails: { ...movie, imdb_id: resolvedImdbId }
+      mediaDetails: {
+        ...movie,
+        id: knownTmdbId || movie.id,
+        ...(knownTmdbId ? { tmdb_id: knownTmdbId } : {}),
+        imdb_id: resolvedImdbId,
+      }
     });
 
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
       sendRemoteAction({
-        media: { id: String(movie.id), type: "movie", title: movie.title, server, imdb_id: resolvedImdbId },
+        media: { id: String(knownTmdbId || movie.id), type: "movie", title: movie.title, server, imdb_id: resolvedImdbId },
         playbackState: "playing",
         currentTime: 0,
         command: "media"
@@ -6669,7 +6811,7 @@ export default function App() {
       setCastActiveNotification(`Casting "${movie.title}" to TV Screen...`);
       setTimeout(() => setCastActiveNotification(""), 3000);
     }
-    
+
     // Scroll to top of viewport to immediately focus the media theatre player canvas
     setTimeout(() => {
       try {
@@ -6679,11 +6821,58 @@ export default function App() {
       }
     }, 80);
 
-    // Non-blocking background fetch for supplemental metadata if not cached yet
-    if (!resolvedImdbId) {
-      fetch(`/api/movies/details/${movie.id}`)
+    // Non-blocking background TMDB ID resolution when item arrived with IMDb/TVMaze/AniList ID
+    if (!knownTmdbId && !isSyntheticSpecialMovie) {
+      const resolveParams = new URLSearchParams({
+        id: strId,
+        title: movie.title || "",
+        type: "movie",
+      });
+      if (resolvedImdbId) resolveParams.set("imdb_id", String(resolvedImdbId));
+      fetch(`/api/media/resolve-tmdb?${resolveParams.toString()}`)
+        .then((res) => safeReadJson(res, {} as any))
+        .then((resolved) => {
+          if (playRequestSeqRef.current !== reqSeq) return;
+          const resolvedNumericId = toPositiveTmdbInt(resolved?.tmdbId);
+          if (resolved?.imdbId && !resolvedImdbId) {
+            setPlayingMovieImdbId(resolved.imdbId);
+          }
+          if (resolvedNumericId) {
+            setPlayingMovie((prev: any) =>
+              prev && (String(prev.id) === strId || (resolvedImdbId && prev.imdb_id === resolvedImdbId))
+                ? {
+                    ...prev,
+                    id: resolvedNumericId,
+                    tmdb_id: resolvedNumericId,
+                    imdb_id: resolved.imdbId || prev.imdb_id || resolvedImdbId || undefined,
+                  }
+                : prev
+            );
+            const nextEmbedUrl = getEmbedIframeUrl(server, "movie", resolvedNumericId);
+            setActivePlayerUrl(nextEmbedUrl);
+            if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+              sendRemoteAction({
+                media: {
+                  id: String(resolvedNumericId),
+                  type: "movie",
+                  title: movie.title,
+                  server,
+                  imdb_id: resolved.imdbId || resolvedImdbId || undefined,
+                },
+                playbackState: "playing",
+                currentTime: localElapsedSecondsRef.current || 0,
+                command: "media",
+              });
+            }
+          }
+        })
+        .catch(() => {});
+    } else if (!resolvedImdbId && knownTmdbId) {
+      // Non-blocking background fetch for supplemental metadata if not cached yet
+      fetch(`/api/movies/details/${knownTmdbId}`)
         .then(res => safeReadJson(res, {}))
         .then(data => {
+          if (playRequestSeqRef.current !== reqSeq) return;
           if (data && data.imdb_id) {
             setPlayingMovieImdbId(data.imdb_id);
           }
@@ -6694,7 +6883,21 @@ export default function App() {
 
   // Trigger TV Show Episode Playback
   const handlePlayTvEpisode = (showId: number | string, rawTitle: string, season: number, episode: number, serverOverride?: string) => {
-    const numericShowId = Number(showId) || showId;
+    const reqSeq = ++playRequestSeqRef.current;
+    const rawIdStr = String(showId);
+    const matchingCandidate =
+      (playingTvShow && String(playingTvShow.id) === rawIdStr && playingTvShow) ||
+      (selectedTvShow && String(selectedTvShow.id) === rawIdStr && selectedTvShow) ||
+      null;
+    const matchingTvDetailsObj =
+      (tvDetails && (String(tvDetails.id) === rawIdStr || String(tvDetails.tmdb_id) === rawIdStr) && tvDetails) ||
+      (playingTvDetails && (String(playingTvDetails.id) === rawIdStr || String(playingTvDetails.tmdb_id) === rawIdStr) && playingTvDetails) ||
+      null;
+    const knownTmdbId =
+      rawIdStr === "82452"
+        ? null
+        : (toPositiveTmdbInt(showId) || extractNumericTmdbId(matchingCandidate, matchingTvDetailsObj));
+    const numericShowId = knownTmdbId || Number(showId) || showId;
     const cleanTitle = (rawTitle || "").replace(/\s*\(S\d+\s*Ep\d+\)$/i, "").trim();
     let server = serverOverride || currentEmbedServer;
     if (!serverOverride && !manualServerPickedRef.current && streamServerHealth[normalizeServerId(server)]?.ok === false) {
@@ -6702,17 +6905,20 @@ export default function App() {
     }
     const safeSeason = Number(season) || 1;
     const safeEpisode = Number(episode) || 1;
-    
+
     // Use the unique IMDb ID for Netflix's live action Avatar: The Last Airbender (82452)
     // to prevent server databases from incorrectly mapping or falling back to the 2005 cartoon.
-    // Since seasons 2 and 3 are now released/accessible, we query them directly on the live-action ID (tt8242022).
-    const playId = (numericShowId === 82452 || showId === "82452") ? "tt8242022" : numericShowId;
+    const playId = (numericShowId === 82452 || rawIdStr === "82452") ? "tt8242022" : (knownTmdbId || numericShowId);
 
     const embedUrl = getEmbedIframeUrl(server, "tv", playId, safeSeason, safeEpisode);
 
     setIsStreamSuspended(false);
+    setModalTrailerUrl(null);
+    setActiveTeaserTrailerKey(null);
     if (isTvModeLayout) {
+      setShowArenaIntro(false);
       setIsAdShieldLocked(false);
+      setPlayerPanelTab("servers");
       if (Object.keys(streamServerHealth).length === 0) {
         void fetchStreamServerHealth(false);
       }
@@ -6733,16 +6939,19 @@ export default function App() {
     }
     setSelectedTvShow(null);
     setTvDetails(null);
-    
+
     const showPoster = playingTvShow?.poster_path || selectedTvShow?.poster_path || tvDetails?.poster_path || null;
     const showBackdrop = playingTvShow?.backdrop_path || selectedTvShow?.backdrop_path || tvDetails?.backdrop_path || null;
+    const showImdbId = (matchingCandidate as any)?.imdb_id || matchingTvDetailsObj?.imdb_id || undefined;
 
     setPlayingTvShow(prev => {
-      if (prev && (prev.id === numericShowId || Number(prev.id) === Number(numericShowId))) {
-        return { ...prev, title: cleanTitle, name: cleanTitle, season: safeSeason, episode: safeEpisode };
+      if (prev && (String(prev.id) === String(numericShowId) || String(prev.id) === rawIdStr)) {
+        return { ...prev, id: numericShowId, ...(knownTmdbId ? { tmdb_id: knownTmdbId } : {}), title: cleanTitle, name: cleanTitle, season: safeSeason, episode: safeEpisode };
       }
       return {
         id: numericShowId,
+        ...(knownTmdbId ? { tmdb_id: knownTmdbId } : {}),
+        ...(showImdbId ? { imdb_id: showImdbId } : {}),
         title: cleanTitle,
         name: cleanTitle,
         poster_path: showPoster,
@@ -6752,9 +6961,9 @@ export default function App() {
       } as any;
     });
 
-    if (tvDetails && (tvDetails.id === numericShowId || Number(tvDetails.id) === Number(numericShowId))) {
-      setPlayingTvDetails(tvDetails);
-    } else if (!playingTvDetails || (playingTvDetails.id !== numericShowId && Number(playingTvDetails.id) !== Number(numericShowId))) {
+    if (matchingTvDetailsObj) {
+      setPlayingTvDetails(matchingTvDetailsObj);
+    } else if (!playingTvDetails || (String(playingTvDetails.id) !== String(numericShowId) && String(playingTvDetails.id) !== rawIdStr)) {
       fetch(`/api/tv/details/${numericShowId}`)
         .then(res => safeReadJson(res, {}))
         .then(data => {
@@ -6764,7 +6973,7 @@ export default function App() {
         })
         .catch(err => console.error("Could not fetch playing tv details:", err));
     }
-    
+
     addToWatchHistory({
       mediaId: numericShowId,
       title: `${cleanTitle} (S${safeSeason} Ep${safeEpisode})`,
@@ -6774,6 +6983,8 @@ export default function App() {
       episode: safeEpisode,
       mediaDetails: {
         id: numericShowId,
+        ...(knownTmdbId ? { tmdb_id: knownTmdbId } : {}),
+        ...(showImdbId ? { imdb_id: showImdbId } : {}),
         title: cleanTitle,
         name: cleanTitle,
         poster_path: showPoster,
@@ -6782,13 +6993,13 @@ export default function App() {
         episode: safeEpisode
       }
     });
-    
+
     // Safe initial episode countdown until exact episode runtime loads
     setAutoplayRemainingShared(3900);
 
     if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
       sendRemoteAction({
-        media: { id: String(numericShowId), type: "tv", title: `${cleanTitle} (S${safeSeason} Ep${safeEpisode})`, season: safeSeason, episode: safeEpisode, server },
+        media: { id: String(numericShowId), type: "tv", title: `${cleanTitle} (S${safeSeason} Ep${safeEpisode})`, season: safeSeason, episode: safeEpisode, server, ...(showImdbId ? { imdb_id: showImdbId } : {}) },
         playbackState: "playing",
         currentTime: 0,
         command: "media"
@@ -6805,6 +7016,47 @@ export default function App() {
         window.scrollTo(0, 0);
       }
     }, 80);
+
+    // Background TMDB ID resolution when TV show started with non-numeric ID (tt.../tvmaze_.../anilist_...)
+    if (!knownTmdbId && rawIdStr !== "82452") {
+      const resolveParams = new URLSearchParams({
+        id: rawIdStr,
+        title: cleanTitle,
+        type: "tv",
+      });
+      if (showImdbId) resolveParams.set("imdb_id", String(showImdbId));
+      fetch(`/api/media/resolve-tmdb?${resolveParams.toString()}`)
+        .then((res) => safeReadJson(res, {} as any))
+        .then((resolved) => {
+          if (playRequestSeqRef.current !== reqSeq) return;
+          const resolvedNumericId = toPositiveTmdbInt(resolved?.tmdbId);
+          if (!resolvedNumericId) return;
+          setPlayingTvShow((prev: any) =>
+            prev && (String(prev.id) === rawIdStr || String(prev.id) === String(numericShowId))
+              ? { ...prev, id: resolvedNumericId, tmdb_id: resolvedNumericId, imdb_id: resolved.imdbId || prev.imdb_id }
+              : prev
+          );
+          const nextEmbedUrl = getEmbedIframeUrl(server, "tv", resolvedNumericId, safeSeason, safeEpisode);
+          setActivePlayerUrl(nextEmbedUrl);
+          if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+            sendRemoteAction({
+              media: {
+                id: String(resolvedNumericId),
+                type: "tv",
+                title: `${cleanTitle} (S${safeSeason} Ep${safeEpisode})`,
+                season: safeSeason,
+                episode: safeEpisode,
+                server,
+                ...(resolved.imdbId || showImdbId ? { imdb_id: resolved.imdbId || showImdbId } : {}),
+              },
+              playbackState: "playing",
+              currentTime: localElapsedSecondsRef.current || 0,
+              command: "media",
+            });
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const getEmbedIframeUrl = (
@@ -6818,6 +7070,8 @@ export default function App() {
     let playId = id;
     if (id === 82452 || id === "82452") {
       playId = "tt8242022";
+    } else if (id === "vivamax_ecstasy_faking_it") {
+      playId = "tt31464878";
     }
 
     // Dedicated stream handling for premiere title Spider-Man: Brand New Day & Beyond the Spider-Verse
@@ -6828,16 +7082,45 @@ export default function App() {
       playId = "tt26744314";
     }
 
-    // Helper to resolve numeric TMDB ID if playId is an IMDB string "tt..."
+    // Helper to resolve numeric TMDB ID if playId is an IMDb/TVMaze/AniList string
     const getTmdbNumericId = () => {
-      if (typeof playId === "number") return playId;
-      if (typeof playId === "string" && !playId.startsWith("tt") && !isNaN(Number(playId))) return playId;
+      if (typeof playId === "number" && playId > 0) return playId;
+      if (typeof playId === "string" && /^\d+$/.test(playId.trim())) return playId.trim();
+      const matchItem = (candidate: any) =>
+        candidate &&
+        (String(candidate.id) === String(id) ||
+          String(candidate.imdb_id) === String(id) ||
+          String(candidate.tmdb_id) === String(id));
       if (type === "movie") {
-        if (selectedMovie && typeof selectedMovie.id === "number") return selectedMovie.id;
-        if (playingMovie && typeof playingMovie.id === "number") return playingMovie.id;
+        if (matchItem(selectedMovie)) {
+          const found = extractNumericTmdbId(selectedMovie, movieDetails);
+          if (found) return found;
+        }
+        if (matchItem(playingMovie)) {
+          const found = extractNumericTmdbId(playingMovie, movieDetails);
+          if (found) return found;
+        }
+        if (matchItem(movieDetails)) {
+          const found = extractNumericTmdbId(movieDetails);
+          if (found) return found;
+        }
       } else if (type === "tv") {
-        if (selectedTvShow && typeof selectedTvShow.id === "number") return selectedTvShow.id;
-        if (playingTvShow && typeof playingTvShow.id === "number") return playingTvShow.id;
+        if (matchItem(selectedTvShow)) {
+          const found = extractNumericTmdbId(selectedTvShow, tvDetails);
+          if (found) return found;
+        }
+        if (matchItem(playingTvShow)) {
+          const found = extractNumericTmdbId(playingTvShow, playingTvDetails);
+          if (found) return found;
+        }
+        if (matchItem(tvDetails)) {
+          const found = extractNumericTmdbId(tvDetails);
+          if (found) return found;
+        }
+        if (matchItem(playingTvDetails)) {
+          const found = extractNumericTmdbId(playingTvDetails);
+          if (found) return found;
+        }
       }
       return playId;
     };
@@ -6854,7 +7137,7 @@ export default function App() {
       nextSuffix = list[nextIdx];
     }
     setVidsrcMeDomainSuffix(nextSuffix);
-    
+
     // Smoothly notify user
     setAppNotifications(prev => [
       {
@@ -6872,14 +7155,22 @@ export default function App() {
     if (playerType === "movie" && (selectedMovie || playingMovie)) {
       const activeMovie = selectedMovie || playingMovie;
       if (activeMovie) {
-        const moviePlayId = playingMovieImdbId || (activeMovie as any).imdb_id || activeMovie.id;
+        const moviePlayId =
+          extractNumericTmdbId(activeMovie, movieDetails) ||
+          activeMovie.id ||
+          playingMovieImdbId ||
+          (activeMovie as any).imdb_id;
         const embedUrl = getEmbedIframeUrl("vidsrc_fast", "movie", moviePlayId, 1, 1);
         setActivePlayerUrl(embedUrl);
       }
     } else if (playerType === "tv" && (selectedTvShow || playingTvShow)) {
       const activeShow = selectedTvShow || playingTvShow;
       if (activeShow) {
-        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "tv", activeShow.id, selectedSeason, selectedEpisode);
+        const tvPlayId =
+          String(activeShow.id) === "82452"
+            ? "tt8242022"
+            : (extractNumericTmdbId(activeShow, playingTvDetails || tvDetails) || activeShow.id);
+        const embedUrl = getEmbedIframeUrl("vidsrc_fast", "tv", tvPlayId, selectedSeason, selectedEpisode);
         setActivePlayerUrl(embedUrl);
       }
     }
@@ -6892,13 +7183,20 @@ export default function App() {
       const activeMovie = selectedMovie || playingMovie;
       if (!activeMovie) return;
 
-      const moviePlayId = playingMovieImdbId || (activeMovie as any).imdb_id || activeMovie.id;
+      const moviePlayId =
+        extractNumericTmdbId(activeMovie, movieDetails) ||
+        activeMovie.id ||
+        playingMovieImdbId ||
+        (activeMovie as any).imdb_id;
       const embedUrl = getEmbedIframeUrl(server, "movie", moviePlayId);
       setActivePlayerUrl(embedUrl);
     } else if (playerType === "tv" && (selectedTvShow || playingTvShow)) {
       const activeShow = selectedTvShow || playingTvShow;
       if (!activeShow) return;
-      const playId = activeShow.id === 82452 ? "tt8242022" : activeShow.id;
+      const playId =
+        String(activeShow.id) === "82452"
+          ? "tt8242022"
+          : (extractNumericTmdbId(activeShow, playingTvDetails || tvDetails) || activeShow.id);
       const embedUrl = getEmbedIframeUrl(server, "tv", playId, selectedSeason, selectedEpisode);
       setActivePlayerUrl(embedUrl);
     }
@@ -6956,9 +7254,11 @@ export default function App() {
       loading: true,
       youtubeId: null,
       dailymotionId: null,
+      trailerFallbackId: null,
       isFullFeature: false,
       useDailymotion: false,
-      title: cleanTitle
+      title: cleanTitle,
+      notice: null
     });
 
     try {
@@ -6971,9 +7271,11 @@ export default function App() {
           loading: false,
           youtubeId: data.youtubeId || null,
           dailymotionId: data.dailymotionId || null,
+          trailerFallbackId: null,
           isFullFeature: Boolean(data.youtubeId || data.dailymotionId),
           useDailymotion: !data.youtubeId && Boolean(data.dailymotionId),
-          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle
+          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle,
+          notice: null
         });
       } else {
         const year = (playingMovie?.release_date || "").slice(0, 4);
@@ -6983,11 +7285,15 @@ export default function App() {
         const data = await safeReadJson(res, {});
         setSandboxMirrorState({
           loading: false,
-          youtubeId: data.youtubeId || null,
+          youtubeId: data.isFullFeature && data.youtubeId ? data.youtubeId : null,
           dailymotionId: data.dailymotionId || null,
+          trailerFallbackId: data.trailerYoutubeId || null,
           isFullFeature: Boolean(data.isFullFeature),
-          useDailymotion: !data.youtubeId && Boolean(data.dailymotionId),
-          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle
+          useDailymotion: !(data.isFullFeature && data.youtubeId) && Boolean(data.dailymotionId),
+          title: data.youtubeTitle || data.dailymotionTitle || cleanTitle,
+          notice: !data.isFullFeature && !data.dailymotionId && data.trailerYoutubeId
+            ? "Only a short trailer was found on the backup mirror. Use Servers 1–9 for the full film."
+            : null
         });
       }
     } catch {
@@ -7102,11 +7408,16 @@ export default function App() {
 
   // Trigger Local DJ Commentary Movie Playback
   const handlePlayLocalMovie = (localMovie: LocalMovie) => {
+    setModalTrailerUrl(null);
+    setActiveTeaserTrailerKey(null);
     setSelectedMovie(null);
     setSelectedTvShow(null);
     setSelectedLocalMovie(localMovie);
     setIsStreamSuspended(false);
-    if (isTvModeLayout) setIsAdShieldLocked(false);
+    if (isTvModeLayout) {
+      setShowArenaIntro(false);
+      setIsAdShieldLocked(false);
+    }
     setPlayerType("local");
     setActivePlayerTitle(localMovie.title);
     localElapsedSecondsRef.current = 0;
@@ -7641,8 +7952,10 @@ export default function App() {
     if ((playerType === "movie" || playerType === "tv") && (activeNorm === "vidlink" || activeNorm === "vidfast")) {
       const targetId =
         playerType === "tv"
-          ? ((playingTvShow?.id || selectedTvShow?.id) === 82452 ? "tt8242022" : (playingTvShow?.id || selectedTvShow?.id))
-          : (playingMovieImdbId || (playingMovie as any)?.imdb_id || playingMovie?.id || selectedMovie?.id);
+          ? ((playingTvShow?.id || selectedTvShow?.id) === 82452
+              ? "tt8242022"
+              : (extractNumericTmdbId(playingTvShow || selectedTvShow, playingTvDetails || tvDetails) || playingTvShow?.id || selectedTvShow?.id))
+          : (extractNumericTmdbId(playingMovie || selectedMovie, movieDetails) || playingMovie?.id || selectedMovie?.id || playingMovieImdbId || (playingMovie as any)?.imdb_id);
       if (targetId) {
         const nextUrl = getEmbedIframeUrl(
           activeNorm,
@@ -7725,8 +8038,10 @@ export default function App() {
         if ((playerType === "movie" || playerType === "tv") && (activeNorm === "vidlink" || activeNorm === "vidfast")) {
           const targetId =
             playerType === "tv"
-              ? ((playingTvShow?.id || selectedTvShow?.id) === 82452 ? "tt8242022" : (playingTvShow?.id || selectedTvShow?.id))
-              : (playingMovieImdbId || (playingMovie as any)?.imdb_id || playingMovie?.id || selectedMovie?.id);
+              ? ((playingTvShow?.id || selectedTvShow?.id) === 82452
+                  ? "tt8242022"
+                  : (extractNumericTmdbId(playingTvShow || selectedTvShow, playingTvDetails || tvDetails) || playingTvShow?.id || selectedTvShow?.id))
+              : (extractNumericTmdbId(playingMovie || selectedMovie, movieDetails) || playingMovie?.id || selectedMovie?.id || playingMovieImdbId || (playingMovie as any)?.imdb_id);
           if (targetId) {
             const resumedUrl = getEmbedIframeUrl(activeNorm, playerType, targetId, selectedSeason, selectedEpisode, resumeSec);
             const sep = resumedUrl.includes("?") ? "&" : "?";
@@ -9843,17 +10158,34 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       ></iframe>
                     ) : (
                       <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
-                        <p className="text-sm font-bold text-white">No in-preview mirror found for this title.</p>
+                        <p className="text-sm font-bold text-white">No full-film backup mirror found for this title.</p>
                         <p className="text-xs text-zinc-400 max-w-md">
-                          Open the player in a full browser tab so all 9 streaming servers play without parent-frame sandbox restrictions.
+                          {sandboxMirrorState.notice || "Switch to one of the 9 Streaming Servers below to watch the full feature."}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setIsSandboxMirrorActive(false)}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs cursor-pointer"
-                        >
-                          Back to 9 Servers
-                        </button>
+                        <div className="flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSandboxMirrorActive(false);
+                              setSandboxGuardDismissed(true);
+                              setPlayerPanelTab("servers");
+                            }}
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs cursor-pointer"
+                          >
+                            Back to 9 Servers
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSandboxMirrorActive(false);
+                              setSandboxGuardDismissed(true);
+                              handleAutoFixCurrentStream();
+                            }}
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs cursor-pointer"
+                          >
+                            Auto-Switch Server
+                          </button>
+                        </div>
                       </div>
                     )
                   ) : detectInsideIframe() && (playerType === "movie" || playerType === "tv") && !sandboxGuardDismissed ? (
@@ -10259,7 +10591,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </div>
 
                   {isTvModeLayout && (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="w-full pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-sky-300 mr-1">Servers:</span>
                       {STREAMING_SERVERS.map((srv, idx) => {
                         const isActive = normalizeServerId(currentEmbedServer) === srv.id && !isSandboxMirrorActive;
                         const statusInfo = getServerStatusInfo(srv.id);
@@ -10268,16 +10601,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             key={srv.id}
                             type="button"
                             onClick={() => updateEmbedServer(srv.id)}
-                            className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                               isActive
                                 ? "bg-sky-500 text-black border-sky-400"
                                 : statusInfo && !statusInfo.ok
-                                  ? "bg-red-950/30 border-red-500/30 text-zinc-400"
-                                  : "bg-white/5 hover:bg-white/10 border-white/15 text-zinc-200"
+                                  ? "bg-red-950/30 border-red-500/30 text-zinc-400 hover:text-white"
+                                  : "bg-[#101826] hover:bg-white/10 border-white/15 text-zinc-200"
                             }`}
                             title={`${srv.label}: ${srv.name}`}
                           >
-                            S{idx + 1}
+                            {idx + 1} · {srv.name}
                           </button>
                         );
                       })}
@@ -11127,7 +11460,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 e.preventDefault();
                 handleInstantSearch(searchQuery);
               }}
-              className="hidden md:flex lg:hidden xl:flex items-center flex-1 max-w-[200px] 2xl:max-w-xs relative ml-1"
+              className="hidden md:flex items-center flex-1 max-w-[200px] 2xl:max-w-xs relative ml-1"
             >
               <input
                 type="text"
@@ -11153,14 +11486,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </form>
           </div>
 
-          {/* Center-Right (Desktop): Mockup Category Links + Browse All Drawer Trigger */}
-          <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 shrink-0" aria-label="Primary Hubs">
+          {/* Center-Right (Desktop & Smart TV): Primary Category Links + Browse All Drawer Trigger */}
+          <nav className="hidden md:flex items-center gap-3 xl:gap-5 shrink-0" aria-label="Primary Hubs">
             {[
               { id: "movies", label: "Movies" },
+              { id: "tv", label: "TV Shows" },
               { id: "channels", label: "Live TV" },
               { id: "football_center", label: "Live Sports" },
               { id: "music", label: "Music" },
-              { id: "wildlife", label: "Documentaries" },
               { id: "cast", label: "Watch on TV" }
             ].map((navItem) => {
               const active = activeTab === navItem.id;
@@ -11192,16 +11525,31 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </button>
           </nav>
 
-          {/* Right: Action Controls (Mobile/Compact Search, Install App, Birthday, Notifications, Profile) */}
+          {/* Right: Action Controls (Mobile/Compact Search, TV Mode, Install App, Birthday, Notifications, Profile) */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowMobileSearch((prev) => !prev)}
-              className="flex md:hidden lg:flex xl:hidden min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-200 rounded-xl items-center justify-center cursor-pointer"
+              className="flex md:hidden min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-[#152033] border border-white/10 text-slate-200 rounded-xl items-center justify-center cursor-pointer"
               aria-label="Search catalog"
               title="Search"
             >
               <Search className="w-4 h-4" />
+            </button>
+
+            <button
+              id="header-tv-mode-btn"
+              type="button"
+              onClick={handleToggleTvModeLayout}
+              className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap border ${
+                isTvModeLayout
+                  ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                  : "bg-[#101826] hover:bg-[#152033] border-white/15 text-slate-200"
+              }`}
+              title={isTvModeLayout ? "Switch back to standard desktop/mobile layout" : "Enable Smart TV layout for large TV screens & remotes"}
+            >
+              <Tv className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isTvModeLayout ? "TV Mode: ON" : "TV Mode"}</span>
             </button>
 
             <button 
@@ -11479,7 +11827,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       )}
 
       {/* Main Container Workspace Grid */}
-      <main id="main-content-workspace" className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 pb-24 md:pb-8">
+      <main id="main-content-workspace" className={`flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 ${isTvModeLayout ? "pb-8" : "pb-24 md:pb-8"}`}>
         {/* Mobile Holiday Diorama Strip (displays full Santa, Reindeers, Tree & Presents cleanly on narrow phones) */}
         {!isEmbeddedMode && (
           <div className="sm:hidden flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#101826] via-[#132238] to-[#101826] border border-sky-400/20 overflow-hidden">
@@ -11530,25 +11878,28 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
 
-        {!isEmbeddedMode && activeTab === "movies" && (() => {
+        {!isEmbeddedMode && (isTvModeLayout || activeTab === "movies") && (() => {
           const watchQuickItems = [
             { id: "movies", label: "Movies" },
-            { id: "football_center", label: "Live Sports" },
-            { id: "channels", label: "Live TV" },
             { id: "tv", label: "TV Shows" },
+            { id: "channels", label: "Live TV" },
+            { id: "football_center", label: "Live Sports" },
             { id: "swahili", label: "Swahili Dubs" },
             { id: "anime", label: "Anime" },
             { id: "kdrama", label: "K-Drama" },
             { id: "cartoons", label: "Cartoons" },
-            { id: "cast", label: "Watch on TV" },
-            { id: "coming_soon", label: "Coming Soon" }
+            { id: "downloads", label: "Downloads" },
+            { id: "cast", label: "Pair Phone / TV" }
           ];
-          const subItems = watchQuickItems;
 
           return (
-            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-white/10 rounded-xl p-1.5">
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none min-w-0">
-                {subItems.map((sub) => {
+            <div
+              className={`flex items-center justify-between gap-2 bg-[#101826] border border-white/10 rounded-xl p-1.5 ${isTvModeLayout ? "shadow-lg" : ""}`}
+              role="navigation"
+              aria-label="Quick Category Navigation"
+            >
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 flex-wrap sm:flex-nowrap">
+                {watchQuickItems.map((sub) => {
                   const isCurrent = activeTab === sub.id;
                   return (
                     <button
@@ -11558,10 +11909,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         switchTabWithAnimation(sub.id);
                         setSearchQuery("");
                       }}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      className={`${isTvModeLayout ? "min-h-[42px] px-3.5 text-xs" : "min-h-[36px] px-3 text-xs"} py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         isCurrent
                           ? "bg-cyan-500 text-slate-950 font-bold"
-                          : "text-slate-300 hover:text-white hover:bg-white/5"
+                          : "text-slate-300 hover:text-white hover:bg-white/10"
                       }`}
                     >
                       {sub.label}
@@ -11572,9 +11923,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <button
                 type="button"
                 onClick={() => setIsExploreDrawerOpen(true)}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold text-cyan-400 hover:text-cyan-300 hover:bg-white/5 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 border-l border-white/10 pl-3"
+                className={`${isTvModeLayout ? "min-h-[42px] px-3.5" : "min-h-[36px] px-3"} py-1.5 rounded-lg text-xs font-semibold text-cyan-400 hover:text-cyan-300 hover:bg-white/5 whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 border-l border-white/10 pl-3`}
               >
-                <span>More</span>
+                <span>All Categories</span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -13314,7 +13665,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                    <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {tvShows.map((show) => {
                         const showTitle = show.name || show.title || "Series";
                         const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
@@ -13356,23 +13707,56 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
                   </div>
                 ) : (
-                  <div className="text-center py-16 bg-[#101826] border border-white/10 rounded-2xl">
-                    <Film className="w-12 h-12 text-slate-500 mx-auto mb-3" />
-                    <p className="text-slate-200 text-sm font-bold">No titles matched your search query</p>
-                    <p className="text-slate-400 text-xs mt-1">Try typing another movie or series name (e.g., "Avengers", "Ginny", "Dexter", "Avatar")</p>
+                  <div className="text-center py-14 px-4 bg-[#101826] border border-white/10 rounded-2xl space-y-3">
+                    <Film className="w-12 h-12 text-slate-400 mx-auto" />
+                    <p className="text-white text-sm font-bold">
+                      {moviesFetchError || searchQuery.trim() === ""
+                        ? "Could not load movies yet"
+                        : "No titles matched your search query"}
+                    </p>
+                    <p className="text-slate-400 text-xs max-w-md mx-auto">
+                      {moviesFetchError || searchQuery.trim() === ""
+                        ? "The movie server may be waking up or your TV connection timed out. Tap below to reload the catalog."
+                        : "Try typing another movie or series name (e.g., \"Avengers\", \"Ginny\", \"Dexter\", \"Avatar\")"}
+                    </p>
+                    <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => fetchMovies(searchQuery.trim(), activeMovieGenre, activeMovieSort)}
+                        className="min-h-[44px] px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-xl cursor-pointer transition-colors inline-flex items-center gap-2"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        <span>Retry Loading Movies</span>
+                      </button>
+                      {(searchQuery.trim() !== "" || activeMovieGenre !== "" || activeMovieSort !== "") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery("");
+                            setDebouncedSearchQuery("");
+                            setActiveMovieGenre("");
+                            setActiveMovieSort("");
+                            fetchMovies("", "", "");
+                          }}
+                          className="min-h-[44px] px-4 py-2.5 bg-[#0a0f18] hover:bg-white/10 border border-white/15 text-slate-200 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                        >
+                          Reset Filters
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
             ) : (
               <>
                 {(() => {
-                  const shouldCapMobileHome = isDefaultHome && isMobileDevice() && !showAllHomeMovies;
+                  const shouldCapMobileHome = isDefaultHome && isMobileDevice() && !isTvModeLayout && !showAllHomeMovies;
                   const visibleHomeMovies = shouldCapMobileHome ? movies.slice(0, 12) : movies;
                   const hasHiddenHomeMovies = visibleHomeMovies.length < movies.length;
 
                   return (
                     <>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
+                      <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
                         {visibleHomeMovies.map((movie) => {
                           const isTvItem = isLikelyTvShow(movie);
                           return (
@@ -13531,7 +13915,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     View All in TV Shows →
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
                   {tvShows.slice(0, 10).map((show) => {
                     const showTitle = show.name || show.title || "Series";
                     const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
@@ -13807,7 +14191,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {(cartoons.length > 0 ? cartoons : animations).map((item) => {
                     const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
@@ -14067,7 +14451,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {animeList.map((anime) => {
                     const isTvShow = isLikelyTvShow(anime);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(anime.id));
@@ -14302,7 +14686,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {kdramaList.map((item: any) => {
                     const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
@@ -14484,7 +14868,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {realityList.map((item) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
 
@@ -14654,7 +15038,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {shortFilmsList.map((item) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
 
@@ -14898,7 +15282,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {highSchoolList.map((item) => {
                     const isTvShow = isLikelyTvShow(item);
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(item.id));
@@ -15036,7 +15420,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("recent")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "recent" ? "bg-sky-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
+                        watchlistSortOrder === "recent" ? "bg-sky-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
                       }`}
                       title="Sort by Most Recent"
                     >
@@ -15045,7 +15429,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <button
                       onClick={() => handleWatchlistSortChange("az")}
                       className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
-                        watchlistSortOrder === "az" ? "bg-sky-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-black bg-white/5"
+                        watchlistSortOrder === "az" ? "bg-sky-500 text-black font-extrabold shadow" : "text-zinc-400 hover:text-white bg-white/5"
                       }`}
                       title="Sort A-Z"
                     >
@@ -15224,13 +15608,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <div className="flex items-center space-x-1 bg-black/40 border border-white/5 p-0.5 rounded-lg text-[10px]">
                     <button
                       onClick={() => { setActiveTvSort(""); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "" ? "bg-sky-500 text-black shadow" : "text-gray-400 hover:text-black"}`}
+                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "" ? "bg-sky-500 text-black shadow" : "text-gray-300 hover:text-white"}`}
                     >
                       🔥 Popular Trending Series
                     </button>
                     <button
                       onClick={() => { setActiveTvSort("latest"); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "latest" ? "bg-sky-500 text-black shadow" : "text-gray-400 hover:text-black"}`}
+                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "latest" ? "bg-sky-500 text-black shadow" : "text-gray-300 hover:text-white"}`}
                     >
                       ⚡ Latest 2025/2026 Series
                     </button>
@@ -15347,7 +15731,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                    <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {movies.map((movie) => {
                         const posterUrl = resolvePosterUrl(movie.poster_path || (movie as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize });
                         return (
@@ -15389,16 +15773,34 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
                   </div>
                 ) : (
-                  <div className="text-center py-16 bg-white/5 border border-white/5 rounded-2xl">
-                    <Tv className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-                    <p className="text-gray-300 text-sm font-bold">No TV Shows located</p>
-                    <p className="text-gray-500 text-xs mt-1">Try querying general search titles (e.g. "Stranger Things", "Breaking Bad", "You")</p>
+                  <div className="text-center py-14 px-4 bg-[#101826] border border-white/10 rounded-2xl space-y-3">
+                    <Tv className="w-12 h-12 text-slate-400 mx-auto" />
+                    <p className="text-white text-sm font-bold">
+                      {tvShowsFetchError || searchQuery.trim() === ""
+                        ? "Could not load TV series yet"
+                        : "No TV Shows located"}
+                    </p>
+                    <p className="text-slate-400 text-xs">
+                      {tvShowsFetchError || searchQuery.trim() === ""
+                        ? "Tap Retry below to reload TV series from the catalog server."
+                        : "Try querying general search titles (e.g. \"Stranger Things\", \"Breaking Bad\", \"You\")"}
+                    </p>
+                    <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => fetchTvShows(searchQuery.trim(), activeTvGenre, activeTvSort)}
+                        className="min-h-[44px] px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-xl cursor-pointer transition-colors inline-flex items-center gap-2"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        <span>Retry Loading TV Shows</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                   {tvShows.map((show) => {
                     const isPinned = trackedProgrammes.some(p => String(p.id) === String(show.id));
                     const showTitle = show.name || show.title || "Series";
@@ -15508,7 +15910,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         View All in Movies Tab →
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
+                    <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
                       {movies.slice(0, 10).map((movie) => {
                         const posterUrl = resolvePosterUrl(movie.poster_path || (movie as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: movie.title, mediaType: "movie", id: movie.id, size: tmdbPosterSize });
                         return (
@@ -16954,7 +17356,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <p className="text-xs text-zinc-500">Start streaming any movie, TV series, or cartoon to save your live playhead here!</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                   {watchHistory.map((item) => {
                     const isTv = item.type === "tv" || (item.type === "animations" && item.season);
                     const isMusic = item.type === "music";
@@ -17132,7 +17534,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                   {sortedTrackedProgrammes.map((item) => {
                     const isSwahili = item.media_type === "swahili";
                     const isTv = item.media_type === "tv";
@@ -18272,7 +18674,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* Close Button - Sticky overlay top-right */}
             <div className="sticky top-0 right-0 h-0 flex justify-end z-50 pointer-events-none w-full">
               <button 
-                onClick={() => setSelectedMovie(null)}
+                onClick={() => {
+                  setModalTrailerUrl(null);
+                  setSelectedMovie(null);
+                }}
                 className="mt-3.5 mr-3.5 bg-black/85 hover:bg-red-600 text-white p-2 rounded-full cursor-pointer transition-all border border-white/10 pointer-events-auto shadow-lg hover:scale-110 active:scale-90"
                 id="close-movie-modal-btn"
               >
@@ -18418,50 +18823,20 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <span className="text-emerald-500 font-bold">● Server bypass active</span>
                 </div>
                 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* PLAY FULL MOVIE BUTTON */}
                   <button 
                     data-tv-autofocus="true"
                     onClick={() => {
+                      setModalTrailerUrl(null);
                       handlePlayMovie(selectedMovie);
                       setSelectedMovie(null);
                     }}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
+                    className="flex-1 min-w-[180px] min-h-[44px] py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
                   >
                     <Play className="w-4 h-4 fill-white" />
                     <span>Watch Full Movie 🍿</span>
                   </button>
-
-                  {/* PLAY TRAILER BUTTON */}
-                  {isMovieDetailsLoading ? (
-                    <div className="py-3 px-4 bg-white/5 rounded-lg text-[11px] font-mono text-gray-400 flex items-center justify-center space-x-1.5 animate-pulse min-w-[120px] shrink-0">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-500" />
-                      <span>Loading...</span>
-                    </div>
-                  ) : movieTrailerKey ? (
-                    <button 
-                      onClick={() => {
-                        setModalTrailerUrl(`https://www.youtube.com/embed/${movieTrailerKey}?autoplay=1&rel=0`);
-                      }}
-                      className="py-3 px-4 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-600 hover:to-sky-700 text-neutral-950 font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-sky-500/25 active:scale-[0.98] flex items-center justify-center space-x-1.5 border border-sky-400/20 shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 text-neutral-950 fill-neutral-950" />
-                      <span className="hidden xs:inline">Play Trailer 🎬</span>
-                      <span className="xs:hidden">Trailer</span>
-                    </button>
-                  ) : (
-                    <button 
-                      onClick={() => {
-                        const query = `${selectedMovie.title || selectedMovie.name || ""} official trailer`;
-                        setModalTrailerUrl(`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(query)}&autoplay=1&rel=0`);
-                      }}
-                      className="py-3 px-4 bg-gradient-to-r from-sky-600/30 to-sky-700/30 hover:from-sky-600 hover:to-sky-700 border border-sky-500/40 text-sky-400 hover:text-neutral-950 font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg active:scale-[0.98] flex items-center justify-center space-x-1.5 shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span className="hidden xs:inline font-black">Search Trailer 🔍</span>
-                      <span className="xs:hidden font-black">Trailer</span>
-                    </button>
-                  )}
 
                   {/* TRACK MOVIE BUTTON */}
                   {(() => {
@@ -18477,7 +18852,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             rating: selectedMovie.vote_average
                           });
                         }}
-                        className={`py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
+                        className={`min-h-[44px] py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
                           isTracked 
                             ? "bg-sky-500/20 border-sky-400/40 text-sky-300 hover:bg-sky-500/30" 
                             : "bg-neutral-900 hover:bg-zinc-800 border-white/10 text-gray-300"
@@ -18488,6 +18863,37 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </button>
                     );
                   })()}
+                </div>
+
+                {/* SEPARATE SECONDARY TRAILER BUTTON (prevents accidental trailer overlap when pressing OK on Watch Full Movie) */}
+                <div className="pt-1 flex items-center justify-between gap-2">
+                  {isMovieDetailsLoading ? (
+                    <div className="w-full py-2 px-3 bg-white/5 rounded-lg text-[11px] font-mono text-gray-400 flex items-center justify-center space-x-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-500" />
+                      <span>Checking official trailer...</span>
+                    </div>
+                  ) : movieTrailerKey ? (
+                    <button 
+                      onClick={() => {
+                        setModalTrailerUrl(`https://www.youtube.com/embed/${movieTrailerKey}?autoplay=1&rel=0`);
+                      }}
+                      className="w-full py-2 px-4 bg-[#101826] hover:bg-sky-500/20 text-sky-300 font-bold text-xs uppercase rounded-lg transition-colors cursor-pointer flex items-center justify-center space-x-1.5 border border-sky-400/30"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Preview Official Trailer Only 🎬</span>
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => {
+                        const query = `${selectedMovie.title || selectedMovie.name || ""} official trailer`;
+                        setModalTrailerUrl(`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(query)}&autoplay=1&rel=0`);
+                      }}
+                      className="w-full py-2 px-4 bg-[#101826] hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 font-bold text-xs uppercase rounded-lg transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Search Official Trailer Only 🔍</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -18542,7 +18948,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         </p>
                         <button
                           onClick={async () => {
-                            const moviePlayId = selectedMovie?.imdb_id || (movieDetails?.id === selectedMovie?.id && movieDetails?.imdb_id) || selectedMovie?.id;
+                            const moviePlayId =
+                              extractNumericTmdbId(selectedMovie, movieDetails) ||
+                              selectedMovie?.id ||
+                              selectedMovie?.imdb_id ||
+                              (movieDetails?.id === selectedMovie?.id && movieDetails?.imdb_id);
                             const bypassUrl = getEmbedIframeUrl(currentEmbedServer, "movie", moviePlayId);
                             const ok = await safeCopyText(bypassUrl);
                             if (ok) {
@@ -18589,7 +18999,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </p>
                       <a
                         href={(() => {
-                          const moviePlayId = selectedMovie?.imdb_id || (movieDetails?.id === selectedMovie?.id && movieDetails?.imdb_id) || selectedMovie?.id;
+                          const moviePlayId =
+                            extractNumericTmdbId(selectedMovie, movieDetails) ||
+                            selectedMovie?.id ||
+                            selectedMovie?.imdb_id ||
+                            (movieDetails?.id === selectedMovie?.id && movieDetails?.imdb_id);
                           return getEmbedIframeUrl(currentEmbedServer, "movie", moviePlayId);
                         })()}
                         target="_blank"
@@ -18754,7 +19168,11 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             {/* Close Button - Sticky overlay top-right */}
             <div className="sticky top-0 right-0 h-0 flex justify-end z-50 pointer-events-none w-full">
               <button 
-                onClick={() => { setSelectedTvShow(null); setTvDetails(null); }}
+                onClick={() => {
+                  setModalTrailerUrl(null);
+                  setSelectedTvShow(null);
+                  setTvDetails(null);
+                }}
                 className="mt-3.5 mr-3.5 bg-black/85 hover:bg-red-600 text-white p-2 rounded-full cursor-pointer transition-all border border-white/10 pointer-events-auto shadow-lg hover:scale-110 active:scale-90"
                 id="close-tv-modal-btn"
               >
@@ -18891,48 +19309,23 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   <span className="text-sky-400 font-bold">Selected: S{selectedSeason} E{selectedEpisode}</span>
                 </div>
                 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* PLAY SELECTED EPISODE BUTTON */}
                   <button 
                     data-tv-autofocus="true"
                     onClick={() => {
+                      setModalTrailerUrl(null);
                       handlePlayTvEpisode(selectedTvShow.id, selectedTvShow.name || selectedTvShow.title, selectedSeason, selectedEpisode);
                       setPlayingTvShow(selectedTvShow);
                       setPlayingTvDetails(tvDetails);
                       setSelectedTvShow(null);
                       setTvDetails(null);
                     }}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
+                    className="flex-1 min-w-[180px] min-h-[44px] py-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-red-600/20 active:scale-[0.98] flex items-center justify-center space-x-2 shrink-0"
                   >
                     <Play className="w-4 h-4 fill-white" />
                     <span>Play S{selectedSeason} E{selectedEpisode} 🍿</span>
                   </button>
-
-                  {/* PLAY TRAILER BUTTON */}
-                  {movieTrailerKey ? (
-                    <button 
-                      onClick={() => {
-                        setModalTrailerUrl(`https://www.youtube.com/embed/${movieTrailerKey}?autoplay=1&rel=0`);
-                      }}
-                      className="py-3 px-4 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-600 hover:to-sky-700 text-neutral-950 font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg hover:shadow-sky-500/25 active:scale-[0.98] flex items-center justify-center space-x-1.5 border border-sky-400/20 shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 text-neutral-950 fill-neutral-950" />
-                      <span className="hidden xs:inline">Play Trailer 🎬</span>
-                      <span className="xs:hidden">Trailer</span>
-                    </button>
-                  ) : (
-                    <button 
-                      onClick={() => {
-                        const query = `${selectedTvShow.name || selectedTvShow.title || ""} official trailer`;
-                        setModalTrailerUrl(`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(query)}&autoplay=1&rel=0`);
-                      }}
-                      className="py-3 px-4 bg-gradient-to-r from-sky-600/30 to-sky-700/30 hover:from-sky-600 hover:to-sky-700 border border-sky-500/40 text-sky-400 hover:text-neutral-950 font-black text-xs uppercase rounded-lg transition-all cursor-pointer shadow-lg active:scale-[0.98] flex items-center justify-center space-x-1.5 shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span className="hidden xs:inline font-black">Search Trailer 🔍</span>
-                      <span className="xs:hidden font-black">Trailer</span>
-                    </button>
-                  )}
 
                   {/* TRACK SERIES BUTTON */}
                   {(() => {
@@ -18948,7 +19341,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             rating: selectedTvShow.vote_average
                           });
                         }}
-                        className={`py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
+                        className={`min-h-[44px] py-3 px-3.5 text-xs font-bold uppercase rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer transition-all border shrink-0 ${
                           isTracked 
                             ? "bg-sky-500/20 border-sky-400/40 text-sky-300 hover:bg-sky-500/30" 
                             : "bg-neutral-900 hover:bg-zinc-800 border-white/10 text-gray-300"
@@ -18959,6 +19352,31 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </button>
                     );
                   })()}
+                </div>
+
+                <div className="pt-0.5">
+                  {movieTrailerKey ? (
+                    <button 
+                      onClick={() => {
+                        setModalTrailerUrl(`https://www.youtube.com/embed/${movieTrailerKey}?autoplay=1&rel=0`);
+                      }}
+                      className="w-full py-2 px-4 bg-[#101826] hover:bg-sky-500/20 text-sky-300 font-bold text-xs uppercase rounded-lg transition-colors cursor-pointer flex items-center justify-center space-x-1.5 border border-sky-400/30"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Preview Official Trailer Only 🎬</span>
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => {
+                        const query = `${selectedTvShow.name || selectedTvShow.title || ""} official trailer`;
+                        setModalTrailerUrl(`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(query)}&autoplay=1&rel=0`);
+                      }}
+                      className="w-full py-2 px-4 bg-[#101826] hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 font-bold text-xs uppercase rounded-lg transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Search Official Trailer Only 🔍</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* DUAL SELECTOR DROPDOWNS inside the control station for flawless adaptation */}
@@ -18975,7 +19393,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         setCustomSeasonInput(newSeason);
                         setCustomEpisodeInput(1);
                       }}
-                      className="bg-transparent text-xs text-white font-bold h-full focus:outline-none cursor-pointer flex-1 min-w-0"
+                      className="bg-[#101826] rounded-md px-2 py-1 text-xs text-white font-bold h-full focus:outline-none cursor-pointer flex-1 min-w-0"
                     >
                       {(() => {
                         const rawSeasons = Array.isArray(tvDetails?.seasons) ? tvDetails.seasons : [];
@@ -19007,7 +19425,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         setSelectedEpisode(newEpisode);
                         setCustomEpisodeInput(newEpisode);
                       }}
-                      className="bg-transparent text-xs text-white font-bold h-full focus:outline-none cursor-pointer flex-1 min-w-0"
+                      className="bg-[#101826] rounded-md px-2 py-1 text-xs text-white font-bold h-full focus:outline-none cursor-pointer flex-1 min-w-0"
                     >
                       {(() => {
                         const liveEpisodes: any[] = Array.isArray(seasonEpisodesData?.episodes) ? seasonEpisodesData.episodes : [];
@@ -19101,7 +19519,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                           title: selectedTvShow.name || selectedTvShow.title || "Untitled",
                           media_type: 'tv',
                           imdb_id: selectedTvShow.imdb_id,
-                          tmdb_id: selectedTvShow.id,
+                          tmdb_id: extractNumericTmdbId(selectedTvShow, tvDetails) || selectedTvShow.id,
                           poster_path: selectedTvShow.poster_path ?? undefined,
                           season: selectedSeason,
                           episode: selectedEpisode
@@ -19126,7 +19544,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                         </p>
                         <button
                           onClick={async () => {
-                            const playId = selectedTvShow.id === 82452 ? "tt8242022" : selectedTvShow.id;
+                            const playId =
+                              selectedTvShow.id === 82452
+                                ? "tt8242022"
+                                : (extractNumericTmdbId(selectedTvShow, tvDetails) || selectedTvShow.id);
                             const bypassUrl = getEmbedIframeUrl(currentEmbedServer, "tv", playId, selectedSeason, selectedEpisode);
                             const ok = await safeCopyText(bypassUrl);
                             if (ok) {
@@ -19173,7 +19594,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </p>
                       <a
                         href={(() => {
-                          const playId = selectedTvShow.id === 82452 ? "tt8242022" : selectedTvShow.id;
+                          const playId =
+                            selectedTvShow.id === 82452
+                              ? "tt8242022"
+                              : (extractNumericTmdbId(selectedTvShow, tvDetails) || selectedTvShow.id);
                           return getEmbedIframeUrl(currentEmbedServer, "tv", playId, selectedSeason, selectedEpisode);
                         })()}
                         target="_blank"
@@ -20813,7 +21237,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {/* 5-Tab Mobile Bottom Navigation Dock (Home · Live · Search · Downloads · My Arena) */}
       <nav 
         id="movie-arena-mobile-bottom-nav" 
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0a0f18]/98 border-t border-white/10 grid grid-cols-5 pb-safe shadow-[0_-8px_20px_rgba(0,0,0,0.85)]"
+        className={`${isTvModeLayout ? "hidden" : "md:hidden"} fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0a0f18]/98 border-t border-white/10 grid grid-cols-5 pb-safe shadow-[0_-8px_20px_rgba(0,0,0,0.85)]`}
         aria-label="Mobile Navigation"
       >
         <button

@@ -63,16 +63,292 @@ function parseReleaseDateFromInfo(releaseInfo?: string): string {
   return match ? `${match[1]}-01-01` : "2024-01-01";
 }
 
+const tmdbIdResolutionCache = new Map<string, { movie?: number; tv?: number; timestamp: number }>();
+const TMDB_MAP_TTL_MS = 24 * 60 * 60 * 1000;
+
+function getCachedTmdbMap(key: string): { movie?: number; tv?: number } | null {
+  const entry = tmdbIdResolutionCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > TMDB_MAP_TTL_MS) {
+    tmdbIdResolutionCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function setCachedTmdbMap(key: string, val: { movie?: number; tv?: number }): void {
+  if (!val.movie && !val.tv) return;
+  if (tmdbIdResolutionCache.size > 4000) {
+    const oldest = tmdbIdResolutionCache.keys().next().value;
+    if (oldest) tmdbIdResolutionCache.delete(oldest);
+  }
+  const existing = getCachedTmdbMap(key) || {};
+  tmdbIdResolutionCache.set(key, {
+    movie: val.movie || existing.movie,
+    tv: val.tv || existing.tv,
+    timestamp: Date.now(),
+  });
+}
+
+export function isNumericTmdbId(val: any): boolean {
+  if (typeof val === "number") return Number.isFinite(val) && val > 0;
+  if (typeof val === "string") {
+    const s = val.trim();
+    return /^\d{1,9}$/.test(s) && Number(s) > 0;
+  }
+  return false;
+}
+
+export async function resolveImdbBatchViaWikidata(imdbIds: string[]): Promise<Map<string, { movie?: number; tv?: number }>> {
+  const results = new Map<string, { movie?: number; tv?: number }>();
+  const toQuery: string[] = [];
+
+  for (const raw of imdbIds) {
+    const id = String(raw || "").trim();
+    if (!/^tt\d+$/i.test(id)) continue;
+    const cached = getCachedTmdbMap(`imdb:${id}`);
+    if (cached) {
+      results.set(id, cached);
+    } else if (!toQuery.includes(id)) {
+      toQuery.push(id);
+    }
+  }
+
+  if (toQuery.length === 0) return results;
+
+  const slice = toQuery.slice(0, 28);
+  const valuesLiteral = slice.map((id) => `"${id}"`).join(" ");
+  const sparql = `
+    SELECT ?imdb ?tmdbMovie ?tmdbTv WHERE {
+      VALUES ?imdb { ${valuesLiteral} }
+      ?item wdt:P345 ?imdb .
+      OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
+      OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
+    }
+  `;
+  const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
+  const json = await fetchJsonWithTimeout(
+    url,
+    { headers: { "User-Agent": "MovieArena/1.0" } },
+    4000
+  );
+  const bindings = Array.isArray(json?.results?.bindings) ? json.results.bindings : [];
+  for (const row of bindings) {
+    const imdb = row?.imdb?.value ? String(row.imdb.value).trim() : "";
+    if (!imdb) continue;
+    const mNum = Number(row?.tmdbMovie?.value);
+    const tNum = Number(row?.tmdbTv?.value);
+    const entry: { movie?: number; tv?: number } = {
+      movie: Number.isFinite(mNum) && mNum > 0 ? mNum : undefined,
+      tv: Number.isFinite(tNum) && tNum > 0 ? tNum : undefined,
+    };
+    if (entry.movie || entry.tv) {
+      setCachedTmdbMap(`imdb:${imdb}`, entry);
+      results.set(imdb, entry);
+    }
+  }
+  return results;
+}
+
+export async function enrichCatalogWithTmdbIds(items: any[]): Promise<any[]> {
+  if (!Array.isArray(items) || items.length === 0) return items;
+
+  const needsLookup = items.filter(
+    (it) =>
+      it &&
+      !isNumericTmdbId(it.tmdb_id) &&
+      (!isNumericTmdbId(it.id) || String(it.id).startsWith("tt"))
+  );
+  if (needsLookup.length === 0) {
+    return items.map((it) =>
+      it && isNumericTmdbId(it.id) && !it.tmdb_id ? { ...it, tmdb_id: Number(it.id) } : it
+    );
+  }
+
+  const imdbList: string[] = [];
+  for (const it of needsLookup) {
+    const curated = CURATED_BY_ID.get(String(it.id || "")) || (it.imdb_id ? CURATED_BY_ID.get(String(it.imdb_id)) : null);
+    if (curated && isNumericTmdbId(curated.id)) {
+      it.tmdb_id = Number(curated.id);
+      it.id = Number(curated.id);
+      continue;
+    }
+    const imdb =
+      it.imdb_id && /^tt\d+$/i.test(String(it.imdb_id))
+        ? String(it.imdb_id)
+        : /^tt\d+$/i.test(String(it.id || ""))
+          ? String(it.id)
+          : "";
+    if (imdb) imdbList.push(imdb);
+  }
+
+  const wikidataMap = imdbList.length > 0 ? await resolveImdbBatchViaWikidata(imdbList) : new Map();
+
+  // Apply Wikidata matches first
+  const unresolvedForCinemetaMeta: any[] = [];
+  for (const it of items) {
+    if (!it) continue;
+    if (isNumericTmdbId(it.tmdb_id)) {
+      it.tmdb_id = Number(it.tmdb_id);
+      if (!isNumericTmdbId(it.id)) it.id = it.tmdb_id;
+      continue;
+    }
+    if (isNumericTmdbId(it.id)) {
+      it.tmdb_id = Number(it.id);
+      continue;
+    }
+
+    const imdb =
+      it.imdb_id && /^tt\d+$/i.test(String(it.imdb_id))
+        ? String(it.imdb_id)
+        : /^tt\d+$/i.test(String(it.id || ""))
+          ? String(it.id)
+          : "";
+    if (imdb) {
+      const wd = wikidataMap.get(imdb);
+      const isTv = it.media_type === "tv" || it.media_type === "series";
+      const wdId = isTv ? (wd?.tv || wd?.movie) : (wd?.movie || wd?.tv);
+      if (wdId && wdId > 0) {
+        it.tmdb_id = wdId;
+        it.id = wdId;
+        it.imdb_id = imdb;
+        continue;
+      }
+      unresolvedForCinemetaMeta.push({ it, imdb, cType: isTv ? "series" : "movie" });
+    }
+  }
+
+  // Fallback to Cinemeta meta moviedb_id for remaining top items that Wikidata didn't map yet
+  if (unresolvedForCinemetaMeta.length > 0) {
+    await Promise.all(
+      unresolvedForCinemetaMeta.slice(0, 10).map(async ({ it, imdb, cType }) => {
+        const cached = getCachedTmdbMap(`imdb:${imdb}`);
+        const cachedNum = cType === "series" ? (cached?.tv || cached?.movie) : (cached?.movie || cached?.tv);
+        if (cachedNum) {
+          it.tmdb_id = cachedNum;
+          it.id = cachedNum;
+          return;
+        }
+        const metaJson = await fetchJsonWithTimeout(
+          `https://v3-cinemeta.strem.io/meta/${cType}/${imdb}.json`,
+          undefined,
+          2800
+        );
+        const moviedbNum = Number(metaJson?.meta?.moviedb_id);
+        if (Number.isFinite(moviedbNum) && moviedbNum > 0) {
+          setCachedTmdbMap(`imdb:${imdb}`, cType === "series" ? { tv: moviedbNum } : { movie: moviedbNum });
+          it.tmdb_id = moviedbNum;
+          it.id = moviedbNum;
+          it.imdb_id = imdb;
+        }
+      })
+    );
+  }
+
+  return items;
+}
+
+export async function resolveTmdbIdForMedia(params: {
+  id?: string | number | null;
+  imdbId?: string | null;
+  title?: string | null;
+  mediaType?: "movie" | "tv";
+}): Promise<{ tmdbId: number | null; imdbId: string | null; mediaType: "movie" | "tv" }> {
+  const rawId = String(params.id || "").trim();
+  const preferredType: "movie" | "tv" = params.mediaType === "tv" ? "tv" : "movie";
+  let imdb = String(params.imdbId || "").trim();
+  if (!imdb && /^tt\d+$/i.test(rawId)) {
+    imdb = rawId;
+  }
+
+  const curated = CURATED_BY_ID.get(rawId) || (imdb ? CURATED_BY_ID.get(imdb) : null);
+  if (curated && isNumericTmdbId(curated.id)) {
+    return {
+      tmdbId: Number(curated.id),
+      imdbId: curated.imdb_id || imdb || null,
+      mediaType: curated.media_type === "tv" ? "tv" : "movie",
+    };
+  }
+
+  if (isNumericTmdbId(rawId) && rawId !== "1002" && rawId !== "121") {
+    return { tmdbId: Number(rawId), imdbId: imdb || null, mediaType: preferredType };
+  }
+
+  // Known anime title map lookup
+  if (params.title) {
+    const animeMatch = resolveKnownAnimeIds(params.title, rawId);
+    if (isNumericTmdbId(animeMatch.id)) {
+      return {
+        tmdbId: Number(animeMatch.id),
+        imdbId: animeMatch.imdb_id || imdb || null,
+        mediaType: preferredType,
+      };
+    }
+  }
+
+  // TVMaze show externals -> IMDb
+  if (!imdb && rawId.startsWith("tvmaze_")) {
+    const tvMazeId = rawId.replace("tvmaze_", "");
+    const raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/shows/${tvMazeId}`, undefined, 3500);
+    if (raw?.externals?.imdb) {
+      imdb = String(raw.externals.imdb);
+    }
+  }
+
+  // Title fallback via Cinemeta catalog if we still don't have an IMDb ID
+  if (!imdb && params.title) {
+    const cType = preferredType === "tv" ? "series" : "movie";
+    const cat = await fetchCinemetaCatalog(cType, { search: params.title });
+    const firstImdb = cat?.[0]?.imdb_id;
+    if (firstImdb && /^tt\d+$/i.test(String(firstImdb))) {
+      imdb = String(firstImdb);
+    }
+  }
+
+  if (imdb && /^tt\d+$/i.test(imdb)) {
+    const wdMap = await resolveImdbBatchViaWikidata([imdb]);
+    const wd = wdMap.get(imdb);
+    const wdNum = preferredType === "tv" ? (wd?.tv || wd?.movie) : (wd?.movie || wd?.tv);
+    if (wdNum && wdNum > 0) {
+      return {
+        tmdbId: wdNum,
+        imdbId: imdb,
+        mediaType: wd?.tv && preferredType === "tv" ? "tv" : preferredType,
+      };
+    }
+
+    const cType = preferredType === "tv" ? "series" : "movie";
+    const metaJson = await fetchJsonWithTimeout(
+      `https://v3-cinemeta.strem.io/meta/${cType}/${imdb}.json`,
+      undefined,
+      3500
+    );
+    const moviedbNum = Number(metaJson?.meta?.moviedb_id);
+    if (Number.isFinite(moviedbNum) && moviedbNum > 0) {
+      setCachedTmdbMap(`imdb:${imdb}`, cType === "series" ? { tv: moviedbNum } : { movie: moviedbNum });
+      return { tmdbId: moviedbNum, imdbId: imdb, mediaType: preferredType };
+    }
+  }
+
+  return { tmdbId: null, imdbId: imdb || null, mediaType: preferredType };
+}
+
 function mapCinemetaItem(meta: any, fallbackType: "movie" | "tv") {
   const imdbId = meta.imdb_id || (String(meta.id || "").startsWith("tt") ? String(meta.id) : null);
+  const moviedbId = Number(meta.moviedb_id);
+  const hasMoviedb = Number.isFinite(moviedbId) && moviedbId > 0;
+  const cached = imdbId ? getCachedTmdbMap(`imdb:${imdbId}`) : null;
   const type = meta.type === "series" ? "tv" : meta.type === "movie" ? "movie" : fallbackType;
+  const cachedTmdb = cached ? (type === "tv" ? cached.tv || cached.movie : cached.movie || cached.tv) : undefined;
+  const resolvedTmdb = cachedTmdb || (hasMoviedb ? moviedbId : undefined);
   const rating = parseFloat(meta.imdbRating || "7.6");
   const poster = meta.poster || (imdbId ? metahubPoster(imdbId) : null);
   const backdrop = meta.background || (imdbId ? metahubBackdrop(imdbId) : poster);
   const dateStr = parseReleaseDateFromInfo(meta.releaseInfo || meta.year);
 
   return {
-    id: imdbId || meta.id,
+    id: resolvedTmdb || imdbId || meta.id,
+    tmdb_id: resolvedTmdb,
     imdb_id: imdbId,
     title: meta.name || meta.title || "Untitled",
     name: meta.name || meta.title || "Untitled",
@@ -453,13 +729,21 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
         (Array.isArray(m.trailerStreams) && m.trailerStreams[0]?.ytId) ||
         null;
 
+      const moviedbRaw = Number(m.moviedb_id);
+      const moviedbNum = Number.isFinite(moviedbRaw) && moviedbRaw > 0 ? moviedbRaw : undefined;
+      const wdMap = await resolveImdbBatchViaWikidata([imdbId]);
+      const wd = wdMap.get(imdbId);
+      const wdTmdb = isSeries ? (wd?.tv || wd?.movie) : (wd?.movie || wd?.tv);
+      const resolvedTmdb = curated?.id || wdTmdb || moviedbNum || base.tmdb_id;
+
       const resolvedSeasonCount = isSeries
         ? seasons.filter((s) => s.season_number > 0).length || curated?.seasons_count || 1
         : undefined;
 
       const detailed = {
         ...base,
-        id: curated?.id || base.id,
+        id: resolvedTmdb || base.id,
+        tmdb_id: resolvedTmdb,
         imdb_id: imdbId,
         media_type: isSeries ? "tv" : "movie",
         runtime: parseInt(String(m.runtime || "115"), 10) || 115,
@@ -740,7 +1024,7 @@ export async function getFallbackMoviesPopular(opts: { page?: number; genre?: st
   }
 
   const curatedSlice = paginateList(curatedPool, page, 18);
-  const merged = mergeUniqueResults(curatedSlice, live);
+  const merged = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedSlice, live));
 
   if (opts.year) {
     const yFiltered = merged.filter((m) => String(m.release_date || m.first_air_date || "").startsWith(String(opts.year)));
@@ -780,7 +1064,7 @@ export async function getFallbackTvPopular(opts: { page?: number; genre?: string
   ]);
 
   const curatedSlice = paginateList(curatedPool, page, 18);
-  const merged = mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries);
+  const merged = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries));
 
   if (opts.year) {
     const yFiltered = merged.filter((s) => String(s.first_air_date || "").startsWith(String(opts.year)));
@@ -800,21 +1084,21 @@ export async function getFallbackAnimations(page = 1, query = ""): Promise<any[]
       fetchCinemetaCatalog("movie", { search: query }),
       fetchCinemetaCatalog("series", { search: query }),
     ]);
-    return mergeUniqueResults(
+    return await enrichCatalogWithTmdbIds(mergeUniqueResults(
       matchCuratedByQuery(CURATED_CARTOONS_VAULT, query),
       cmMovies,
       cmSeries
-    );
+    ));
   }
   const [cmAnimMovies, cmAnimSeries] = await Promise.all([
     fetchCinemetaCatalog("movie", { page, genre: "16" }),
     fetchCinemetaCatalog("series", { page, genre: "16" }),
   ]);
-  return mergeUniqueResults(
+  return await enrichCatalogWithTmdbIds(mergeUniqueResults(
     paginateList(CURATED_CARTOONS_VAULT, page, 16),
     cmAnimMovies,
     cmAnimSeries
-  );
+  ));
 }
 
 export async function getFallbackAnime(page = 1, query = ""): Promise<any[]> {
@@ -822,7 +1106,7 @@ export async function getFallbackAnime(page = 1, query = ""): Promise<any[]> {
   const curated = query.trim()
     ? matchCuratedByQuery(CURATED_ANIME_VAULT, query)
     : paginateList(CURATED_ANIME_VAULT, page, 18);
-  return mergeUniqueResults(curated, ani);
+  return await enrichCatalogWithTmdbIds(mergeUniqueResults(curated, ani));
 }
 
 export async function getFallbackKdrama(page = 1, category = "all", query = ""): Promise<any[]> {
@@ -839,7 +1123,7 @@ export async function getFallbackKdrama(page = 1, category = "all", query = ""):
       fetchCinemetaCatalog("series", { search: query }),
       fetchCinemetaCatalog("movie", { search: query }),
     ]);
-    return mergeUniqueResults(matchCuratedByQuery(pool, query), cmS, cmM);
+    return await enrichCatalogWithTmdbIds(mergeUniqueResults(matchCuratedByQuery(pool, query), cmS, cmM));
   }
   return paginateList(pool, page, 18);
 }
@@ -847,7 +1131,7 @@ export async function getFallbackKdrama(page = 1, category = "all", query = ""):
 export async function getFallbackReality(page = 1, query = ""): Promise<any[]> {
   if (query.trim()) {
     const tvm = await fetchTvMazeCatalog({ search: query });
-    return mergeUniqueResults(matchCuratedByQuery(CURATED_REALITY_VAULT, query), tvm);
+    return await enrichCatalogWithTmdbIds(mergeUniqueResults(matchCuratedByQuery(CURATED_REALITY_VAULT, query), tvm));
   }
   return paginateList(CURATED_REALITY_VAULT, page, 16);
 }
@@ -855,7 +1139,7 @@ export async function getFallbackReality(page = 1, query = ""): Promise<any[]> {
 export async function getFallbackShortFilms(page = 1, query = ""): Promise<any[]> {
   if (query.trim()) {
     const cmM = await fetchCinemetaCatalog("movie", { search: query });
-    return mergeUniqueResults(matchCuratedByQuery(CURATED_SHORTS_VAULT, query), cmM);
+    return await enrichCatalogWithTmdbIds(mergeUniqueResults(matchCuratedByQuery(CURATED_SHORTS_VAULT, query), cmM));
   }
   return paginateList(CURATED_SHORTS_VAULT, page, 16);
 }
@@ -871,7 +1155,7 @@ export async function getFallbackHighSchool(page = 1, category = "all", query = 
       fetchCinemetaCatalog("movie", { search: query }),
       fetchCinemetaCatalog("series", { search: query }),
     ]);
-    return mergeUniqueResults(matchCuratedByQuery(pool, query), cmM, cmS);
+    return await enrichCatalogWithTmdbIds(mergeUniqueResults(matchCuratedByQuery(pool, query), cmM, cmS));
   }
   return paginateList(pool, page, 18);
 }
@@ -889,7 +1173,7 @@ export async function getFallbackSearch(query: string, type: "movie" | "tv" | "m
     type === "movie" ? Promise.resolve([]) : fetchTvMazeCatalog({ search: q }),
   ]);
 
-  const combined = mergeUniqueResults(curatedHits, cmMovies, cmSeries, tvMaze);
+  const combined = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedHits, cmMovies, cmSeries, tvMaze));
   const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   const qLower = q.toLowerCase();
   const qNorm = norm(q);

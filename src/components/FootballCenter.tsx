@@ -1455,7 +1455,7 @@ export default function FootballCenter({
                     aria-label="Filter upcoming matches by month"
                     value={monthFilter}
                     onChange={(e) => setMonthFilter(e.target.value)}
-                    className="bg-transparent text-xs text-white focus:outline-none cursor-pointer pr-1"
+                    className="bg-[#090b12] text-xs text-white focus:outline-none cursor-pointer pr-1 rounded-lg"
                   >
                     <option value="ALL" className="bg-[#0e111a] text-white">All Upcoming Months</option>
                     {availableMonths.map((mo) => (

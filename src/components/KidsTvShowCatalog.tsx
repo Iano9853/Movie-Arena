@@ -398,7 +398,7 @@ export default function KidsTvShowCatalog({
               <button
                 onClick={() => setCardLayout("wallpaper")}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold flex items-center space-x-1 transition-all ${
-                  cardLayout === "wallpaper" ? "bg-sky-500 text-black shadow-md" : "text-gray-400 hover:text-black"
+                  cardLayout === "wallpaper" ? "bg-sky-500 text-black shadow-md" : "text-gray-300 hover:text-white"
                 }`}
                 title="Wallpaper Banner Cards"
               >
@@ -408,7 +408,7 @@ export default function KidsTvShowCatalog({
               <button
                 onClick={() => setCardLayout("poster")}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold flex items-center space-x-1 transition-all ${
-                  cardLayout === "poster" ? "bg-sky-500 text-black shadow-md" : "text-gray-400 hover:text-black"
+                  cardLayout === "poster" ? "bg-sky-500 text-black shadow-md" : "text-gray-300 hover:text-white"
                 }`}
                 title="Poster Cards"
               >
@@ -423,11 +423,11 @@ export default function KidsTvShowCatalog({
               <select
                 value={sortBy}
                 onChange={(e: any) => setSortBy(e.target.value)}
-                className="bg-neutral-900 border border-white/10 text-white text-xs font-mono rounded-xl px-3 py-2 focus:outline-none cursor-pointer"
+                className="bg-[#101826] border border-white/15 text-white text-xs font-mono rounded-xl px-3 py-2 focus:outline-none cursor-pointer"
               >
-                <option value="rating">Top Rated ⭐</option>
-                <option value="year">Newest First 📅</option>
-                <option value="title">Title A-Z 🔤</option>
+                <option value="rating" className="bg-[#0a0f18] text-white">Top Rated ⭐</option>
+                <option value="year" className="bg-[#0a0f18] text-white">Newest First 📅</option>
+                <option value="title" className="bg-[#0a0f18] text-white">Title A-Z 🔤</option>
               </select>
             </div>
           </div>
