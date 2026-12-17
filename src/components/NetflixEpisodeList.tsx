@@ -153,7 +153,14 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
     let isMounted = true;
     setIsLoading(true);
 
-    fetch(`/api/tv/${showId}/season/${selectedSeason}`)
+    const qParams = new URLSearchParams();
+    const showImdb = tvShow?.imdb_id || tvDetails?.imdb_id;
+    const showTitle = tvShow?.name || tvShow?.title || tvDetails?.name || tvDetails?.title;
+    if (showImdb) qParams.set("imdb_id", String(showImdb));
+    if (showTitle) qParams.set("title", String(showTitle));
+    const qStr = qParams.toString();
+
+    fetch(`/api/tv/${showId}/season/${selectedSeason}${qStr ? `?${qStr}` : ""}`)
       .then((res) => {
         if (!res.ok) throw new Error("Season fetch failed");
         return res.json();

@@ -286,20 +286,19 @@ button, a, [role="button"] {
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
 }
 
-/* Adapt poster grids & card sizing for Smart TV screens (540p, 720p, 1080p, 4K) so cards aren't oversized */
+/* Adapt poster grids & card sizing for Smart TV screens so cards feel bold and readable like Netflix on TV */
 .tv-mode-active {
   overflow-x: hidden !important;
 }
 
 .tv-mode-active .max-w-7xl {
   max-width: 100% !important;
-  padding-left: 1rem !important;
-  padding-right: 1rem !important;
+  padding-left: 1.5rem !important;
+  padding-right: 1.5rem !important;
 }
 
 .tv-mode-active .poster-card-opt {
-  border-radius: 0.65rem !important;
-  max-width: 240px !important;
+  border-radius: 0.75rem !important;
   width: 100% !important;
   margin-left: auto;
   margin-right: auto;
@@ -308,88 +307,67 @@ button, a, [role="button"] {
 .tv-mode-active .arena-poster-grid {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  gap: 0.6rem !important;
+  gap: 0.9rem !important;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 640px) {
   .tv-mode-active .arena-poster-grid,
   .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
   .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
   .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 0.65rem !important;
+    gap: 1rem !important;
   }
   .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 0.7rem !important;
+    gap: 1rem !important;
   }
 }
 
-@media (min-width: 760px) {
+@media (min-width: 1120px) {
   .tv-mode-active .arena-poster-grid,
   .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
   .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
   .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 0.7rem !important;
+    gap: 1.15rem !important;
   }
   .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 0.75rem !important;
-  }
-}
-
-@media (min-width: 1020px) {
-  .tv-mode-active .arena-poster-grid,
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
-  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"] {
-    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-    gap: 0.75rem !important;
-  }
-}
-
-@media (min-width: 1320px) {
-  .tv-mode-active .arena-poster-grid,
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"],
-  .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"] {
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    gap: 0.85rem !important;
-  }
-}
-
-@media (min-width: 1680px) {
-  .tv-mode-active .arena-poster-grid,
-  .tv-mode-active [class*="grid-cols-2"][class*="lg:grid-cols-5"] {
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    gap: 0.9rem !important;
-  }
-}
-
-/* Even outside explicit TV detection, never let poster cards blow up to full width on big TVs */
-@media (min-width: 640px) {
-  .poster-card-opt {
-    max-width: 260px;
+    gap: 1rem !important;
   }
 }
 
 .tv-mode-active .poster-card-opt > div:last-child {
-  padding: 0.45rem 0.55rem !important;
+  padding: 0.65rem 0.8rem !important;
 }
 
 .tv-mode-active .poster-card-opt h4 {
-  font-size: 0.74rem !important;
-  line-height: 1.2 !important;
+  font-size: 1rem !important;
+  line-height: 1.3 !important;
+  color: #f8fafc !important;
+}
+
+.tv-mode-active .poster-card-opt p {
+  font-size: 0.82rem !important;
+  color: #cbd5e1 !important;
 }
 
 .tv-mode-active .tv-hero-banner {
-  min-height: 170px !important;
-  max-height: 235px !important;
+  min-height: 300px !important;
+  max-height: 440px !important;
 }
 
-/* Force dark button defaults when TV browsers drop modern color-mix backgrounds */
+/* Force dark button/select defaults across all Smart TV engines */
 .tv-mode-active button,
-.tv-mode-active select {
+.tv-mode-active select,
+.tv-mode-active select option {
   color-scheme: dark;
+}
+.tv-mode-active select,
+.tv-mode-active select option {
+  background-color: #101826 !important;
+  color: #f8fafc !important;
 }
 
 /* Fallback box proportions for older Smart TV browsers that do not support CSS aspect-ratio */

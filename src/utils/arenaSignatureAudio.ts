@@ -124,47 +124,47 @@ function buildFilteredNoiseBuffer(ctx: AudioContext, durationSeconds: number): A
 }
 
 /**
- * "Obsidian Monolith" Cinematic Signature (~2.85s)
- * Pure dark theater sub-impacts + cello/low-brass resonance (49Hz - 220Hz),
+ * "Obsidian Monolith" Cinematic Signature (~3.85s)
+ * Pure dark theater sub-impacts + cello/low-brass resonance (41Hz - 220Hz),
  * strictly low-passed with zero soprano chimes. Original 3-part rhythm:
- *   0.02s: Deep Frame Thump (tension hook)
- *   0.24s: Rising Dark Double-Bass / Horn Swell
- *   0.52s: Massive Theater Sub-Drop + Heroic Low-Brass Chord (C2 / G2 / C3 / D3)
+ *   0.02s: Deep Frame Thump (41.2Hz E1 sub hook)
+ *   0.14s: Rising Dark Double-Bass / Horn Swell
+ *   0.40s: Colossal Dual Theater Sub-Drop (41.2Hz E1 + 61.7Hz B1) + Sustained Cinema Chord (to 3.65s)
  */
 function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): SignatureAuraHandle {
   const now = ctx.currentTime;
-  const totalDuration = 2.85;
+  const totalDuration = 3.85;
   const cleanupTimers: number[] = [];
   const stoppableSources: Array<{ stop: (when?: number) => void }> = [];
 
-  // Master Low-Shelf + Warm Limiter Chain so bass hits hard without clipping
+  // Master Low-Shelf + Warm Limiter Chain so sub-bass hits hard on both TV speakers and soundbars
   const bassShelf = ctx.createBiquadFilter();
   bassShelf.type = "lowshelf";
-  bassShelf.frequency.setValueAtTime(165, now);
-  bassShelf.gain.setValueAtTime(6.5, now);
+  bassShelf.frequency.setValueAtTime(135, now);
+  bassShelf.gain.setValueAtTime(9.5, now);
 
   const chestPunch = ctx.createBiquadFilter();
   chestPunch.type = "peaking";
-  chestPunch.frequency.setValueAtTime(92, now);
-  chestPunch.Q.setValueAtTime(1.1, now);
-  chestPunch.gain.setValueAtTime(4.0, now);
+  chestPunch.frequency.setValueAtTime(72, now);
+  chestPunch.Q.setValueAtTime(1.0, now);
+  chestPunch.gain.setValueAtTime(5.5, now);
 
   const masterToneCap = ctx.createBiquadFilter();
   masterToneCap.type = "lowpass";
-  masterToneCap.frequency.setValueAtTime(980, now);
+  masterToneCap.frequency.setValueAtTime(920, now);
 
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-12, now);
+  compressor.threshold.setValueAtTime(-11, now);
   compressor.knee.setValueAtTime(14, now);
-  compressor.ratio.setValueAtTime(5, now);
+  compressor.ratio.setValueAtTime(4.5, now);
   compressor.attack.setValueAtTime(0.004, now);
-  compressor.release.setValueAtTime(0.22, now);
+  compressor.release.setValueAtTime(0.24, now);
 
   const masterGain = ctx.createGain();
   const safeVol = Math.max(0.1, Math.min(1.0, targetVolume));
   masterGain.gain.setValueAtTime(0.0001, now);
   masterGain.gain.linearRampToValueAtTime(safeVol, now + 0.025);
-  masterGain.gain.setValueAtTime(safeVol, now + 1.65);
+  masterGain.gain.setValueAtTime(safeVol, now + 2.45);
   masterGain.gain.exponentialRampToValueAtTime(0.0001, now + totalDuration);
 
   bassShelf.connect(chestPunch);
@@ -178,25 +178,25 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
   convolver.buffer = buildDarkTheaterImpulse(ctx);
   const reverbDarkener = ctx.createBiquadFilter();
   reverbDarkener.type = "lowpass";
-  reverbDarkener.frequency.setValueAtTime(720, now);
+  reverbDarkener.frequency.setValueAtTime(680, now);
   const reverbGain = ctx.createGain();
-  reverbGain.gain.setValueAtTime(0.45, now);
+  reverbGain.gain.setValueAtTime(0.52, now);
 
   convolver.connect(reverbDarkener);
   reverbDarkener.connect(reverbGain);
   reverbGain.connect(bassShelf);
 
   const dryBus = ctx.createGain();
-  dryBus.gain.setValueAtTime(0.92, now);
+  dryBus.gain.setValueAtTime(0.95, now);
   dryBus.connect(bassShelf);
 
-  // Warm analog overdrive bus for thick bass presence on all speakers
+  // Warm analog overdrive bus for thick bass presence on TV & mobile speakers
   const bassDrive = ctx.createWaveShaper();
   bassDrive.curve = createWarmBassDriveCurve();
   bassDrive.oversample = "2x";
   const bassDriveFilter = ctx.createBiquadFilter();
   bassDriveFilter.type = "lowpass";
-  bassDriveFilter.frequency.setValueAtTime(340, now);
+  bassDriveFilter.frequency.setValueAtTime(310, now);
   bassDrive.connect(bassDriveFilter);
   bassDriveFilter.connect(dryBus);
 
@@ -225,16 +225,16 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
     const bodyOsc = ctx.createOscillator();
     bodyOsc.type = "triangle";
     bodyOsc.frequency.setValueAtTime(startHz, t0);
-    bodyOsc.frequency.exponentialRampToValueAtTime(settleHz, t0 + 0.085);
-    bodyOsc.frequency.exponentialRampToValueAtTime(Math.max(38, settleHz * 0.78), t0 + lengthSec);
+    bodyOsc.frequency.exponentialRampToValueAtTime(settleHz, t0 + 0.09);
+    bodyOsc.frequency.exponentialRampToValueAtTime(Math.max(34, settleHz * 0.82), t0 + lengthSec);
 
     const bodyGain = ctx.createGain();
     bodyGain.gain.setValueAtTime(0.0001, t0);
-    bodyGain.gain.linearRampToValueAtTime(gainLevel, t0 + 0.012);
+    bodyGain.gain.linearRampToValueAtTime(gainLevel, t0 + 0.014);
     bodyGain.gain.exponentialRampToValueAtTime(0.0001, t0 + lengthSec);
 
     bodyOsc.connect(bodyGain);
-    routeLow(bodyGain, 0.35, 0, true);
+    routeLow(bodyGain, 0.38, 0, true);
     bodyOsc.start(t0);
     bodyOsc.stop(t0 + lengthSec + 0.05);
     stoppableSources.push(bodyOsc);
@@ -243,10 +243,10 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
     const subOsc = ctx.createOscillator();
     subOsc.type = "sine";
     subOsc.frequency.setValueAtTime(settleHz, t0);
-    subOsc.frequency.exponentialRampToValueAtTime(Math.max(36, settleHz * 0.75), t0 + lengthSec);
+    subOsc.frequency.exponentialRampToValueAtTime(Math.max(32, settleHz * 0.78), t0 + lengthSec);
     const subGain = ctx.createGain();
     subGain.gain.setValueAtTime(0.0001, t0);
-    subGain.gain.linearRampToValueAtTime(gainLevel * 0.85, t0 + 0.018);
+    subGain.gain.linearRampToValueAtTime(gainLevel * 0.92, t0 + 0.02);
     subGain.gain.exponentialRampToValueAtTime(0.0001, t0 + lengthSec);
     subOsc.connect(subGain);
     subGain.connect(dryBus);
@@ -256,57 +256,57 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
 
     // Deep brown-noise air slam (< 220Hz only)
     const thudSrc = ctx.createBufferSource();
-    thudSrc.buffer = buildFilteredNoiseBuffer(ctx, 0.38);
+    thudSrc.buffer = buildFilteredNoiseBuffer(ctx, 0.48);
     const thudFilter = ctx.createBiquadFilter();
     thudFilter.type = "lowpass";
-    thudFilter.frequency.setValueAtTime(240, t0);
-    thudFilter.frequency.exponentialRampToValueAtTime(75, t0 + 0.25);
+    thudFilter.frequency.setValueAtTime(220, t0);
+    thudFilter.frequency.exponentialRampToValueAtTime(64, t0 + 0.32);
     const thudGain = ctx.createGain();
     thudGain.gain.setValueAtTime(0.0001, t0);
-    thudGain.gain.linearRampToValueAtTime(gainLevel * 0.55, t0 + 0.01);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+    thudGain.gain.linearRampToValueAtTime(gainLevel * 0.6, t0 + 0.012);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
     thudSrc.connect(thudFilter);
     thudFilter.connect(thudGain);
-    routeLow(thudGain, 0.42);
+    routeLow(thudGain, 0.45);
     thudSrc.start(t0);
-    thudSrc.stop(t0 + 0.36);
+    thudSrc.stop(t0 + 0.46);
     stoppableSources.push(thudSrc);
   };
 
   // =========================================================================
-  // BEAT 1 (0.02s): Opening Dark Theater Frame Thump (G1 49Hz)
+  // BEAT 1 (0.02s): Opening Dark Theater Frame Thump (E1 41.2Hz)
   // =========================================================================
-  triggerCinemaBoom(0.02, 138, 49.0, 0.55, 0.46);
+  triggerCinemaBoom(0.02, 120, 41.2, 0.65, 0.68);
 
   // =========================================================================
-  // BEAT 2 (0.16s -> 0.54s): Tension Low-Brass Swell (G1/G2 -> C2/C3)
+  // BEAT 2 (0.14s -> 0.42s): Tension Low-Brass Swell (E1/E2 -> B1/B2)
   // =========================================================================
   const riserFilter = ctx.createBiquadFilter();
   riserFilter.type = "lowpass";
-  riserFilter.Q.setValueAtTime(2.0, now + 0.16);
-  riserFilter.frequency.setValueAtTime(110, now + 0.16);
-  riserFilter.frequency.exponentialRampToValueAtTime(420, now + 0.54);
+  riserFilter.Q.setValueAtTime(2.0, now + 0.14);
+  riserFilter.frequency.setValueAtTime(105, now + 0.14);
+  riserFilter.frequency.exponentialRampToValueAtTime(380, now + 0.42);
   routeLow(riserFilter, 0.45);
 
   [
-    { startHz: 98.0, endHz: 130.81, detune: -7, pan: -0.28 },  // G2 -> C3
-    { startHz: 98.0, endHz: 130.81, detune: 7, pan: 0.28 },    // G2 -> C3
-    { startHz: 49.0, endHz: 65.41, detune: 0, pan: 0 }         // G1 -> C2
+    { startHz: 82.41, endHz: 123.47, detune: -7, pan: -0.28 }, // E2 -> B2
+    { startHz: 82.41, endHz: 123.47, detune: 7, pan: 0.28 },   // E2 -> B2
+    { startHz: 41.2, endHz: 61.74, detune: 0, pan: 0 }         // E1 -> B1
   ].forEach((voice) => {
     const osc = ctx.createOscillator();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(voice.startHz, now + 0.16);
-    osc.frequency.exponentialRampToValueAtTime(voice.endHz, now + 0.54);
-    osc.detune.setValueAtTime(voice.detune, now + 0.16);
+    osc.frequency.setValueAtTime(voice.startHz, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(voice.endHz, now + 0.42);
+    osc.detune.setValueAtTime(voice.detune, now + 0.14);
 
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now + 0.16);
-    g.gain.linearRampToValueAtTime(0.16, now + 0.51);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+    g.gain.setValueAtTime(0.0001, now + 0.14);
+    g.gain.linearRampToValueAtTime(0.2, now + 0.39);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
 
     if (typeof ctx.createStereoPanner === "function" && voice.pan !== 0) {
       const p = ctx.createStereoPanner();
-      p.pan.setValueAtTime(voice.pan, now + 0.16);
+      p.pan.setValueAtTime(voice.pan, now + 0.14);
       osc.connect(g);
       g.connect(p);
       p.connect(riserFilter);
@@ -315,59 +315,59 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
       g.connect(riserFilter);
     }
 
-    osc.start(now + 0.16);
-    osc.stop(now + 0.76);
+    osc.start(now + 0.14);
+    osc.stop(now + 0.66);
     stoppableSources.push(osc);
   });
 
   // =========================================================================
-  // BEAT 3 (0.52s): MONUMENTAL CINEMA DROP + BARITONE/CELLO MONOLITH CHORD
+  // BEAT 3 (0.40s): COLOSSAL DUAL THEATER DROP + LONG SUSTAINED MONOLITH CHORD
   // =========================================================================
-  triggerCinemaBoom(0.52, 165, 65.41, 1.55, 0.62); // Massive C2 chest drop!
+  triggerCinemaBoom(0.40, 145, 41.2, 2.3, 0.85);  // Earth-shaking E1 41.2Hz sub drop
+  triggerCinemaBoom(0.43, 185, 61.74, 2.15, 0.78); // B1 61.7Hz chest-punch fifth
 
-  // Dark Cinema Brass & Contrabass Ensemble (Strictly C2 - G3, lowpass <= 720Hz!)
+  // Dark Cinema Brass & Contrabass Ensemble (Strictly E1 - E3, lowpass <= 660Hz)
   const brassFilter = ctx.createBiquadFilter();
   brassFilter.type = "lowpass";
-  brassFilter.Q.setValueAtTime(1.8, now + 0.52);
-  brassFilter.frequency.setValueAtTime(680, now + 0.52);
-  brassFilter.frequency.exponentialRampToValueAtTime(290, now + 1.45);
-  brassFilter.frequency.exponentialRampToValueAtTime(150, now + 2.65);
-  routeLow(brassFilter, 0.56);
+  brassFilter.Q.setValueAtTime(1.8, now + 0.42);
+  brassFilter.frequency.setValueAtTime(660, now + 0.42);
+  brassFilter.frequency.exponentialRampToValueAtTime(310, now + 2.1);
+  brassFilter.frequency.exponentialRampToValueAtTime(140, now + 3.65);
+  routeLow(brassFilter, 0.58);
 
   const monolithVoices: Array<{ freq: number; detune: number; gain: number; pan: number; isSubDrive?: boolean }> = [
-    // Deep Contrabass Foundation (C2 = 65.41Hz)
-    { freq: 65.41, detune: -6, gain: 0.24, pan: -0.2, isSubDrive: true },
-    { freq: 65.41, detune: 6, gain: 0.24, pan: 0.2, isSubDrive: true },
-    // Power Fifth (G2 = 98.00Hz)
-    { freq: 98.0, detune: -8, gain: 0.19, pan: -0.38 },
-    { freq: 98.0, detune: 8, gain: 0.19, pan: 0.38 },
-    // Baritone Cello Anchor (C3 = 130.81Hz)
-    { freq: 130.81, detune: -7, gain: 0.15, pan: -0.45 },
-    { freq: 130.81, detune: 7, gain: 0.15, pan: 0.45 },
-    // Dark Cinematic Suspension (D3 = 146.83Hz gliding gently into Eb3 = 155.56Hz -> G3 196Hz)
-    { freq: 146.83, detune: -5, gain: 0.09, pan: -0.25 },
-    { freq: 196.0, detune: 5, gain: 0.075, pan: 0.25 }
+    // Deep Sub-Bass Contrabass Foundation (E1 = 41.20Hz & E2 = 82.41Hz)
+    { freq: 41.2, detune: -4, gain: 0.28, pan: -0.15, isSubDrive: true },
+    { freq: 41.2, detune: 4, gain: 0.28, pan: 0.15, isSubDrive: true },
+    { freq: 82.41, detune: -6, gain: 0.22, pan: -0.22, isSubDrive: true },
+    { freq: 82.41, detune: 6, gain: 0.22, pan: 0.22, isSubDrive: true },
+    // Power Fifth Anchor (B1 = 61.74Hz & B2 = 123.47Hz)
+    { freq: 61.74, detune: -5, gain: 0.19, pan: -0.32, isSubDrive: true },
+    { freq: 123.47, detune: 7, gain: 0.16, pan: 0.36 },
+    // Rich Suspended 2nd + Cello Octave (F#2 = 92.50Hz, E3 = 164.81Hz)
+    { freq: 92.5, detune: -6, gain: 0.13, pan: -0.4 },
+    { freq: 164.81, detune: 5, gain: 0.1, pan: 0.28 }
   ];
 
   monolithVoices.forEach((v) => {
     const osc = ctx.createOscillator();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(v.freq, now + 0.52);
-    osc.detune.setValueAtTime(v.detune, now + 0.52);
+    osc.frequency.setValueAtTime(v.freq, now + 0.42);
+    osc.detune.setValueAtTime(v.detune, now + 0.42);
 
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now + 0.52);
-    // Bold brass punch at 0.56s followed by deep, brooding cinema sustain
-    g.gain.linearRampToValueAtTime(v.gain, now + 0.58);
-    g.gain.linearRampToValueAtTime(v.gain * 0.72, now + 1.15);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 2.68);
+    g.gain.setValueAtTime(0.0001, now + 0.42);
+    // Punchy attack followed by long deep sustained theater resonance
+    g.gain.linearRampToValueAtTime(v.gain, now + 0.5);
+    g.gain.linearRampToValueAtTime(v.gain * 0.78, now + 2.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 3.65);
 
     if (v.isSubDrive) {
       osc.connect(g);
-      routeLow(g, 0.3, v.pan, true);
+      routeLow(g, 0.32, v.pan, true);
     } else if (typeof ctx.createStereoPanner === "function") {
       const p = ctx.createStereoPanner();
-      p.pan.setValueAtTime(v.pan, now + 0.52);
+      p.pan.setValueAtTime(v.pan, now + 0.42);
       osc.connect(g);
       g.connect(p);
       p.connect(brassFilter);
@@ -376,24 +376,25 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
       g.connect(brassFilter);
     }
 
-    osc.start(now + 0.52);
-    osc.stop(now + 2.75);
+    osc.start(now + 0.42);
+    osc.stop(now + 3.72);
     stoppableSources.push(osc);
   });
 
-  // Warm French-Horn Octave Body (130.81Hz & 196.0Hz) adding smooth cinema richness
-  [130.81, 196.0].forEach((freq, idx) => {
+  // Warm French-Horn Octave Body (82.41Hz & 123.47Hz) adding smooth long cinema sustain
+  [82.41, 123.47].forEach((freq, idx) => {
     const horn = ctx.createOscillator();
     horn.type = "triangle";
-    horn.frequency.setValueAtTime(freq, now + 0.52);
+    horn.frequency.setValueAtTime(freq, now + 0.42);
     const hornGain = ctx.createGain();
-    hornGain.gain.setValueAtTime(0.0001, now + 0.52);
-    hornGain.gain.linearRampToValueAtTime(0.15, now + 0.6);
-    hornGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.55);
+    hornGain.gain.setValueAtTime(0.0001, now + 0.42);
+    hornGain.gain.linearRampToValueAtTime(0.18, now + 0.55);
+    hornGain.gain.linearRampToValueAtTime(0.14, now + 2.2);
+    hornGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.6);
     horn.connect(hornGain);
     routeLow(hornGain, 0.58, idx === 0 ? -0.18 : 0.18);
-    horn.start(now + 0.52);
-    horn.stop(now + 2.65);
+    horn.start(now + 0.42);
+    horn.stop(now + 3.68);
     stoppableSources.push(horn);
   });
 

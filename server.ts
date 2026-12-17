@@ -1770,6 +1770,11 @@ function normalizeSearchQuery(query: any): string {
     "gladiator2": "Gladiator II",
     "dune": "Dune",
     "dune2": "Dune: Part Two",
+    "dune3": "Dune: Part Three",
+    "dunepart3": "Dune: Part Three",
+    "dunethree": "Dune: Part Three",
+    "dunepartthree": "Dune: Part Three",
+    "dunemessiah": "Dune: Part Three",
     "thesimpsons": "The Simpsons",
     "familyguy": "Family Guy",
     "rickandmorty": "Rick and Morty",
@@ -4625,6 +4630,20 @@ app.get("/api/movies/search", async (req, res) => {
     // Special curated upcoming hits & famous indie / Vivamax / Pinoy hits
     const curatedMatches: any[] = [
       {
+        id: 1170608,
+        title: "Dune: Part Three",
+        name: "Dune: Part Three",
+        release_date: "2026-12-18",
+        overview: "Twelve years after becoming Emperor of the Known Universe, Paul Atreides navigates political intrigue, religious fanaticism, and cosmic conspiracies across Arrakis.",
+        poster_path: "https://images.metahub.space/poster/medium/tt31378509/img",
+        backdrop_path: "https://images.metahub.space/background/medium/tt31378509/img",
+        popularity: 260.4,
+        vote_average: 8.9,
+        vote_count: 1850,
+        imdb_id: "tt31378509",
+        media_type: "movie"
+      },
+      {
         id: "vivamax_ecstasy_faking_it",
         title: "The Ecstasy of Faking It",
         name: "The Ecstasy of Faking It",
@@ -4669,6 +4688,7 @@ app.get("/api/movies/search", async (req, res) => {
       const titleLower = item.title.toLowerCase();
       return titleLower.includes(qLower) || 
              qLower.includes(titleLower) ||
+             ((qLower.includes("dune 3") || qLower.includes("dune part 3") || qLower.includes("dune three") || qLower.includes("dune messiah")) && titleLower.includes("dune: part three")) ||
              (qLower.includes("ecstasy") && titleLower.includes("ecstasy")) ||
              (qLower.includes("ectasy") && titleLower.includes("ecstasy")) ||
              (qLower.includes("faking") && titleLower.includes("faking")) ||
@@ -5462,14 +5482,16 @@ app.get("/api/movies/details/:id", async (req, res) => {
     });
   }
 
+  const hintImdb = String(req.query.imdb_id || "").trim() || undefined;
+  const hintTitle = String(req.query.title || "").trim() || undefined;
   try {
     if (!isTMDBConfigured()) {
-      const fb = await getFallbackDetails(id, "movie");
+      const fb = await getFallbackDetails(id, "movie", { imdbId: hintImdb, title: hintTitle });
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title details unavailable", media_type: "movie" });
     }
     let resolvedLookupId = id;
-    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : undefined;
+    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : hintImdb;
     if (!isNumericTmdbId(id)) {
       if (resolvedImdbForLookup) {
         try {
@@ -5492,7 +5514,7 @@ app.get("/api/movies/details/:id", async (req, res) => {
           }
         } catch {}
       } else {
-        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "movie" });
+        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "movie", title: hintTitle });
         if (resolved.tmdbId) resolvedLookupId = String(resolved.tmdbId);
       }
     }
@@ -5509,7 +5531,7 @@ app.get("/api/movies/details/:id", async (req, res) => {
           return res.json({ configured: true, media_type: "tv", tmdb_id: Number(tvData.id) || undefined, imdb_id: tvData.external_ids?.imdb_id || resolvedImdbForLookup, ...tvData });
         }
       }
-      const fb = await getFallbackDetails(id, "movie");
+      const fb = await getFallbackDetails(id, "movie", { imdbId: hintImdb, title: hintTitle });
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title not found", status_code: 34 });
     }
@@ -5523,7 +5545,7 @@ app.get("/api/movies/details/:id", async (req, res) => {
     });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    const fb = await getFallbackDetails(id, "movie");
+    const fb = await getFallbackDetails(id, "movie", { imdbId: hintImdb, title: hintTitle });
     if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
   }
@@ -5532,14 +5554,16 @@ app.get("/api/movies/details/:id", async (req, res) => {
 // Get seasons and episodes details for TV Shows
 app.get("/api/tv/details/:id", async (req, res) => {
   const { id } = req.params;
+  const hintImdb = String(req.query.imdb_id || "").trim() || undefined;
+  const hintTitle = String(req.query.title || "").trim() || undefined;
   try {
     if (!isTMDBConfigured()) {
-      const fb = await getFallbackDetails(id, "tv");
+      const fb = await getFallbackDetails(id, "tv", { imdbId: hintImdb, title: hintTitle });
       if (fb) return res.json({ configured: true, fallback: true, ...fb });
       return res.status(404).json({ error: "Title details unavailable" });
     }
     let resolvedLookupId = id;
-    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : undefined;
+    let resolvedImdbForLookup: string | undefined = /^tt\d+$/i.test(id) ? id : hintImdb;
     if (!isNumericTmdbId(id)) {
       if (resolvedImdbForLookup) {
         try {
@@ -5562,7 +5586,7 @@ app.get("/api/tv/details/:id", async (req, res) => {
           }
         } catch {}
       } else {
-        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "tv" });
+        const resolved = await resolveTmdbIdForMedia({ id, mediaType: "tv", title: hintTitle });
         if (resolved.tmdbId) resolvedLookupId = String(resolved.tmdbId);
       }
     }
@@ -5570,8 +5594,10 @@ app.get("/api/tv/details/:id", async (req, res) => {
     const response = await fetch(`https://api.themoviedb.org/3/tv/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations,external_ids`);
     const data = await response.json();
 
-    // If TV endpoint fails or returns 404, fallback to movie endpoint
+    // If TV endpoint fails or returns 404, fallback to curated/Cinemeta/TVMaze before concluding movie
     if (!response.ok || data.status_code === 34 || (!data.name && !data.title)) {
+      const fb = await getFallbackDetails(id, "tv", { imdbId: resolvedImdbForLookup, title: hintTitle });
+      if (fb) return res.json({ configured: true, fallback: true, ...fb });
       const movieRes = await fetch(`https://api.themoviedb.org/3/movie/${encodeURIComponent(resolvedLookupId)}?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&append_to_response=videos,credits,similar,recommendations`);
       if (movieRes.ok) {
         const movieData = await movieRes.json();
@@ -5579,8 +5605,6 @@ app.get("/api/tv/details/:id", async (req, res) => {
           return res.json({ configured: true, media_type: "movie", tmdb_id: Number(movieData.id) || undefined, imdb_id: movieData.imdb_id || resolvedImdbForLookup, ...movieData });
         }
       }
-      const fb = await getFallbackDetails(id, "tv");
-      if (fb) return res.json({ configured: true, fallback: true, ...fb });
     }
     
     // Inject newly dropped seasons if missing on TMDB
@@ -5675,7 +5699,7 @@ app.get("/api/tv/details/:id", async (req, res) => {
     });
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    const fb = await getFallbackDetails(id, "tv");
+    const fb = await getFallbackDetails(id, "tv", { imdbId: hintImdb, title: hintTitle });
     if (fb) return res.json({ configured: true, fallback: true, ...fb });
     return res.status(500).json({ error: "Unable to process request right now." });
   }
@@ -5786,6 +5810,8 @@ app.get("/api/subtitles", async (req, res) => {
 // Netflix-style Season Episodes details with descriptions, stills, runtimes
 app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
   const { id, seasonNumber } = req.params;
+  const hintImdb = String(req.query.imdb_id || "").trim() || undefined;
+  const hintTitle = String(req.query.title || "").trim() || undefined;
   try {
     const parsedSeason = parseInt(seasonNumber, 10);
     const sNum = isNaN(parsedSeason) ? (seasonNumber === "0" ? 0 : 1) : parsedSeason;
@@ -5811,7 +5837,7 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
     }
 
     if (!isTMDBConfigured()) {
-      const fbSeason = await getFallbackSeasonEpisodes(id, sNum);
+      const fbSeason = await getFallbackSeasonEpisodes(id, sNum, { imdbId: hintImdb, title: hintTitle });
       return res.json(fbSeason);
     }
 
@@ -5825,11 +5851,11 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
       }
     }
 
-    const fbSeason = await getFallbackSeasonEpisodes(id, sNum);
+    const fbSeason = await getFallbackSeasonEpisodes(id, sNum, { imdbId: hintImdb, title: hintTitle });
     return res.json(fbSeason);
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
-    const fbSeason = await getFallbackSeasonEpisodes(id, Number(seasonNumber) || 1);
+    const fbSeason = await getFallbackSeasonEpisodes(id, Number(seasonNumber) || 1, { imdbId: hintImdb, title: hintTitle });
     return res.json(fbSeason);
   }
 });
@@ -5837,6 +5863,8 @@ app.get("/api/tv/:id/season/:seasonNumber", async (req, res) => {
 // Dynamic upcoming episodes search for TV shows
 app.get("/api/tv/:id/upcoming-episodes", async (req, res) => {
   const { id } = req.params;
+  const hintImdb = String(req.query.imdb_id || "").trim() || undefined;
+  const hintTitle = String(req.query.title || "").trim() || undefined;
   
   if (String(id) === "82452") {
     // Return custom Seasons 2 & 3 episodes for Avatar Live Action (released June 24, 2026)
@@ -5859,8 +5887,8 @@ app.get("/api/tv/:id/upcoming-episodes", async (req, res) => {
 
   try {
     if (!isTMDBConfigured()) {
-      const fbSeason = await getFallbackSeasonEpisodes(id, 1);
-      const fbDetails = await getFallbackDetails(id, "tv");
+      const fbSeason = await getFallbackSeasonEpisodes(id, 1, { imdbId: hintImdb, title: hintTitle });
+      const fbDetails = await getFallbackDetails(id, "tv", { imdbId: hintImdb, title: hintTitle });
       const eps = (fbSeason.episodes || []).map((ep: any) => ({
         ep: `Season 1, Ep ${ep.episode_number}`,
         title: ep.name || `Episode ${ep.episode_number}`,
@@ -11323,52 +11351,15 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "NTV Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg",
+    streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0",
     category: "News",
     country: "KE",
     youtubeHandle: "@NTVKenyaOnline",
     youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg",
     officialPageUrl: "https://ntvkenya.co.ke/live",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg",
-      server2: "https://ntvkenya.co.ke/live"
-    }
-  },
-  {
-    id: "kameme_tv_ke",
-    name: "Kameme TV Kenya (24/7 Direct HD)",
-    group: "Kenyan Live TV",
-    logo: "/movie_arena_512.png",
-    streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8",
-    category: "News",
-    country: "KE",
-    servers: {
-      server1: "https://kamemetv.co.ke/hls/ktv.m3u8"
-    }
-  },
-  {
-    id: "ppp_tv_kenya",
-    name: "PPP TV Kenya (24/7 Direct HD)",
-    group: "Kenyan Live TV",
-    logo: "https://i.imgur.com/m0Qdisc.png",
-    streamUrl: "https://video.pppfan.com/hls/master.m3u8",
-    category: "Entertainment",
-    country: "KE",
-    servers: {
-      server1: "https://video.pppfan.com/hls/master.m3u8"
-    }
-  },
-  {
-    id: "morning_cloud_ke",
-    name: "Morning Cloud TV Kenya (24/7 HD)",
-    group: "Kenyan Live TV",
-    logo: "https://i.imgur.com/Lxfd2ip.png",
-    streamUrl: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8",
-    category: "Entertainment",
-    country: "KE",
-    servers: {
-      server1: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8",
-      server2: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8"
+      server1: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0",
+      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg"
     }
   },
   {
@@ -11792,15 +11783,41 @@ const BULLETPROOF_CHANNELS: any[] = [
     }
   },
   {
-    id: "toongoggles_kids",
-    name: "ToonGoggles Cartoons HD",
+    id: "90s_kids_pluto",
+    name: "90's Kids Classics Live (English HD)",
     group: "Kids & Cartoons",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://amg01329-otterainc-toongoggles-samsungau-ad-4c.amagi.tv/playlist/amg01329-otterainc-toongoggles-samsungau/playlist.m3u8",
+    streamUrl: "https://jmp2.uk/plu-6452c814939a590008567a3b.m3u8",
     category: "Kids",
     country: "US",
     servers: {
-      server1: "https://amg01329-otterainc-toongoggles-samsungau-ad-4c.amagi.tv/playlist/amg01329-otterainc-toongoggles-samsungau/playlist.m3u8",
+      server1: "https://jmp2.uk/plu-6452c814939a590008567a3b.m3u8",
+      server2: "https://c.mjh.nz/abc-kids.m3u8"
+    }
+  },
+  {
+    id: "abc_kids_au",
+    name: "ABC Kids Live (English HD)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://c.mjh.nz/abc-kids.m3u8",
+    category: "Kids",
+    country: "AU",
+    servers: {
+      server1: "https://c.mjh.nz/abc-kids.m3u8",
+      server2: "https://jmp2.uk/plu-6452c814939a590008567a3b.m3u8"
+    }
+  },
+  {
+    id: "13_kids_hd",
+    name: "13 Kids Animation HD",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://origin.dpsgo.com/ssai/event/LhHrVtyeQkKZ-Ye_xEU75g/master.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://origin.dpsgo.com/ssai/event/LhHrVtyeQkKZ-Ye_xEU75g/master.m3u8",
       server2: "https://stream.ads.ottera.tv/playlist.m3u8?network_id=4065"
     }
   },
@@ -12317,16 +12334,54 @@ const BULLETPROOF_CHANNELS: any[] = [
     }
   },
   {
-    id: "tsn_sports_en_live",
-    name: "TSN Sports Live (English)",
+    id: "acc_digital_sports",
+    name: "ACC Digital Sports Network HD",
     group: "Sports Network",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
+    streamUrl: "https://raycom-accdn-firetv.amagi.tv/playlist.m3u8",
     category: "Sports",
-    country: "CA",
+    country: "US",
     servers: {
-      server1: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
+      server1: "https://raycom-accdn-firetv.amagi.tv/playlist.m3u8",
       server2: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "5sport_4k",
+    name: "5Sport 4K Live Action",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_4k_avc/live.livx/playlist.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_4k_avc/live.livx/playlist.m3u8",
+      server2: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_live/live.livx/playlist.m3u8"
+    }
+  },
+  {
+    id: "5live_sports",
+    name: "5Live Global Sports HD",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_live/live.livx/playlist.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_live/live.livx/playlist.m3u8",
+      server2: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8"
+    }
+  },
+  {
+    id: "30a_golf_sports",
+    name: "30A Golf & Outdoors HD",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://30a-tv.com/feeds/vidaa/golf.m3u8",
+    category: "Sports",
+    country: "US",
+    servers: {
+      server1: "https://30a-tv.com/feeds/vidaa/golf.m3u8"
     }
   },
 
@@ -12354,6 +12409,18 @@ const BULLETPROOF_CHANNELS: any[] = [
     country: "US",
     servers: {
       server1: "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8"
+    }
+  },
+  {
+    id: "cgtn_news_en",
+    name: "CGTN World News (English 1080p)",
+    group: "Global News",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://news.cgtn.com/resource/live/english/cgtn-news.m3u8",
+    category: "News",
+    country: "INT",
+    servers: {
+      server1: "https://news.cgtn.com/resource/live/english/cgtn-news.m3u8"
     }
   },
   {
@@ -12402,7 +12469,69 @@ const BULLETPROOF_CHANNELS: any[] = [
     category: "Movies",
     country: "US",
     servers: {
-      server1: "https://jmp2.uk/plu-561d7d484dc7c8770484914a.m3u8"
+      server1: "https://jmp2.uk/plu-561d7d484dc7c8770484914a.m3u8",
+      server2: "https://jmp2.uk/plu-61b793ccf571b80007b7a610.m3u8"
+    }
+  },
+  {
+    id: "50cent_action_movies",
+    name: "50 Cent Action Movies HD",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-68487fb3f212bedacf5a53e3.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://jmp2.uk/plu-68487fb3f212bedacf5a53e3.m3u8",
+      server2: "https://jmp2.uk/plu-561d7d484dc7c8770484914a.m3u8"
+    }
+  },
+  {
+    id: "adrenalina_pura_movies",
+    name: "Adrenalina Pura Action Movies HD",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-61b793ccf571b80007b7a610.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://jmp2.uk/plu-61b793ccf571b80007b7a610.m3u8"
+    }
+  },
+  {
+    id: "00s_replay_movies",
+    name: "00s Replay Hits & Movies HD",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-62ba60f059624e000781c436.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://jmp2.uk/plu-62ba60f059624e000781c436.m3u8"
+    }
+  },
+  {
+    id: "80s_rewind_movies",
+    name: "80s Rewind Cinema 24/7 HD",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-5ca525b650be2571e3943c63.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://jmp2.uk/plu-5ca525b650be2571e3943c63.m3u8"
+    }
+  },
+  {
+    id: "90s_throwback_movies",
+    name: "90s Throwback Movies HD",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-5f4d86f519358a00072b978e.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://jmp2.uk/plu-5f4d86f519358a00072b978e.m3u8"
     }
   },
   {
@@ -12410,11 +12539,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "Comedy Cinema 24/7 (English HD)",
     group: "Movies & Cinema",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://jmp2.uk/plu-5a4d3a00ad95e4718ae8d8db.m3u8",
+    streamUrl: "https://origin.dpsgo.com/ssai/event/cKWySXKgSK-SzlJmESkOWw/master.m3u8",
     category: "Movies",
     country: "US",
     servers: {
-      server1: "https://jmp2.uk/plu-5a4d3a00ad95e4718ae8d8db.m3u8"
+      server1: "https://origin.dpsgo.com/ssai/event/cKWySXKgSK-SzlJmESkOWw/master.m3u8",
+      server2: "https://jmp2.uk/plu-62ba60f059624e000781c436.m3u8"
     }
   },
   {
@@ -12610,16 +12740,28 @@ const BULLETPROOF_CHANNELS: any[] = [
     }
   },
   {
-    id: "aaj_tak_hd",
-    name: "Aaj Tak Live News HD (India)",
+    id: "4tv_news_in",
+    name: "4TV Live News HD (India)",
     group: "Global News",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://d1rc86nwwc9fag.cloudfront.net/vglive-sk-791258/master.m3u8",
+    streamUrl: "https://cdn.pishow.tv/ott/live/1007/master.m3u8",
     category: "News",
     country: "IN",
     servers: {
-      server1: "https://d1rc86nwwc9fag.cloudfront.net/vglive-sk-791258/master.m3u8",
-      server2: "https://feeds.intoday.in/aajtak/api/aajtakhd/master.m3u8"
+      server1: "https://cdn.pishow.tv/ott/live/1007/master.m3u8",
+      server2: "https://news.cgtn.com/resource/live/english/cgtn-news.m3u8"
+    }
+  },
+  {
+    id: "9x_jhakaas_music",
+    name: "9X Jhakaas Hits HD (India)",
+    group: "Music & Concerts",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg01281-9xmediapvtltd-9xjhakaas-samsungin-ci2cs.amagi.tv/playlist/amg01281-9xmediapvtltd-9xjhakaas-samsungin/playlist.m3u8",
+    category: "Music",
+    country: "IN",
+    servers: {
+      server1: "https://amg01281-9xmediapvtltd-9xjhakaas-samsungin-ci2cs.amagi.tv/playlist/amg01281-9xmediapvtltd-9xjhakaas-samsungin/playlist.m3u8"
     }
   },
   {
@@ -12706,8 +12848,7 @@ function getUpstreamStreamHeaders(targetUrl: URL): Record<string, string> {
   }
   return {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36",
-    "Referer": targetUrl.origin + "/",
-    "Origin": targetUrl.origin
+    "Accept": "*/*"
   };
 }
 

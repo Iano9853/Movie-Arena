@@ -80,6 +80,7 @@ const NetflixEpisodeList = lazyWithRetry(() =>
 );
 import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarousel";
 import HomeMediaCard from "./components/HomeMediaCard";
+import NetflixMediaRow from "./components/NetflixMediaRow";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
@@ -536,7 +537,7 @@ export default function App() {
   const [channelsSearch, setChannelsSearch] = useState<string>("");
   const [channelsVisibleLimit, setChannelsVisibleLimit] = useState<number>(() => (isMobileDevice() ? 24 : 80));
   const [showCustomChannelForm, setShowCustomChannelForm] = useState<boolean>(false);
-  const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("KE");
+  const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("ALL");
   const [selectedIptvCategory, setSelectedIptvCategory] = useState<string>("ALL");
   const [iptvChannels, setIptvChannels] = useState<any[]>([]);
   const [isScrapingChannels, setIsScrapingChannels] = useState<boolean>(false);
@@ -613,7 +614,7 @@ export default function App() {
       setIsScrapingChannels(true);
       try {
         const params = new URLSearchParams({
-          country: selectedIptvCountry || "KE",
+          country: selectedIptvCountry || "ALL",
           category: selectedIptvCategory || "ALL",
         });
         const res = await fetch(`/api/iptv/channels?${params.toString()}`, { signal: controller.signal });
@@ -6527,10 +6528,20 @@ export default function App() {
   };
 
   // Get single TV Show season details
-  const fetchTvShowDetails = async (id: number | string, forcedSeason?: number, forcedEpisode?: number) => {
+  const fetchTvShowDetails = async (
+    id: number | string,
+    forcedSeason?: number,
+    forcedEpisode?: number,
+    metaHint?: { imdb_id?: string | null; title?: string | null; name?: string | null }
+  ) => {
     try {
       setMovieTrailerKey(null);
-      const res = await fetch(`/api/tv/details/${id}`);
+      const hintParams = new URLSearchParams();
+      if (metaHint?.imdb_id) hintParams.set("imdb_id", String(metaHint.imdb_id));
+      const hintTitle = metaHint?.title || metaHint?.name;
+      if (hintTitle) hintParams.set("title", String(hintTitle));
+      const hintQs = hintParams.toString();
+      const res = await fetch(`/api/tv/details/${id}${hintQs ? `?${hintQs}` : ""}`);
       const data = await safeReadJson(res, {});
       if (
         data &&
@@ -6621,11 +6632,19 @@ export default function App() {
   };
 
   // Fetch details and search trailers from TMDB Proxy
-  const fetchMovieDetails = async (id: number | string) => {
+  const fetchMovieDetails = async (
+    id: number | string,
+    metaHint?: { imdb_id?: string | null; title?: string | null; name?: string | null }
+  ) => {
     setIsMovieDetailsLoading(true);
     setMovieTrailerKey(null);
     try {
-      const res = await fetch(`/api/movies/details/${id}`);
+      const hintParams = new URLSearchParams();
+      if (metaHint?.imdb_id) hintParams.set("imdb_id", String(metaHint.imdb_id));
+      const hintTitle = metaHint?.title || metaHint?.name;
+      if (hintTitle) hintParams.set("title", String(hintTitle));
+      const hintQs = hintParams.toString();
+      const res = await fetch(`/api/movies/details/${id}${hintQs ? `?${hintQs}` : ""}`);
       const data = await safeReadJson(res, {});
       
       // Only pivot to TV details if backend actually returned a multi-season TV series
@@ -6690,7 +6709,7 @@ export default function App() {
     setActiveTeaserTrailerKey(null);
     setSelectedMovie(movie);
     setMovieDetails(null);
-    fetchMovieDetails(movie.id);
+    fetchMovieDetails(movie.id, { imdb_id: (movie as any).imdb_id, title: movie.title, name: (movie as any).name });
   };
 
   const handleSelectTvShow = (show: any, initialSeason?: number, initialEpisode?: number) => {
@@ -6704,7 +6723,11 @@ export default function App() {
     setSelectedEpisode(targetE);
     setCustomSeasonInput(targetS);
     setCustomEpisodeInput(targetE);
-    fetchTvShowDetails(show.id, targetS, targetE);
+    fetchTvShowDetails(show.id, targetS, targetE, {
+      imdb_id: show.imdb_id,
+      title: show.title,
+      name: show.name
+    });
   };
 
   // Trigger Movie Playback - Instant Zero-Lag Launch
@@ -6759,7 +6782,6 @@ export default function App() {
     setModalTrailerUrl(null);
     setActiveTeaserTrailerKey(null);
     if (isTvModeLayout) {
-      setShowArenaIntro(false);
       setIsAdShieldLocked(false);
       setPlayerPanelTab("servers");
       if (Object.keys(streamServerHealth).length === 0) {
@@ -6781,7 +6803,7 @@ export default function App() {
     setIsPlaying(true);
     setPlayingMovieImdbId(resolvedImdbId);
 
-    if (introAutoPlayEnabled && !isTvModeLayout) {
+    if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -6916,7 +6938,6 @@ export default function App() {
     setModalTrailerUrl(null);
     setActiveTeaserTrailerKey(null);
     if (isTvModeLayout) {
-      setShowArenaIntro(false);
       setIsAdShieldLocked(false);
       setPlayerPanelTab("servers");
       if (Object.keys(streamServerHealth).length === 0) {
@@ -6932,7 +6953,7 @@ export default function App() {
     setSelectedSeason(safeSeason);
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
-    if (introAutoPlayEnabled && !isTvModeLayout) {
+    if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -6964,7 +6985,11 @@ export default function App() {
     if (matchingTvDetailsObj) {
       setPlayingTvDetails(matchingTvDetailsObj);
     } else if (!playingTvDetails || (String(playingTvDetails.id) !== String(numericShowId) && String(playingTvDetails.id) !== rawIdStr)) {
-      fetch(`/api/tv/details/${numericShowId}`)
+      const bgParams = new URLSearchParams();
+      if (showImdbId) bgParams.set("imdb_id", String(showImdbId));
+      if (cleanTitle) bgParams.set("title", cleanTitle);
+      const bgQs = bgParams.toString();
+      fetch(`/api/tv/details/${numericShowId}${bgQs ? `?${bgQs}` : ""}`)
         .then(res => safeReadJson(res, {}))
         .then(data => {
           if (data && !data.error) {
@@ -7415,14 +7440,13 @@ export default function App() {
     setSelectedLocalMovie(localMovie);
     setIsStreamSuspended(false);
     if (isTvModeLayout) {
-      setShowArenaIntro(false);
       setIsAdShieldLocked(false);
     }
     setPlayerType("local");
     setActivePlayerTitle(localMovie.title);
     localElapsedSecondsRef.current = 0;
     setIsPlaying(true);
-    if (introAutoPlayEnabled && !isTvModeLayout) {
+    if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
@@ -10116,7 +10140,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               ) : (
                 <>
                   {/* 🎬 Movie Arena Signature Intro Animation */}
-                  {showArenaIntro && !isTvModeLayout && (
+                  {showArenaIntro && (
                     <ArenaIntroAnimation
                       key={introPlaySeq}
                       title={activePlayerTitle}
@@ -10148,8 +10172,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "media-iframe" }), "*");
                           } catch {}
                         }}
-                        className="absolute inset-0 w-full h-full border-0 transition-all duration-300"
-                        style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
+                        className="absolute inset-0 w-full h-full border-0"
                         allowFullScreen
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                         title={sandboxMirrorState.title || activePlayerTitle}
@@ -10245,14 +10268,27 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "media-iframe" }), "*");
                         } catch {}
                       }}
-                      className="absolute inset-0 w-full h-full border-0 transition-all duration-300"
-                      style={{ filter: playerBrightness === 100 ? "none" : `brightness(${playerBrightness}%)` }}
+                      className="absolute inset-0 w-full h-full border-0"
                       allowFullScreen
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                       title={activePlayerTitle}
                       referrerPolicy="no-referrer-when-downgrade"
                       loading="eager"
                     ></iframe>
+                  )}
+                  {playerBrightness < 100 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-[5] bg-black transition-opacity duration-200"
+                      style={{ opacity: Math.min(0.82, (100 - playerBrightness) / 110) }}
+                    />
+                  )}
+                  {playerBrightness > 100 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-[5] bg-white mix-blend-soft-light transition-opacity duration-200"
+                      style={{ opacity: Math.min(0.5, (playerBrightness - 100) / 115) }}
+                    />
                   )}
                 </>
               )}
@@ -12246,13 +12282,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-            { id: "kameme_tv_ke", name: "Kameme TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
-            { id: "akili_kids_ke", name: "Akili Kids! TV Kenya", group: "Kids & Family", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
+            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0" },
             { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
+            { id: "90s_kids_pluto", name: "90s Kids Cartoons HD", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5f4d878d3d19b30007d2e782.m3u8" },
             { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
-            { id: "cnn_international_live", name: "CNN Originals & Headlines HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://amg01918-cnnus-amg01918c2-vizio-us-9192.playouts.now.amagi.tv/playlist/amg01918-cnnus-cnnoriginals-vizious/playlist.m3u8" },
-            { id: "cartoon_cartoons_247", name: "Cartoon Cartoons 24/7 (English)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://cartooncartoons.thatsoretro.com/hls/stream.m3u8" },
             { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
           ];
           const sourceList = iptvChannels.length > 0 ? iptvChannels : (premiumVipChannels.length > 0 ? premiumVipChannels : fallbackChannels);
@@ -12267,6 +12300,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           const activeStreamUrl = activeChannel
             ? String(activeChannel.servers?.[activeChannelServer] || (activeChannelServer === "server1" ? activeChannel.streamUrl : "") || activeChannel.streamUrl || "")
             : "";
+          const activeChannelBackups = activeChannel
+            ? [
+                ...(activeChannel.servers ? Object.values(activeChannel.servers).map(String) : []),
+                ...(activeChannel.streamUrl ? [String(activeChannel.streamUrl)] : [])
+              ]
+            : [];
           const standaloneAppUrl = activeStreamUrl && activeStreamUrl.includes("http")
             ? getSharedOrigin() + (typeof window !== "undefined" ? window.location.pathname : "/") + `?play_m3u8=${encodeURIComponent(activeStreamUrl)}&title=${encodeURIComponent(activeChannel?.name || "Live TV")}`
             : "";
@@ -12298,7 +12337,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <div key={`${activeChannel.id || "chan"}-${activeStreamUrl}`} className="w-full h-full">
                           <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-black"><Loader2 className="w-6 h-6 animate-spin text-sky-400" /></div>}>
                             <SportStreamPlayer
-                              url={activeStreamUrl || "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8"}
+                              url={activeStreamUrl || "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8"}
+                              backupUrls={activeChannelBackups}
                               title={String(activeChannel.name || "Live TV Channel")}
                             />
                           </Suspense>
@@ -13152,14 +13192,26 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
             { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg" },
-            { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV HD", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-            { id: "nickelodeon_live_hd", name: "Nickelodeon USA (EN)", shortLabel: "Nickelodeon", badge: "NICK EN", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
-            { id: "bbc_news_world", name: "BBC World News", shortLabel: "BBC World", badge: "BBC", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" }
+            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0" },
+            { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "nickelodeon_live_hd", name: "Nickelodeon USA (EN)", shortLabel: "Nickelodeon", badge: "NICKELODEON", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
+            { id: "bbc_news_world", name: "BBC World News", shortLabel: "BBC World", badge: "BBC", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
+            { id: "fifa_plus_live", name: "FIFA+ Global Football", shortLabel: "FIFA+ HD", badge: "FIFA+", group: "Sports", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
           ]);
+          const continueWatchingItems: Movie[] = watchHistory
+            .filter((h) => h && (h.type === "movie" || h.type === "tv" || h.type === "animations") && (h.mediaDetails?.id || h.mediaId))
+            .slice(0, 14)
+            .map((h) => ({
+              ...(h.mediaDetails || {}),
+              id: h.mediaDetails?.id || h.mediaId,
+              title: h.mediaDetails?.title || h.mediaDetails?.name || h.title,
+              name: h.mediaDetails?.name || h.title,
+              poster_path: h.mediaDetails?.poster_path || h.posterPath || null,
+              media_type: h.type === "tv" ? "tv" : "movie"
+            })) as Movie[];
 
           return (
-          <div className="space-y-7 animate-fadeIn">
+          <div className="space-y-6 animate-fadeIn">
             {/* Focused Search / Filter Back-to-Home Banner when browsing a query or filter on Home */}
             {!isDefaultHome && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-[#101826] border border-cyan-500/25 rounded-2xl px-4 py-2.5 text-xs">
@@ -13196,7 +13248,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
 
-            {/* INTERACTIVE MOVIE ARENA & JOSEPHINE TECHNOLOGIES MULTI-GENRE HERO CAROUSEL */}
+            {/* NETFLIX-STYLE BILLBOARD HERO SHOWCASE */}
             {isDefaultHome && (
               <HeroShowcaseCarousel
                 slides={heroSlides}
@@ -13208,140 +13260,48 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               />
             )}
 
-            {/* BENTO DISCOVERY ROW: LIVE SPORTS + KENYAN & WORLD LIVE TV */}
+            {/* SLIM LIVE TV & MATCH BAR (never dominates Home screen) */}
             {isDefaultHome && (
-              <section className="home-section-opt grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch text-left">
-                {/* Live Sports & Matches Card */}
-                <div className="lg:col-span-4 bg-[#101826] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm sm:text-base font-display font-bold text-white">Live Sports &amp; Matches</h2>
-                    <button
-                      type="button"
-                      onClick={() => switchTabWithAnimation("football_center")}
-                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                    >
-                      See All
-                    </button>
-                  </div>
-
-                  {topMatch ? (
-                    <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#0a0f18] p-4 flex-1 flex flex-col justify-between min-h-[168px]">
-                      <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/15 via-transparent to-emerald-500/10 pointer-events-none" />
-                      <div className="relative z-10 flex items-center justify-between gap-2">
-                        <span className="px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-black uppercase tracking-wider">
-                          {topMatch.status === "LIVE" ? "LIVE" : topMatch.status || "MATCH"}
-                        </span>
-                        <span className="text-[11px] font-mono text-slate-400 truncate">
-                          {topMatch.league}
-                        </span>
-                      </div>
-
-                      <div className="relative z-10 py-2 space-y-1">
-                        <p className="text-xs sm:text-sm font-bold text-white leading-snug">
-                          {topMatch.homeTeam} <span className="text-cyan-400 font-mono">vs</span> {topMatch.awayTeam}
-                        </p>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xl font-display font-black text-white tabular-nums">
-                            {topMatch.homeScore ?? 0} - {topMatch.awayScore ?? 0}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              switchTabWithAnimation("football_center");
-                            }}
-                            className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-lg cursor-pointer transition-colors"
-                          >
-                            Stream Now
-                          </button>
-                        </div>
-                      </div>
-
-                      <p className="relative z-10 text-[11px] text-slate-400 truncate">
-                        {topMatch.gameTime || topMatch.tvChannel || "Premier Live Football Match"}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-white/10 bg-[#0a0f18] p-4 flex items-center justify-between">
-                      <span className="text-xs text-slate-300">Open Live Match Center</span>
-                      <button
-                        type="button"
-                        onClick={() => switchTabWithAnimation("football_center")}
-                        className="px-3 py-1.5 bg-cyan-500 text-slate-950 font-bold text-xs rounded-lg cursor-pointer"
-                      >
-                        Open
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Kenyan & International Live TV Card */}
-                <div className="lg:col-span-8 bg-[#101826] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm sm:text-base font-display font-bold text-white">Kenyan &amp; International Live TV</h2>
-                    <button
-                      type="button"
-                      onClick={() => switchTabWithAnimation("channels")}
-                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                    >
-                      See All
-                    </button>
-                  </div>
-
-                  {/* Quick Channel Network Strip */}
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                    {quickLiveChannels.slice(0, 6).map((ch: any, idx: number) => (
-                      <button
-                        key={`bento-chan-logo-${ch.id || idx}`}
-                        type="button"
-                        onClick={() => {
-                          handleSelectLiveChannel(ch, false);
-                          switchTabWithAnimation("channels");
-                        }}
-                        className={`shrink-0 px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer bg-[#0a0f18] hover:bg-[#152033] min-w-[96px] ${
-                          idx === 0 ? "border-red-500/70" : "border-white/10 hover:border-cyan-400/50"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5 mb-1">
-                          <span className="text-[11px] font-display font-black text-white uppercase tracking-tight truncate">
-                            {ch.badge || ch.shortLabel || String(ch.name || "TV").split(" ")[0]}
-                          </span>
-                          <span className="px-1 py-0.5 rounded bg-red-500/20 text-red-400 text-[8px] font-black">LIVE</span>
-                        </div>
-                        <p className="text-[10px] text-slate-400 truncate">{ch.name}</p>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Compact Live Broadcast Preview Tiles */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {quickLiveChannels.slice(0, 4).map((ch: any, idx: number) => (
-                      <button
-                        key={`bento-chan-tile-${ch.id || idx}`}
-                        type="button"
-                        onClick={() => {
-                          handleSelectLiveChannel(ch, false);
-                          switchTabWithAnimation("channels");
-                        }}
-                        className="group relative aspect-video rounded-xl overflow-hidden border border-white/10 hover:border-cyan-400/60 bg-[#0a0f18] p-2.5 flex flex-col justify-between text-left cursor-pointer transition-colors"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[9px] font-black uppercase">
-                            LIVE
-                          </span>
-                          <Tv className="w-3.5 h-3.5 text-cyan-400 opacity-80 group-hover:opacity-100" />
-                        </div>
-                        <div>
-                          <p className="text-[11px] font-bold text-white truncate group-hover:text-cyan-300 transition-colors">
-                            {ch.name}
-                          </p>
-                          <p className="text-[10px] text-slate-400 truncate">
-                            {ch.category || ch.group || "Live Broadcast"}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              <section
+                aria-label="Quick Live TV and Match Access"
+                className="home-section-opt bg-[#101826] border border-white/10 rounded-xl px-3 py-2.5 flex items-center gap-2 overflow-x-auto scrollbar-none text-left"
+              >
+                <span className="shrink-0 text-xs font-black uppercase tracking-wider text-cyan-300 px-1.5">
+                  Live TV
+                </span>
+                {topMatch && (
+                  <button
+                    type="button"
+                    onClick={() => switchTabWithAnimation("football_center")}
+                    className="shrink-0 min-h-[36px] px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-xs font-bold text-slate-100 flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <span className="text-red-400 font-black uppercase">{topMatch.status === "LIVE" ? "LIVE" : "MATCH"}</span>
+                    <span className="truncate max-w-[180px]">
+                      {topMatch.homeTeam} vs {topMatch.awayTeam} ({topMatch.homeScore ?? 0}-{topMatch.awayScore ?? 0})
+                    </span>
+                  </button>
+                )}
+                {quickLiveChannels.slice(0, 7).map((ch: any, idx: number) => (
+                  <button
+                    key={`slim-chan-${ch.id || idx}`}
+                    type="button"
+                    onClick={() => {
+                      handleSelectLiveChannel(ch, false);
+                      switchTabWithAnimation("channels");
+                    }}
+                    className="shrink-0 min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0a0f18] hover:bg-cyan-500 hover:text-slate-950 border border-white/15 text-xs font-bold text-slate-100 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Tv className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="whitespace-nowrap">{ch.shortLabel || ch.badge || ch.name}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => switchTabWithAnimation("channels")}
+                  className="shrink-0 min-h-[36px] ml-auto px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/35 text-xs font-extrabold cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  All Channels →
+                </button>
               </section>
             )}
 
@@ -13634,11 +13594,80 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
 
-            {/* Movies Grid */}
+            {/* NETFLIX HORIZONTAL DISCOVERY ROWS ON DEFAULT HOME */}
+            {isDefaultHome && (
+              <div className="space-y-8">
+                {continueWatchingItems.length > 0 && (
+                  <NetflixMediaRow
+                    title="Continue Watching"
+                    subtitle="Pick up right where you left off"
+                    items={continueWatchingItems}
+                    tmdbPosterSize={tmdbPosterSize}
+                    trackedIdsSet={trackedIdsSet}
+                    isTvMode={isTvModeLayout}
+                    onSelect={stableSelectMovie}
+                    onToggleTrack={stableToggleTrack}
+                    onOpenDownload={stableOpenDownload}
+                  />
+                )}
+
+                {movies.length > 0 && (
+                  <NetflixMediaRow
+                    title="Trending Now on Movie Arena"
+                    subtitle="Top movies & 2026 premieres"
+                    items={movies.slice(0, 18)}
+                    tmdbPosterSize={tmdbPosterSize}
+                    trackedIdsSet={trackedIdsSet}
+                    isTvMode={isTvModeLayout}
+                    forceMediaType="movie"
+                    actionLabel="Latest 2026"
+                    onAction={() => setActiveMovieSort("latest")}
+                    onSelect={stableSelectMovie}
+                    onToggleTrack={stableToggleTrack}
+                    onOpenDownload={stableOpenDownload}
+                  />
+                )}
+
+                {tvShows.length > 0 && (
+                  <NetflixMediaRow
+                    title="Binge-Worthy TV Series"
+                    subtitle="Full seasons & episodes ready to stream"
+                    items={tvShows.slice(0, 18)}
+                    tmdbPosterSize={tmdbPosterSize}
+                    trackedIdsSet={trackedIdsSet}
+                    isTvMode={isTvModeLayout}
+                    forceMediaType="tv"
+                    actionLabel="All TV Shows"
+                    onAction={() => switchTabWithAnimation("tv")}
+                    onSelect={stableSelectMovie}
+                    onToggleTrack={stableToggleTrack}
+                    onOpenDownload={stableOpenDownload}
+                  />
+                )}
+
+                {(animations.length > 0 || cartoons.length > 0) && (
+                  <NetflixMediaRow
+                    title="Cartoons & Animation"
+                    subtitle="Family hits & animated adventures"
+                    items={(animations.length > 0 ? animations : cartoons).slice(0, 18)}
+                    tmdbPosterSize={tmdbPosterSize}
+                    trackedIdsSet={trackedIdsSet}
+                    isTvMode={isTvModeLayout}
+                    actionLabel="All Cartoons"
+                    onAction={() => switchTabWithAnimation("cartoons")}
+                    onSelect={stableSelectMovie}
+                    onToggleTrack={stableToggleTrack}
+                    onOpenDownload={stableOpenDownload}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Browse All Titles Grid */}
             {isMoviesLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
                 <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-                <p className="text-xs text-slate-400 font-mono">Loading movie catalog...</p>
+                <p className="text-xs text-slate-300 font-mono">Loading movie catalog...</p>
               </div>
             ) : movies.length === 0 ? (
               <div className="space-y-6">
@@ -13651,7 +13680,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           <h4 className="text-sm font-bold text-white font-display">
                             Found {tvShows.length} TV Series matching "{searchQuery}"
                           </h4>
-                          <p className="text-[11px] text-slate-300">
+                          <p className="text-xs text-slate-300">
                             Stream all seasons &amp; episodes below:
                           </p>
                         </div>
@@ -13666,44 +13695,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     </div>
 
                     <div className="arena-poster-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-6">
-                      {tvShows.map((show) => {
-                        const showTitle = show.name || show.title || "Series";
-                        const posterUrl = resolvePosterUrl(show.poster_path || (show as any).backdrop_path, tmdbPosterSize) || buildProxyMediaImageUrl({ title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize });
-                        return (
-                        <div
+                      {tvShows.map((show) => (
+                        <HomeMediaCard
                           key={`movie-fallback-tv-${show.id}`}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleSelectTvShow(show)}
-                          className="poster-card-opt group bg-[#101826] border border-white/10 hover:border-cyan-400/50 rounded-xl overflow-hidden cursor-pointer hover:scale-[1.02] hover:shadow-xl active:scale-95 transition-transform duration-200 flex flex-col justify-between"
-                        >
-                          <div className="relative aspect-[2/3] bg-[#0a0f18]" style={getPosterFallbackGradient(showTitle)}>
-                            <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs font-bold text-slate-200 pointer-events-none">
-                              {showTitle}
-                            </div>
-                            <img
-                              src={posterUrl}
-                              alt={showTitle}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="relative z-[1] w-full h-full object-cover"
-                              onError={(e) => handleMediaImageError(e, { title: showTitle, mediaType: "tv", id: show.id, size: tmdbPosterSize, fallbackPath: (show as any).backdrop_path || show.poster_path })}
-                            />
-                            <div className="absolute top-2 right-2 z-[2] bg-[#0a0f18]/85 px-1.5 py-0.5 rounded text-[10px] font-mono text-sky-400 font-bold flex items-center space-x-1">
-                              <span>★ {show.vote_average ? show.vote_average.toFixed(1) : "8.2"}</span>
-                            </div>
-                          </div>
-                          <div className="p-3 space-y-1">
-                            <h4 className="text-xs font-bold line-clamp-1 group-hover:text-cyan-400 transition-colors">{showTitle}</h4>
-                            <p className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
-                              <span>{show.first_air_date ? show.first_air_date.split("-")[0] : "Series"}</span>
-                              <span className="text-[9px] uppercase tracking-widest text-cyan-400 font-bold">Series</span>
-                            </p>
-                          </div>
-                        </div>
-                        );
-                      })}
+                          movie={{ ...show, media_type: "tv" } as Movie}
+                          isTvItem={true}
+                          isPinned={trackedIdsSet.has(String(show.id))}
+                          tmdbPosterSize={tmdbPosterSize}
+                          onSelect={stableSelectMovie}
+                          onToggleTrack={stableToggleTrack}
+                          onOpenDownload={stableOpenDownload}
+                        />
+                      ))}
                     </div>
                   </div>
                 ) : (
@@ -13714,10 +13717,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         ? "Could not load movies yet"
                         : "No titles matched your search query"}
                     </p>
-                    <p className="text-slate-400 text-xs max-w-md mx-auto">
+                    <p className="text-slate-300 text-xs max-w-md mx-auto">
                       {moviesFetchError || searchQuery.trim() === ""
                         ? "The movie server may be waking up or your TV connection timed out. Tap below to reload the catalog."
-                        : "Try typing another movie or series name (e.g., \"Avengers\", \"Ginny\", \"Dexter\", \"Avatar\")"}
+                        : "Try typing another movie or series name (e.g., \"Avengers\", \"Dune 3\", \"From\", \"Avatar\")"}
                     </p>
                     <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
                       <button

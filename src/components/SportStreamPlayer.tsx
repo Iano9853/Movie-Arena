@@ -5,21 +5,39 @@ import { sanitizeExternalUrl } from "../lib/safeWeb";
 export interface SportStreamPlayerProps {
   url: string;
   title: string;
+  backupUrls?: string[];
+  onAllFailed?: () => void;
 }
 
-export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps) {
+export default function SportStreamPlayer({
+  url,
+  title,
+  backupUrls = [],
+  onAllFailed
+}: SportStreamPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const candidateUrls = Array.from(
+    new Set(
+      [url, ...(Array.isArray(backupUrls) ? backupUrls : [])]
+        .map((s) => String(s || "").trim())
+        .filter((s) => s.length > 0 && !s.startsWith("/api/proxy-m3u8?url=undefined"))
+    )
+  );
+  const candidateKey = candidateUrls.join("|");
+  const [candidateIdx, setCandidateIdx] = useState<number>(0);
+  const activeUrl = candidateUrls[candidateIdx] || url;
+
   const isMobileTouch =
     typeof window !== "undefined" &&
     (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
   const needsProxyByHost = (u: string) =>
-    /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|amagi\.tv|livestream\.pbskids\.org|wurl\.com|live\.france24\.com|getaj\.net|cdn-redge\.media|mediatailor|mediapackage|streaming\.onnethn\.com/i.test(
+    /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|cloudfront\.net|akamaized\.net|amagi\.tv|livestream\.pbskids\.org|wurl\.com|live\.france24\.com|getaj\.net|cdn-redge\.media|mediatailor|mediapackage|streaming\.onnethn\.com|vodzong\.mjunoon\.tv|bozztv\.com|origin\.dpsgo\.com|c\.mjh\.nz|cgtn\.com|pishow\.tv|ottera\.tv/i.test(
       u
     );
   const unwrapOriginalUrl = (rawUrl: string): string => {
-    const trimmed = rawUrl.trim();
+    const trimmed = String(rawUrl || "").trim();
     if (trimmed.startsWith("/api/proxy-m3u8?url=")) {
       try {
         return decodeURIComponent(trimmed.slice("/api/proxy-m3u8?url=".length));
@@ -29,10 +47,10 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
     }
     return trimmed;
   };
-  const resolvedSourceUrl = unwrapOriginalUrl(url);
+  const resolvedSourceUrl = unwrapOriginalUrl(activeUrl);
   const [useProxy, setUseProxy] = useState<boolean>(
     () =>
-      url.trim().startsWith("/api/proxy-m3u8") ||
+      activeUrl.trim().startsWith("/api/proxy-m3u8") ||
       resolvedSourceUrl.startsWith("http://") ||
       needsProxyByHost(resolvedSourceUrl)
   );
@@ -40,27 +58,31 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
 
   // Define known video iframe embeds & official web live portals
   const isEmbed =
-    url.includes("youtube.com") ||
-    url.includes("youtu.be") ||
-    url.includes("dailymotion.com") ||
-    url.includes("vimeo.com") ||
-    url.includes("twitch.tv") ||
-    url.includes("/embed/") ||
-    url.includes("scoreaxis.com") ||
-    url.includes("citizen.digital/") ||
-    url.includes("ntvkenya.co.ke/");
+    activeUrl.includes("youtube.com") ||
+    activeUrl.includes("youtu.be") ||
+    activeUrl.includes("dailymotion.com") ||
+    activeUrl.includes("vimeo.com") ||
+    activeUrl.includes("twitch.tv") ||
+    activeUrl.includes("/embed/") ||
+    activeUrl.includes("scoreaxis.com") ||
+    activeUrl.includes("citizen.digital/") ||
+    activeUrl.includes("ntvkenya.co.ke/");
 
   const isM3u8 = !isEmbed;
+
+  useEffect(() => {
+    setCandidateIdx(0);
+  }, [candidateKey]);
 
   // Connect direct HTTPS first for CORS-open streams; auto-proxy HTTP and CORS-locked CDN feeds
   useEffect(() => {
     autoFallbackTriedRef.current = false;
     setUseProxy(
-      url.trim().startsWith("/api/proxy-m3u8") ||
+      activeUrl.trim().startsWith("/api/proxy-m3u8") ||
         resolvedSourceUrl.startsWith("http://") ||
         needsProxyByHost(resolvedSourceUrl)
     );
-  }, [url, resolvedSourceUrl]);
+  }, [activeUrl, resolvedSourceUrl]);
 
   useEffect(() => {
     setLoadError(null);
@@ -80,7 +102,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
       const finalUrl =
         (useProxy || mustProxyHttp) && trimmedUrl.startsWith("http")
           ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(trimmedUrl)}`
-          : url.trim();
+          : activeUrl.trim();
 
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let watchdogTimer: ReturnType<typeof setInterval> | null = null;
@@ -221,7 +243,7 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
               case HlsModule.ErrorTypes.NETWORK_ERROR:
                 if (networkRetries < 2) {
                   networkRetries++;
-                  const delay = Math.min(1800, 600 * networkRetries);
+                  const delay = Math.min(1600, 500 * networkRetries);
                   if (retryTimer) clearTimeout(retryTimer);
                   retryTimer = setTimeout(() => {
                     if (!destroyed) hls?.startLoad(-1);
@@ -234,11 +256,15 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
                   autoFallbackTriedRef.current = true;
                   setUseProxy((prev) => !prev);
                   hls?.destroy();
+                } else if (candidateIdx + 1 < candidateUrls.length) {
+                  hls?.destroy();
+                  setCandidateIdx((prev) => prev + 1);
                 } else {
                   setIsBuffering(false);
                   setLoadError(
                     "Stream connection timed out or is temporarily offline. Try switching mode or choosing another channel."
                   );
+                  onAllFailed?.();
                   hls?.destroy();
                 }
                 break;
@@ -246,11 +272,15 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
                 if (mediaRecoveries < 2) {
                   mediaRecoveries++;
                   hls?.recoverMediaError();
+                } else if (candidateIdx + 1 < candidateUrls.length) {
+                  hls?.destroy();
+                  setCandidateIdx((prev) => prev + 1);
                 } else {
                   setIsBuffering(false);
                   setLoadError(
                     "Stream media decoder hit an interruption. Please try another channel or backup server."
                   );
+                  onAllFailed?.();
                   hls?.destroy();
                 }
                 break;
@@ -263,11 +293,15 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
                   autoFallbackTriedRef.current = true;
                   setUseProxy((prev) => !prev);
                   hls?.destroy();
+                } else if (candidateIdx + 1 < candidateUrls.length) {
+                  hls?.destroy();
+                  setCandidateIdx((prev) => prev + 1);
                 } else {
                   setIsBuffering(false);
                   setLoadError(
                     "Stream connection timed out or is temporarily offline. Try switching mode or choosing another channel."
                   );
+                  onAllFailed?.();
                   hls?.destroy();
                 }
                 break;
@@ -299,9 +333,14 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
               setUseProxy((prev) => !prev);
               return;
             }
+            if (candidateIdx + 1 < candidateUrls.length) {
+              setCandidateIdx((prev) => prev + 1);
+              return;
+            }
             setLoadError(
               "Native stream player failed to decode this link. Please try switching mode or another channel."
             );
+            onAllFailed?.();
           };
           video.addEventListener("loadedmetadata", onLoadedMetadata);
           video.addEventListener("error", onNativeError);
@@ -349,10 +388,10 @@ export default function SportStreamPlayer({ url, title }: SportStreamPlayerProps
       effectCancelled = true;
       if (hls) hls.destroy();
     };
-  }, [url, resolvedSourceUrl, isM3u8, useProxy, isMobileTouch]);
+  }, [activeUrl, resolvedSourceUrl, isM3u8, useProxy, isMobileTouch, candidateIdx, candidateUrls.length]);
 
   if (isEmbed) {
-    const safeEmbedUrl = sanitizeExternalUrl(url) || "";
+    const safeEmbedUrl = sanitizeExternalUrl(activeUrl) || "";
     const watchHref = safeEmbedUrl.includes("youtube-nocookie.com/embed/")
       ? safeEmbedUrl
           .replace("https://www.youtube-nocookie.com/embed/", "https://www.youtube.com/watch?v=")

@@ -138,8 +138,8 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
         touchStartXRef.current = null;
         isPausedRef.current = false;
       }}
-      className={`tv-hero-banner relative rounded-2xl overflow-hidden border border-white/10 bg-[#101826] shadow-xl flex flex-col justify-between select-none ${
-        isTvMode ? "min-h-[200px] sm:min-h-[230px]" : "min-h-[300px] sm:min-h-[360px]"
+      className={`tv-hero-banner relative rounded-2xl overflow-hidden border border-white/10 bg-[#101826] shadow-2xl flex flex-col justify-between select-none ${
+        isTvMode ? "min-h-[300px] sm:min-h-[370px]" : "min-h-[340px] sm:min-h-[440px]"
       }`}
     >
       {/* Full-Bleed Backdrop / Watermark Mode */}
@@ -151,7 +151,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
             loading="eager"
             decoding="async"
             fetchPriority="high"
-            className="absolute inset-0 w-full h-full object-cover object-center opacity-70 transition-opacity duration-200"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-85 transition-opacity duration-200"
             referrerPolicy="no-referrer"
             onError={(e) => {
               if (currentSlide.mediaItem) {
@@ -166,8 +166,8 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
               }
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0a0f18] via-[#0a0f18]/82 to-[#0a0f18]/25 pointer-events-none" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f18] via-transparent to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0a0f18] via-[#0a0f18]/80 to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f18] via-[#0a0f18]/35 to-transparent pointer-events-none" />
         </>
       )}
 
@@ -199,46 +199,44 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
       {/* Main Slide Content */}
       <div
         className={`relative z-10 flex-1 flex ${
-          isTvMode ? "p-4 sm:px-12 sm:py-4" : "p-5 sm:px-14 sm:py-8"
+          isTvMode ? "p-6 sm:px-14 sm:py-8" : "p-6 sm:px-16 sm:py-10"
         } ${
-          isSideArtwork ? "flex-col-reverse md:flex-row items-center gap-4 md:gap-6" : "items-center"
+          isSideArtwork ? "flex-col-reverse md:flex-row items-center gap-4 md:gap-6" : "items-end pb-4"
         }`}
       >
-        <div className={`text-left ${isTvMode ? "space-y-2" : "space-y-3"} ${isSideArtwork ? "w-full md:w-[55%]" : "max-w-2xl"}`}>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className={`text-left space-y-3 ${isSideArtwork ? "w-full md:w-[55%]" : "max-w-2xl"}`}>
+          <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className={`inline-block px-2.5 py-1 rounded-md font-black text-[10px] sm:text-[11px] uppercase tracking-wider ${currentSlide.badgeClass}`}
+              className={`inline-block px-2.5 py-1 rounded-md font-black text-xs uppercase tracking-wider ${currentSlide.badgeClass}`}
             >
               {currentSlide.badgeText}
             </span>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-300/90">
+            <span className="text-xs font-mono font-bold uppercase tracking-widest text-cyan-300">
               {currentSlide.brandLabel}
             </span>
           </div>
 
-          <h1 className={`font-display font-black uppercase tracking-tight text-white leading-[1.08] ${
-            isTvMode ? "text-lg sm:text-2xl lg:text-3xl" : "text-xl sm:text-3xl lg:text-4xl"
-          }`}>
+          <h1 className="font-display font-black uppercase tracking-tight text-white leading-[1.05] text-2xl sm:text-4xl lg:text-5xl drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)]">
             {currentSlide.title}
           </h1>
 
-          <p className={`text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed ${isTvMode ? "line-clamp-2" : "line-clamp-3"}`}>
+          <p className={`text-sm sm:text-base text-slate-100 max-w-xl leading-relaxed drop-shadow ${isTvMode ? "line-clamp-2" : "line-clamp-3"}`}>
             {currentSlide.subtitle}
           </p>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono font-bold">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm font-semibold">
             {currentSlide.meta.map((m, i) => (
               <React.Fragment key={`${currentSlide.id}-m-${i}`}>
-                {i > 0 && <span className="text-slate-600">·</span>}
+                {i > 0 && <span className="text-slate-500">·</span>}
                 <span
                   className={
                     m.tone === "gold"
-                      ? "text-sky-400"
+                      ? "text-sky-300"
                       : m.tone === "cyan"
-                        ? "text-cyan-400"
+                        ? "text-cyan-300"
                         : m.tone === "red"
                           ? "text-red-400"
-                          : "text-slate-300"
+                          : "text-slate-200"
                   }
                 >
                   {m.text}

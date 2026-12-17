@@ -19,7 +19,7 @@ export default function ArenaIntroAnimation({
   title,
   autoPlaySound = true
 }: ArenaIntroAnimationProps) {
-  // Cinematic 2.8s Movie Arena signature reveal synced to the Horizon Aura audio swell
+  // Cinematic 3.8s Movie Arena signature reveal synced to the Obsidian Monolith audio swell
   const [phase, setPhase] = useState<"reveal" | "dissolve">("reveal");
   const [isMuted, setIsMuted] = useState<boolean>(() => {
     return safeGetStorage("arena_intro_muted") === "true";
@@ -43,14 +43,14 @@ export default function ArenaIntroAnimation({
       audioHandleRef.current = playArenaSignatureAura({ muted: false });
     }
 
-    // Dissolve smoothly at 2.35s while the hall reverb tail glides into the opening scene
+    // Dissolve smoothly at 3.25s while the hall reverb tail glides into the opening scene
     const dissolveTimer = window.setTimeout(() => {
       setPhase("dissolve");
-    }, 2350);
+    }, 3250);
 
     const finishTimer = window.setTimeout(() => {
       handleFinish(false);
-    }, 2800);
+    }, 3800);
 
     return () => {
       window.clearTimeout(dissolveTimer);
@@ -154,13 +154,13 @@ export default function ArenaIntroAnimation({
           </p>
         </motion.div>
 
-        {/* Optional Movie Title Pill */}
+        {/* Optional Movie Title Banner */}
         {title && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.38 }}
-            className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-zinc-300 max-w-md truncate"
+            className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 max-w-md truncate"
           >
             <Film className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="truncate">{title}</span>

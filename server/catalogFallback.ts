@@ -144,10 +144,47 @@ export async function resolveImdbBatchViaWikidata(imdbIds: string[]): Promise<Ma
     };
     if (entry.movie || entry.tv) {
       setCachedTmdbMap(`imdb:${imdb}`, entry);
+      if (entry.movie) setCached(`reverse_tmdb:movie:${entry.movie}`, imdb);
+      if (entry.tv) setCached(`reverse_tmdb:tv:${entry.tv}`, imdb);
       results.set(imdb, entry);
     }
   }
   return results;
+}
+
+export async function resolveImdbFromNumericTmdb(
+  tmdbId: string | number,
+  preferredType: "movie" | "tv" = "tv"
+): Promise<string | null> {
+  const cleanNum = String(tmdbId || "").trim();
+  if (!isNumericTmdbId(cleanNum)) return null;
+
+  const curated = CURATED_BY_ID.get(cleanNum);
+  if (curated?.imdb_id) return curated.imdb_id;
+
+  const cachedRev =
+    getCached<string>(`reverse_tmdb:${preferredType}:${cleanNum}`) ||
+    getCached<string>(`reverse_tmdb:${preferredType === "tv" ? "movie" : "tv"}:${cleanNum}`);
+  if (cachedRev && /^tt\d+$/i.test(cachedRev)) return cachedRev;
+
+  const primaryProp = preferredType === "tv" ? "P4983" : "P4947";
+  const secondaryProp = preferredType === "tv" ? "P4947" : "P4983";
+  const sparql = `
+    SELECT ?imdb WHERE {
+      { ?item wdt:${primaryProp} "${cleanNum}" ; wdt:P345 ?imdb . }
+      UNION
+      { ?item wdt:${secondaryProp} "${cleanNum}" ; wdt:P345 ?imdb . }
+    } LIMIT 1
+  `;
+  const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
+  const json = await fetchJsonWithTimeout(url, { headers: { "User-Agent": "MovieArena/1.0" } }, 4000);
+  const imdb = json?.results?.bindings?.[0]?.imdb?.value ? String(json.results.bindings[0].imdb.value).trim() : "";
+  if (/^tt\d+$/i.test(imdb)) {
+    setCached(`reverse_tmdb:${preferredType}:${cleanNum}`, imdb);
+    setCachedTmdbMap(`imdb:${imdb}`, preferredType === "tv" ? { tv: Number(cleanNum) } : { movie: Number(cleanNum) });
+    return imdb;
+  }
+  return null;
 }
 
 export async function enrichCatalogWithTmdbIds(items: any[]): Promise<any[]> {
@@ -237,6 +274,7 @@ export async function enrichCatalogWithTmdbIds(items: any[]): Promise<any[]> {
         const moviedbNum = Number(metaJson?.meta?.moviedb_id);
         if (Number.isFinite(moviedbNum) && moviedbNum > 0) {
           setCachedTmdbMap(`imdb:${imdb}`, cType === "series" ? { tv: moviedbNum } : { movie: moviedbNum });
+          setCached(`reverse_tmdb:${cType === "series" ? "tv" : "movie"}:${moviedbNum}`, imdb);
           it.tmdb_id = moviedbNum;
           it.id = moviedbNum;
           it.imdb_id = imdb;
@@ -420,6 +458,7 @@ function makeCurated(
 }
 
 export const CURATED_MOVIES_VAULT: any[] = [
+  makeCurated(1170608, "tt31378509", "Dune: Part Three", "movie", "2026-12-18", "Twelve years after becoming Emperor of the Known Universe, Paul Atreides navigates political intrigue, religious fanaticism, and cosmic conspiracies across Arrakis.", 8.9, ["scifi", "adventure", "warner", "blockbuster"]),
   makeCurated(533535, "tt6263850", "Deadpool & Wolverine", "movie", "2024-07-24", "A listless Wade Wilson toils away in civilian life until his homeworld faces an existential threat, forcing him to suit up alongside a reluctant Wolverine.", 7.8, ["action", "comedy", "marvel", "blockbuster"]),
   makeCurated(693134, "tt15239678", "Dune: Part Two", "movie", "2024-02-27", "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.", 8.3, ["scifi", "adventure", "warner", "blockbuster"]),
   makeCurated(872585, "tt15398776", "Oppenheimer", "movie", "2023-07-19", "The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.", 8.1, ["drama", "history", "blockbuster"]),
@@ -457,6 +496,14 @@ export const CURATED_MOVIES_VAULT: any[] = [
 ];
 
 export const CURATED_TV_VAULT: any[] = [
+  makeCurated(124364, "tt9813792", "From", "tv", "2022-02-20", "Unravel the mystery of a nightmarish town in middle America that traps all those who enter as terrified residents fight to survive the creatures in the forest.", 8.6, ["mystery", "horror", "scifi", "thriller"], { seasons_count: 4 }),
+  makeCurated(125988, "tt14688458", "Silo", "tv", "2023-05-05", "In a ruined and toxic future, thousands live in a giant underground silo ruled by regulations they believe exist to protect them.", 8.2, ["scifi", "mystery", "drama"], { seasons_count: 2 }),
+  makeCurated(95396, "tt11280740", "Severance", "tv", "2022-02-18", "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.", 8.7, ["scifi", "mystery", "thriller"], { seasons_count: 2 }),
+  makeCurated(108978, "tt9288030", "Reacher", "tv", "2022-02-03", "Jack Reacher, a veteran military police investigator, enters civilian life and takes on dangerous conspiracies across America.", 8.2, ["action", "crime", "thriller"], { seasons_count: 3 }),
+  makeCurated(153312, "tt16358384", "Tulsa King", "tv", "2022-11-13", "Just after he is released from prison after 25 years, New York mafia capo Dwight Manfredi is exiled to Tulsa, Oklahoma.", 8.3, ["crime", "drama"], { seasons_count: 3 }),
+  makeCurated(136315, "tt14452776", "The Bear", "tv", "2022-06-23", "A young chef from the fine dining world comes home to Chicago to run his family sandwich shop.", 8.5, ["drama", "comedy"], { seasons_count: 4 }),
+  makeCurated(126308, "tt2788316", "Shōgun", "tv", "2024-02-27", "In Japan in the year 1600, Lord Yoshii Toranaga is fighting for his life as his enemies on the Council of Regents unite against him.", 8.7, ["drama", "history", "kingdom"], { seasons_count: 1 }),
+  makeCurated(117488, "tt11041332", "Yellowjackets", "tv", "2021-11-14", "A team of wildly talented high school girls soccer players become the unlucky survivors of a plane crash deep in the northern wilderness.", 8.1, ["mystery", "drama", "horror", "highschool"], { seasons_count: 3 }),
   makeCurated(66732, "tt4574334", "Stranger Things", "tv", "2016-07-15", "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces, and one strange little girl.", 8.6, ["scifi", "mystery", "horror", "highschool"], { seasons_count: 5 }),
   makeCurated(1396, "tt0903747", "Breaking Bad", "tv", "2008-01-20", "A high school chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine to secure his family's future.", 8.9, ["crime", "drama", "thriller"], { seasons_count: 5 }),
   makeCurated(1399, "tt0944947", "Game of Thrones", "tv", "2011-04-17", "Nine noble families fight for control over the lands of Westeros, while an ancient enemy returns after being dormant for millennia.", 8.4, ["fantasy", "drama", "kingdom", "warner"], { seasons_count: 8 }),
@@ -660,11 +707,87 @@ export async function fetchCinemetaCatalog(
   return mapped;
 }
 
-export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie" | "tv"): Promise<any | null> {
+function buildTvMazeSeasonMap(raw: any): {
+  seasonMap: Map<number, any[]>;
+  seasons: any[];
+  raw: any;
+} {
+  const eps = Array.isArray(raw?._embedded?.episodes) ? raw._embedded.episodes : [];
+  const seasonMap = new Map<number, any[]>();
+  for (const ep of eps) {
+    const s = Number(ep.season || 1);
+    if (!Number.isFinite(s) || s < 0) continue;
+    if (!seasonMap.has(s)) seasonMap.set(s, []);
+    seasonMap.get(s)!.push({
+      episode_number: Number(ep.number || seasonMap.get(s)!.length + 1),
+      season_number: s,
+      name: ep.name || `Episode ${ep.number || seasonMap.get(s)!.length + 1}`,
+      overview: stripHtml(ep.summary) || `Episode ${ep.number || 1} — Stream ready in HD on Movie Arena.`,
+      air_date: ep.airdate || null,
+      still_path: ep.image?.medium || ep.image?.original || raw?.image?.original || null,
+      runtime: ep.runtime || 45,
+      vote_average: ep.rating?.average || raw?.rating?.average || 8.0,
+    });
+  }
+  const seasons = Array.from(seasonMap.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([season_number, list]) => ({
+      id: `tvm_${raw?.id || "s"}_s${season_number}`,
+      season_number,
+      name: season_number === 0 ? "Specials" : `Season ${season_number}`,
+      episode_count: list.length,
+      poster_path: raw?.image?.medium || null,
+      air_date: list[0]?.air_date || raw?.premiered || null,
+    }));
+  return { seasonMap, seasons, raw };
+}
+
+async function fetchTvMazeEpisodesDirect(opts: { imdbId?: string; title?: string; tvMazeId?: string }): Promise<any | null> {
+  const imdb = String(opts.imdbId || "").trim();
+  const title = String(opts.title || "").trim();
+  const tvMazeId = String(opts.tvMazeId || "").trim();
+  const cacheKey = `tvmaze_full:${tvMazeId}:${imdb}:${title.toLowerCase()}`;
+  const cached = getCached<any>(cacheKey);
+  if (cached) return cached;
+
+  let raw: any = null;
+  if (tvMazeId) {
+    raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/shows/${encodeURIComponent(tvMazeId)}?embed=episodes`, undefined, 5000);
+  }
+  if (!raw && /^tt\d+$/i.test(imdb)) {
+    const lookup = await fetchJsonWithTimeout(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(imdb)}`, undefined, 4500);
+    if (lookup?.id) {
+      raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/shows/${lookup.id}?embed=episodes`, undefined, 5000);
+    }
+  }
+  if (!raw && title) {
+    raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(title)}&embed=episodes`, undefined, 5000);
+  }
+  if (!raw) return null;
+  const parsed = buildTvMazeSeasonMap(raw);
+  if (parsed.seasons.length > 0) {
+    setCached(cacheKey, parsed);
+  }
+  return parsed;
+}
+
+export async function fetchCinemetaMeta(
+  idOrImdb: string,
+  preferredType?: "movie" | "tv",
+  opts?: { imdbId?: string; title?: string }
+): Promise<any | null> {
   const cleanId = String(idOrImdb || "").trim();
-  if (!cleanId) return null;
-  const curated = CURATED_BY_ID.get(cleanId);
-  const imdbId = cleanId.startsWith("tt") ? cleanId : curated?.imdb_id;
+  if (!cleanId && !opts?.imdbId) return null;
+  const curated = CURATED_BY_ID.get(cleanId) || (opts?.imdbId ? CURATED_BY_ID.get(opts.imdbId) : undefined);
+  let imdbId = cleanId.startsWith("tt")
+    ? cleanId
+    : opts?.imdbId && /^tt\d+$/i.test(opts.imdbId)
+    ? opts.imdbId
+    : curated?.imdb_id;
+
+  if (!imdbId && isNumericTmdbId(cleanId)) {
+    imdbId = (await resolveImdbFromNumericTmdb(cleanId, preferredType || "tv")) || undefined;
+  }
   if (!imdbId) return null;
 
   const cacheKey = `cinemeta_meta:${preferredType || "auto"}:${imdbId}`;
@@ -704,6 +827,19 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
         }
       }
 
+      // If series has zero or incomplete episodes from Cinemeta, supplement automatically from TVMaze
+      if (isSeries && (seasonMap.size === 0 || Array.from(seasonMap.values()).every((arr) => arr.length <= 1))) {
+        const tvm = await fetchTvMazeEpisodesDirect({ imdbId, title: m.name || opts?.title });
+        if (tvm && tvm.seasonMap.size > 0) {
+          for (const [sNum, eps] of tvm.seasonMap.entries()) {
+            const existing = seasonMap.get(sNum) || [];
+            if (eps.length > existing.length) {
+              seasonMap.set(sNum, eps);
+            }
+          }
+        }
+      }
+
       const seasons = isSeries
         ? Array.from(seasonMap.entries())
             .sort((a, b) => a[0] - b[0])
@@ -734,7 +870,7 @@ export async function fetchCinemetaMeta(idOrImdb: string, preferredType?: "movie
       const wdMap = await resolveImdbBatchViaWikidata([imdbId]);
       const wd = wdMap.get(imdbId);
       const wdTmdb = isSeries ? (wd?.tv || wd?.movie) : (wd?.movie || wd?.tv);
-      const resolvedTmdb = curated?.id || wdTmdb || moviedbNum || base.tmdb_id;
+      const resolvedTmdb = curated?.id || wdTmdb || moviedbNum || base.tmdb_id || (isNumericTmdbId(cleanId) ? Number(cleanId) : undefined);
 
       const resolvedSeasonCount = isSeries
         ? seasons.filter((s) => s.season_number > 0).length || curated?.seasons_count || 1
@@ -971,13 +1107,30 @@ function mergeUniqueResults(...lists: any[][]): any[] {
   return Array.from(map.values());
 }
 
+function normalizeSearchTokenVariants(input: string): string {
+  return String(input || "")
+    .toLowerCase()
+    .replace(/[:\-–—_.,!?'’&]/g, " ")
+    .replace(/\bmessiah\b/g, "part three")
+    .replace(/\biii\b/g, "3")
+    .replace(/\bthree\b/g, "3")
+    .replace(/\bii\b/g, "2")
+    .replace(/\btwo\b/g, "2")
+    .replace(/\bpart\s+3\b/g, "3")
+    .replace(/\bpart\s+2\b/g, "2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function matchCuratedByQuery(pool: any[], query: string): any[] {
   const q = query.toLowerCase().trim();
+  const qNorm = normalizeSearchTokenVariants(q);
   if (!q) return pool;
   return pool.filter((item) => {
     const t = (item.title || item.name || "").toLowerCase();
     const o = (item.overview || "").toLowerCase();
-    return t.includes(q) || o.includes(q);
+    const tNorm = normalizeSearchTokenVariants(t);
+    return t.includes(q) || o.includes(q) || (qNorm && tNorm.includes(qNorm));
   });
 }
 
@@ -1167,14 +1320,21 @@ export async function getFallbackSearch(query: string, type: "movie" | "tv" | "m
     type === "multi" ? true : item.media_type === type
   );
 
+  // Build normalized search variants (e.g. "Dune 3" -> "Dune Part Three")
+  const searchVariants = [q];
+  if (/\bdune\s*(3|iii|three|messiah)\b/i.test(q)) {
+    searchVariants.unshift("Dune: Part Three");
+  }
+
+  const primaryQuery = searchVariants[0];
   const [cmMovies, cmSeries, tvMaze] = await Promise.all([
-    type === "tv" ? Promise.resolve([]) : fetchCinemetaCatalog("movie", { search: q, page }),
-    type === "movie" ? Promise.resolve([]) : fetchCinemetaCatalog("series", { search: q, page }),
+    type === "tv" ? Promise.resolve([]) : fetchCinemetaCatalog("movie", { search: primaryQuery, page }),
+    type === "movie" ? Promise.resolve([]) : fetchCinemetaCatalog("series", { search: primaryQuery, page }),
     type === "movie" ? Promise.resolve([]) : fetchTvMazeCatalog({ search: q }),
   ]);
 
   const combined = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedHits, cmMovies, cmSeries, tvMaze));
-  const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const norm = (s: string) => normalizeSearchTokenVariants(s);
   const qLower = q.toLowerCase();
   const qNorm = norm(q);
   return combined.sort((a, b) => {
@@ -1191,13 +1351,22 @@ export async function getFallbackSearch(query: string, type: "movie" | "tv" | "m
   });
 }
 
-export async function getFallbackDetails(id: string, preferredType?: "movie" | "tv"): Promise<any | null> {
+export async function getFallbackDetails(
+  id: string,
+  preferredType?: "movie" | "tv",
+  opts?: { imdbId?: string; title?: string }
+): Promise<any | null> {
   const cleanId = String(id || "").trim();
-  const curated = CURATED_BY_ID.get(cleanId);
+  const hintImdb = opts?.imdbId ? String(opts.imdbId).trim() : undefined;
+  const hintTitle = opts?.title ? String(opts.title).trim() : undefined;
+  const curated = CURATED_BY_ID.get(cleanId) || (hintImdb ? CURATED_BY_ID.get(hintImdb) : undefined);
   const resolvedPreferredType = curated?.media_type || preferredType;
 
-  // Try Cinemeta meta using cleanId (if tt...) or curated.imdb_id
-  const cinemetaMeta = await fetchCinemetaMeta(cleanId, resolvedPreferredType);
+  // Try Cinemeta meta using cleanId (or hintImdb / curated.imdb_id / reverse numeric TMDB->IMDb)
+  const cinemetaMeta = await fetchCinemetaMeta(cleanId, resolvedPreferredType, {
+    imdbId: hintImdb || curated?.imdb_id,
+    title: hintTitle || curated?.title,
+  });
   if (cinemetaMeta) {
     if (curated) {
       const isCuratedMovie = curated.media_type === "movie";
@@ -1217,39 +1386,19 @@ export async function getFallbackDetails(id: string, preferredType?: "movie" | "
     return cinemetaMeta;
   }
 
-  // Try TVMaze show details if numeric/tvmaze_...
-  if (cleanId.startsWith("tvmaze_")) {
-    const tvMazeId = cleanId.replace("tvmaze_", "");
-    const raw = await fetchJsonWithTimeout(`https://api.tvmaze.com/shows/${tvMazeId}?embed=episodes`, undefined, 5000);
-    if (raw) {
-      const eps = Array.isArray(raw._embedded?.episodes) ? raw._embedded.episodes : [];
-      const seasonMap = new Map<number, any[]>();
-      for (const ep of eps) {
-        const s = Number(ep.season || 1);
-        if (!seasonMap.has(s)) seasonMap.set(s, []);
-        seasonMap.get(s)!.push({
-          episode_number: Number(ep.number || 1),
-          season_number: s,
-          name: ep.name || `Episode ${ep.number}`,
-          overview: stripHtml(ep.summary) || `Episode ${ep.number}`,
-          air_date: ep.airdate || null,
-          still_path: ep.image?.medium || raw.image?.original || null,
-          runtime: ep.runtime || 45,
-          vote_average: ep.rating?.average || 7.8,
-        });
-      }
-      const seasons = Array.from(seasonMap.entries())
-        .sort((a, b) => a[0] - b[0])
-        .map(([season_number, list]) => ({
-          id: `${cleanId}_s${season_number}`,
-          season_number,
-          name: `Season ${season_number}`,
-          episode_count: list.length,
-          poster_path: raw.image?.medium || null,
-        }));
-      const imdbId = raw.externals?.imdb || null;
+  // Try TVMaze show details via tvmaze_ ID, hintImdb, or hintTitle
+  if (cleanId.startsWith("tvmaze_") || resolvedPreferredType === "tv") {
+    const tvMazeId = cleanId.startsWith("tvmaze_") ? cleanId.replace("tvmaze_", "") : undefined;
+    const tvmParsed = await fetchTvMazeEpisodesDirect({
+      tvMazeId,
+      imdbId: hintImdb || curated?.imdb_id,
+      title: hintTitle || curated?.title,
+    });
+    if (tvmParsed && tvmParsed.raw) {
+      const raw = tvmParsed.raw;
+      const imdbId = raw.externals?.imdb || hintImdb || curated?.imdb_id || null;
       return {
-        id: imdbId || cleanId,
+        id: curated?.id || (isNumericTmdbId(cleanId) ? Number(cleanId) : imdbId || cleanId),
         imdb_id: imdbId,
         title: raw.name,
         name: raw.name,
@@ -1259,9 +1408,9 @@ export async function getFallbackDetails(id: string, preferredType?: "movie" | "
         backdrop_path: raw.image?.original || (imdbId ? metahubBackdrop(imdbId) : null),
         first_air_date: raw.premiered,
         vote_average: raw.rating?.average || 7.8,
-        number_of_seasons: seasons.length || 1,
-        seasons,
-        _episodesBySeason: Object.fromEntries(seasonMap.entries()),
+        number_of_seasons: tvmParsed.seasons.length || 1,
+        seasons: tvmParsed.seasons,
+        _episodesBySeason: Object.fromEntries(tvmParsed.seasonMap.entries()),
         credits: { cast: [], crew: [] },
         videos: { results: [] },
         similar: { results: CURATED_TV_VAULT.slice(0, 6) },
@@ -1305,8 +1454,12 @@ export async function getFallbackDetails(id: string, preferredType?: "movie" | "
   return null;
 }
 
-export async function getFallbackSeasonEpisodes(id: string, seasonNumber: number): Promise<any> {
-  const details = await getFallbackDetails(id, "tv");
+export async function getFallbackSeasonEpisodes(
+  id: string,
+  seasonNumber: number,
+  opts?: { imdbId?: string; title?: string }
+): Promise<any> {
+  const details = await getFallbackDetails(id, "tv", opts);
   const bySeason = details?._episodesBySeason;
   if (bySeason && Array.isArray(bySeason[seasonNumber]) && bySeason[seasonNumber].length > 0) {
     return {
@@ -1317,8 +1470,23 @@ export async function getFallbackSeasonEpisodes(id: string, seasonNumber: number
     };
   }
 
+  // Last-ditch live TVMaze query if Cinemeta didn't populate episodes for this season
+  const tvm = await fetchTvMazeEpisodesDirect({
+    imdbId: opts?.imdbId || details?.imdb_id,
+    title: opts?.title || details?.title || details?.name,
+  });
+  const tvmEps = tvm?.seasonMap?.get(seasonNumber);
+  if (Array.isArray(tvmEps) && tvmEps.length > 0) {
+    return {
+      id,
+      season_number: seasonNumber,
+      name: seasonNumber === 0 ? "Specials" : `Season ${seasonNumber}`,
+      episodes: tvmEps,
+    };
+  }
+
   const matchedSeason = details?.seasons?.find((s: any) => Number(s.season_number) === seasonNumber);
-  const count = Math.min(Math.max(Number(matchedSeason?.episode_count) || 8, 1), 24);
+  const count = Math.min(Math.max(Number(matchedSeason?.episode_count) || 10, 1), 24);
   return {
     id,
     season_number: seasonNumber,
