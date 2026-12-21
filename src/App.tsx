@@ -81,10 +81,11 @@ const NetflixEpisodeList = lazyWithRetry(() =>
 import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarousel";
 import HomeMediaCard from "./components/HomeMediaCard";
 import NetflixMediaRow from "./components/NetflixMediaRow";
+import TvFriendlySelect from "./components/TvFriendlySelect";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
-import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
-import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, hasTvForceMode, setTvForceMode, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement } from "./lib/smartTv";
+import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getLivePairingOrigin, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
+import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, hasTvForceMode, setTvForceMode, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement, isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen, onFullscreenChange } from "./lib/smartTv";
 import {
   saveOfflineMediaBlob,
   getOfflineMediaBlob,
@@ -3146,8 +3147,9 @@ export default function App() {
   const [tvPairCode, setTvPairCode] = useState(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const room = (params.get("room") || "").trim();
-      const role = (params.get("role") || "").toLowerCase();
+      const pairParam = (params.get("pair") || "").replace(/\D/g, "").slice(0, 6);
+      const room = (params.get("room") || pairParam || "").trim();
+      const role = (params.get("role") || (pairParam ? "remote" : "")).toLowerCase();
       if (room && (role === "remote" || role === "tv")) {
         if (role === "tv") safeSetStorage("arena_tv_host_pin", room);
         return room;
@@ -3379,6 +3381,31 @@ export default function App() {
       const targetTag = activeEl?.tagName?.toLowerCase() || "";
       const isTypingField = targetTag === "input" || targetTag === "textarea";
 
+      // Global Escape / TV Back handler (always exits fullscreen first before closing modals/player)
+      if (isTvBackKeyEvent(e)) {
+        if (isWebFullscreen || isAnyFullscreen()) {
+          e.preventDefault();
+          setIsWebFullscreen(false);
+          void exitAnyFullscreen();
+          return;
+        }
+        if (isProfileDropdownOpen) {
+          e.preventDefault();
+          setIsProfileDropdownOpen(false);
+          return;
+        }
+        if (isExploreDrawerOpen) {
+          e.preventDefault();
+          setIsExploreDrawerOpen(false);
+          return;
+        }
+        if (isSettingsModalOpen) {
+          e.preventDefault();
+          setIsSettingsModalOpen(false);
+          return;
+        }
+      }
+
       // Smart TV D-Pad & Back Key Support across full unified Movie Arena UI
       if (connectedTvRole === "tv" || isSmartTvBrowser()) {
         if (isTvBackKeyEvent(e)) {
@@ -3433,7 +3460,12 @@ export default function App() {
 
         if ((e.key === "Enter" || e.key === " ") && !isTypingField && targetTag !== "select") {
           const cardEl = activeEl as HTMLElement | null;
-          if (cardEl && cardEl.tagName !== "BUTTON" && cardEl.tagName !== "A" && cardEl.classList.contains("poster-card-opt")) {
+          if (
+            cardEl &&
+            cardEl.tagName !== "BUTTON" &&
+            cardEl.tagName !== "A" &&
+            (cardEl.classList.contains("poster-card-opt") || cardEl.getAttribute("role") === "button")
+          ) {
             e.preventDefault();
             cardEl.click();
             return;
@@ -3486,7 +3518,7 @@ export default function App() {
           break;
         case "f":
           e.preventDefault();
-          setIsWebFullscreen(prev => !prev);
+          handleFullscreenToggle();
           break;
         default:
           break;
@@ -3497,7 +3529,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [connectedTvRole, tvShowPairingModal, selectedMovie, selectedTvShow, playerType, searchQuery, activeTab, playingMovie, playingTvShow, selectedLocalMovie, isPlaying, isWebFullscreen]);
+  }, [connectedTvRole, tvShowPairingModal, selectedMovie, selectedTvShow, playerType, searchQuery, activeTab, playingMovie, playingTvShow, selectedLocalMovie, isPlaying, isWebFullscreen, isProfileDropdownOpen, isExploreDrawerOpen, isSettingsModalOpen]);
 
   // Embedding / Website Widget Modal State
   const [showEmbedModal, setShowEmbedModal] = useState(false);
@@ -4246,12 +4278,19 @@ export default function App() {
     setIsTvLinking(true);
     setTvLinkError("");
     try {
-      const res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`, { cache: "no-store" });
-      const data = await safeReadJson(res, null);
-      const isLiveTv = Boolean(data?.found && data?.state?.tvActive);
+      let res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`, { cache: "no-store" });
+      let data = await safeReadJson(res, null);
+      let isLiveTv = Boolean(data?.found && data?.state?.tvActive);
+      // Retry once briefly in case the TV was just registering its PIN
+      if (!isLiveTv) {
+        await new Promise((r) => setTimeout(r, 900));
+        res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`, { cache: "no-store" });
+        data = await safeReadJson(res, null);
+        isLiveTv = Boolean(data?.found && data?.state?.tvActive);
+      }
       if (!res.ok || !isLiveTv) {
         setTvLinkError(
-          `No active TV screen found with PIN ${clean}. On your TV, open ${getSharedOrigin()}/?role=tv (or tap Pair Phone in the top bar) and check the 6-digit PIN shown there.`
+          `No active TV screen found with PIN ${clean}. Make sure both the TV and phone are on the SAME site address (${getLivePairingOrigin()}), and tap Pair Phone on the TV screen first.`
         );
         return;
       }
@@ -4877,7 +4916,7 @@ export default function App() {
 
   // TV receiver registration & real-time phone remote sync polling (works seamlessly inside the full unified app)
   useEffect(() => {
-    const isHostingTvPin = connectedTvRole === "tv" || tvShowPairingModal;
+    const isHostingTvPin = connectedTvRole === "tv" || tvShowPairingModal || isTvModeLayout;
     if (!tvPairCode || !isHostingTvPin || connectedTvRole === "remote") return;
 
     let cancelled = false;
@@ -4938,11 +4977,8 @@ export default function App() {
     const pollTvSync = async () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
-        const idToken = await getValidIdToken(auth).catch(() => null);
-        const headers: Record<string, string> = {};
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        // Endpoint is open for paired PINs — skip Firebase token lookup on every tick to avoid TV stutter
         const res = await fetch(`/api/sync/poll/${encodeURIComponent(tvPairCode)}?tv=1`, {
-          headers,
           cache: "no-store"
         });
         if (!res.ok || cancelled) return;
@@ -5173,7 +5209,7 @@ export default function App() {
     };
 
     pollTvSync();
-    const pollIntervalMs = isTvRemoteConnected || tvShowPairingModal ? 1500 : 2800;
+    const pollIntervalMs = tvShowPairingModal ? 2500 : isTvRemoteConnected ? 3500 : 9000;
     const intervalId = setInterval(pollTvSync, pollIntervalMs);
 
     return () => {
@@ -5194,8 +5230,9 @@ export default function App() {
       }
 
       const params = new URLSearchParams(window.location.search);
-      const room = params.get("room");
-      const role = params.get("role");
+      const pairParam = (params.get("pair") || "").replace(/\D/g, "").slice(0, 6);
+      const room = params.get("room") || pairParam || null;
+      const role = params.get("role") || (pairParam ? "remote" : null);
       const tab = params.get("tab");
       const playMovieId = params.get("play_movie");
       const playTvId = params.get("play_tv");
@@ -5822,7 +5859,7 @@ export default function App() {
           return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
         });
         setMoviesPage(nextPage);
-        
+        showToast(`Loaded ${data.results.length} more full movies!`, "success");
         setAppNotifications(prev => [
           {
             id: `load-more-movies-${nextPage}-${Date.now()}`,
@@ -8152,24 +8189,28 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [playerType, isPlaying, isStreamSuspended, isTvConnected, tvPairCode, connectedTvRole, currentEmbedServer]);
 
-  const handleFullscreenToggle = () => {
-    // 1. Toggle custom simulated fullscreen state (works on all iPhones & mobile web apps perfectly)
-    setIsWebFullscreen(prev => !prev);
-
-    // 2. Also try requesting native HTML5 element fullscreen as an upgraded browser experience
-    const iframe = document.getElementById("media-iframe");
-    const stage = iframe || document.getElementById("theatre-stage-content-wrapper");
-    if (stage) {
-      if (!document.fullscreenElement) {
-        stage.requestFullscreen().catch(() => {
-          const fallback = document.getElementById("theatre-stage-content-wrapper");
-          if (fallback) fallback.requestFullscreen().catch(() => {});
-        });
-      } else {
-        document.exitFullscreen().catch((err) => {
-          console.error("Exit Fullscreen error:", err);
-        });
+  useEffect(() => {
+    return onFullscreenChange(() => {
+      if (!isAnyFullscreen()) {
+        setIsWebFullscreen(false);
       }
+    });
+  }, []);
+
+  const handleFullscreenToggle = () => {
+    const currentlyFullscreen = isWebFullscreen || isAnyFullscreen();
+    if (currentlyFullscreen) {
+      setIsWebFullscreen(false);
+      void exitAnyFullscreen();
+      return;
+    }
+    // Always fullscreen the container so the Exit Full Screen button remains visible above cross-origin iframes
+    const container =
+      document.getElementById("media-iframe-container") ||
+      document.getElementById("theatre-stage-content-wrapper");
+    setIsWebFullscreen(true);
+    if (container) {
+      void requestAnyFullscreen(container);
     }
   };
 
@@ -9612,50 +9653,51 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 {(playerType === "movie" || playerType === "tv") && (
-                  <select
-                    aria-label="Select streaming server"
+                  <TvFriendlySelect
+                    label="Select Streaming Server"
+                    buttonTitle="Switch streaming server"
                     value={normalizeServerId(currentEmbedServer)}
-                    onChange={(e) => updateEmbedServer(e.target.value)}
-                    className="min-h-[44px] max-w-[180px] sm:max-w-[230px] px-3 py-2 rounded-xl bg-[#101826] hover:bg-[#162136] border border-sky-400/40 text-sky-200 text-xs font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
-                    title="Switch streaming server"
-                  >
-                    {STREAMING_SERVERS.map((srv) => {
+                    maxWidthClass="max-w-[210px] sm:max-w-[250px]"
+                    onChange={(val) => updateEmbedServer(val)}
+                    options={STREAMING_SERVERS.map((srv) => {
                       const statusInfo = getServerStatusInfo(srv.id);
-                      const statusSuffix = statusInfo ? (statusInfo.ok ? " (Online)" : " (Down)") : "";
-                      return (
-                        <option key={srv.id} value={srv.id} className="bg-neutral-950 text-white">
-                          {srv.label}: {srv.name}{statusSuffix}
-                        </option>
-                      );
+                      const statusSuffix = statusInfo ? (statusInfo.ok ? "Online" : "Down") : undefined;
+                      return {
+                        value: srv.id,
+                        label: `${srv.label}: ${srv.name}`,
+                        sublabel: statusSuffix
+                      };
                     })}
-                  </select>
+                  />
                 )}
 
                 {playerType === "local" && selectedLocalMovie && (
-                  <select
-                    aria-label="Select Swahili stream server"
+                  <TvFriendlySelect
+                    label="Select Swahili Server"
                     value={localMoviePlayerServer}
-                    onChange={(e) => handleSwitchLocalMovieServer(e.target.value as "youtube" | "nocookie" | "piped")}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#101826] border border-sky-400/40 text-sky-200 text-xs font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
-                  >
-                    <option value="youtube" className="bg-neutral-950 text-white">Server 1: YouTube Direct</option>
-                    <option value="nocookie" className="bg-neutral-950 text-white">Server 2: No-Cookie</option>
-                    <option value="piped" className="bg-neutral-950 text-white">Server 3: Piped Proxy</option>
-                  </select>
+                    maxWidthClass="max-w-[210px]"
+                    onChange={(val) => handleSwitchLocalMovieServer(val as "youtube" | "nocookie" | "piped")}
+                    options={[
+                      { value: "youtube", label: "Server 1: YouTube Direct" },
+                      { value: "nocookie", label: "Server 2: No-Cookie" },
+                      { value: "piped", label: "Server 3: Piped Proxy" }
+                    ]}
+                  />
                 )}
 
                 {playerType === "music" && (
-                  <select
-                    aria-label="Select music stream server"
+                  <TvFriendlySelect
+                    label="Select Music Server"
                     value={musicPlayerServer}
-                    onChange={(e) => handleSwitchMusicServer(e.target.value as "youtube" | "piped" | "yewtu" | "audio")}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-[#101826] border border-sky-400/40 text-sky-200 text-xs font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
-                  >
-                    <option value="youtube" className="bg-neutral-950 text-white">Server 1: YouTube Video</option>
-                    <option value="piped" className="bg-neutral-950 text-white">Server 2: Piped Mirror</option>
-                    <option value="yewtu" className="bg-neutral-950 text-white">Server 3: No-Cookie</option>
-                    <option value="audio" className="bg-neutral-950 text-white">Server 4: Direct Audio</option>
-                  </select>
+                    maxWidthClass="max-w-[210px]"
+                    onChange={(val) => handleSwitchMusicServer(val as "youtube" | "piped" | "yewtu" | "audio")}
+                    options={[
+                      { value: "youtube", label: "Server 1: YouTube Video" },
+                      { value: "piped", label: "Server 2: Piped Mirror" },
+                      { value: "yewtu", label: "Server 3: No-Cookie" },
+                      { value: "audio", label: "Server 4: Direct Audio" }
+                    ]}
+                  />
                 )}
 
                 <button
@@ -10047,11 +10089,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       id="media-iframe-container"
                       className={
                         isWebFullscreen 
-                          ? "fixed inset-0 w-screen h-screen z-[99999] bg-black flex flex-col justify-center items-center p-0 m-0 rounded-none border-none animate-fadeIn" 
-                          : `w-full aspect-video tv-player-stage-box min-h-[260px] sm:min-h-[380px] lg:min-h-[480px] bg-neutral-900 rounded-xl overflow-hidden border shadow-2xl relative z-10 transition-all ${transitionDurationClass}`
+                          ? "fixed inset-0 w-screen h-screen z-[99999] bg-black flex flex-col justify-center items-center p-0 m-0 rounded-none border-none" 
+                          : `w-full aspect-video tv-player-stage-box min-h-[260px] sm:min-h-[380px] lg:min-h-[480px] bg-[#050810] rounded-xl overflow-hidden border shadow-2xl relative z-10 ${isTvModeLayout ? "" : `transition-all ${transitionDurationClass}`}`
                       }
                       style={
-                        !isWebFullscreen && isAmbientGlowActive
+                        !isWebFullscreen && isAmbientGlowActive && !isTvModeLayout
                           ? {
                               boxShadow: `0 0 ${Math.round(45 * intensityScale)}px -5px ${baseAura.shadow}`,
                               borderColor: baseAura.border
@@ -10061,12 +10103,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }
                       }
                     >
-              {/* iOS / Mobile Fallback Exit Floating Button */}
+              {/* Exit Full Screen Floating Button (exits BOTH web & native vendor-prefixed fullscreen) */}
               {isWebFullscreen && (
                 <button
-                  onClick={() => setIsWebFullscreen(false)}
-                  className="absolute top-4 right-4 z-[100000] px-4 py-2 bg-red-600 hover:bg-red-700 active:scale-95 text-white rounded-full flex items-center justify-center shadow-2xl cursor-pointer font-bold text-xs font-mono uppercase tracking-wider transition-all border border-red-500/30"
-                  style={{ textShadow: "0 1px 2px rgba(0,0,0,0.5)" }}
+                  type="button"
+                  data-tv-autofocus="true"
+                  onClick={() => {
+                    setIsWebFullscreen(false);
+                    void exitAnyFullscreen();
+                  }}
+                  className="absolute top-4 right-4 z-[100000] min-h-[48px] px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-full flex items-center justify-center shadow-2xl cursor-pointer font-bold text-xs font-mono uppercase tracking-wider border border-white/25"
+                  aria-label="Exit Full Screen"
                 >
                   <X className="w-4 h-4 mr-1.5 shrink-0" />
                   <span>Exit Full Screen</span>
@@ -10296,7 +10343,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               {/* Real Synced Film/Episode Subtitle Overlay */}
               {selectedSubtitleTrack !== "Off" && (activeSubtitleCueText || isSubtitlesLoading) && (
                 <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-20 max-w-[90%] md:max-w-[78%] text-center pointer-events-none select-none">
-                  <div className="bg-black/85 border border-white/15 backdrop-blur-sm px-4 py-2 rounded-xl shadow-2xl">
+                  <div className={`bg-black/90 border border-white/15 px-4 py-2 rounded-xl shadow-2xl ${isTvModeLayout ? "" : "backdrop-blur-sm"}`}>
                     <p className="text-sm md:text-base font-bold text-white leading-snug whitespace-pre-line">
                       {isSubtitlesLoading ? "Loading subtitles for this title..." : activeSubtitleCueText}
                     </p>
@@ -10474,52 +10521,50 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <span>Prev</span>
                       </button>
 
-                      <select
-                        aria-label="Choose Season"
-                        value={selectedSeason}
-                        onChange={(e) => {
-                          const newSeason = Number(e.target.value);
+                      <TvFriendlySelect
+                        label="Choose Season"
+                        value={String(selectedSeason)}
+                        maxWidthClass="max-w-[180px]"
+                        onChange={(val) => {
+                          const newSeason = Number(val);
                           setSelectedSeason(newSeason);
                           setSelectedEpisode(1);
                           if (activeShow) {
                             handlePlayTvEpisode(activeShow.id, activeShow.name || activeShow.title, newSeason, 1);
                           }
                         }}
-                        className="min-h-[44px] bg-[#141b2d] border border-white/15 rounded-xl text-xs text-white px-3 py-2 font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
-                      >
-                        {visibleSeasons.length > 0
-                          ? visibleSeasons.map((s: any) => (
-                              <option key={s.id || s.season_number} value={s.season_number} className="bg-neutral-950 text-white">
-                                {s.name || (s.season_number === 0 ? "Specials" : `Season ${s.season_number}`)}
-                              </option>
-                            ))
-                          : Array.from({ length: fallbackSeasonsCount }, (_, i) => i + 1).map((sNum) => (
-                              <option key={sNum} value={sNum} className="bg-neutral-950 text-white">
-                                Season {sNum}
-                              </option>
-                            ))}
-                      </select>
+                        options={
+                          visibleSeasons.length > 0
+                            ? visibleSeasons.map((s: any) => ({
+                                value: String(s.season_number),
+                                label: s.name || (s.season_number === 0 ? "Specials" : `Season ${s.season_number}`),
+                                sublabel: s.episode_count ? `${s.episode_count} episodes` : undefined
+                              }))
+                            : Array.from({ length: fallbackSeasonsCount }, (_, i) => i + 1).map((sNum) => ({
+                                value: String(sNum),
+                                label: `Season ${sNum}`
+                              }))
+                        }
+                      />
 
-                      <select
-                        aria-label="Choose Episode"
-                        value={selectedEpisode}
-                        onChange={(e) => {
-                          const newEp = Number(e.target.value);
+                      <TvFriendlySelect
+                        label="Choose Episode"
+                        value={String(selectedEpisode)}
+                        maxWidthClass="max-w-[190px] sm:max-w-[230px]"
+                        onChange={(val) => {
+                          const newEp = Number(val);
                           if (activeShow) {
                             handlePlayTvEpisode(activeShow.id, activeShow.name || activeShow.title, selectedSeason, newEp);
                           }
                         }}
-                        className="min-h-[44px] max-w-[180px] sm:max-w-[220px] bg-[#141b2d] border border-white/15 rounded-xl text-xs text-white px-3 py-2 font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
-                      >
-                        {Array.from({ length: epTotal }, (_, idx) => idx + 1).map((ep) => {
+                        options={Array.from({ length: epTotal }, (_, idx) => idx + 1).map((ep) => {
                           const epMeta = liveEpisodes.find((item: any) => Number(item.episode_number) === ep);
-                          return (
-                            <option key={ep} value={ep} className="bg-neutral-950 text-white">
-                              {epMeta?.name ? `Ep ${ep}: ${epMeta.name}` : `Episode ${ep}`}
-                            </option>
-                          );
+                          return {
+                            value: String(ep),
+                            label: epMeta?.name ? `Ep ${ep}: ${epMeta.name}` : `Episode ${ep}`
+                          };
                         })}
-                      </select>
+                      />
 
                       <button
                         type="button"
@@ -11086,30 +11131,29 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         <label className="text-xs font-bold text-zinc-300" htmlFor="subtitle-language-picker">
                           Language:
                         </label>
-                        <select
-                          id="subtitle-language-picker"
-                          aria-label="Choose subtitle language"
+                        <TvFriendlySelect
+                          label="Subtitle Language"
                           value={popcornTargetLang}
-                          onChange={(e) => {
-                            const nextLang = e.target.value;
+                          maxWidthClass="max-w-[200px]"
+                          onChange={(nextLang) => {
                             setPopcornTargetLang(nextLang);
                             void loadRealSubtitlesForActiveTitle({ lang: nextLang });
                           }}
-                          className="min-h-[44px] bg-[#141b2d] text-white border border-white/15 rounded-xl px-3 py-2 font-bold text-xs cursor-pointer"
-                        >
-                          <option value="eng">English</option>
-                          <option value="swa">Kiswahili / Swahili</option>
-                          <option value="spa">Spanish</option>
-                          <option value="fre">French</option>
-                          <option value="ara">Arabic</option>
-                          <option value="por">Portuguese</option>
-                          <option value="ger">German</option>
-                          <option value="ita">Italian</option>
-                          <option value="hin">Hindi</option>
-                          <option value="jpn">Japanese</option>
-                          <option value="kor">Korean</option>
-                          <option value="chi">Chinese</option>
-                        </select>
+                          options={[
+                            { value: "eng", label: "English" },
+                            { value: "swa", label: "Kiswahili / Swahili" },
+                            { value: "spa", label: "Spanish" },
+                            { value: "fre", label: "French" },
+                            { value: "ara", label: "Arabic" },
+                            { value: "por", label: "Portuguese" },
+                            { value: "ger", label: "German" },
+                            { value: "ita", label: "Italian" },
+                            { value: "hin", label: "Hindi" },
+                            { value: "jpn", label: "Japanese" },
+                            { value: "kor", label: "Korean" },
+                            { value: "chi", label: "Chinese" }
+                          ]}
+                        />
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -11700,7 +11744,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 {isProfileDropdownOpen && (
                   <>
                     <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setIsProfileDropdownOpen(false)}></div>
-                    <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#101826] border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-50">
+                    <div
+                      role="dialog"
+                      aria-label="Account Menu"
+                      className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#101826] border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-50"
+                    >
                       <div className="p-3.5 bg-[#0a0f18]/70 border-b border-white/10 flex items-center gap-3">
                         <div className="w-10 h-10 bg-cyan-500 rounded-xl flex items-center justify-center text-slate-950 font-black text-sm uppercase shrink-0">
                           {appProfile?.fullName ? appProfile.fullName.charAt(0) : "V"}
@@ -11914,17 +11962,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
 
-        {!isEmbeddedMode && (isTvModeLayout || activeTab === "movies") && (() => {
+        {!isEmbeddedMode && activeTab === "movies" && (() => {
           const watchQuickItems = [
-            { id: "movies", label: "Movies" },
-            { id: "tv", label: "TV Shows" },
-            { id: "channels", label: "Live TV" },
-            { id: "football_center", label: "Live Sports" },
             { id: "swahili", label: "Swahili Dubs" },
             { id: "anime", label: "Anime" },
             { id: "kdrama", label: "K-Drama" },
             { id: "cartoons", label: "Cartoons" },
             { id: "downloads", label: "Downloads" },
+            { id: "history", label: "Watch History" },
             { id: "cast", label: "Pair Phone / TV" }
           ];
 
@@ -11970,8 +12015,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
         <Suspense fallback={<div className="py-16 flex flex-col items-center justify-center gap-3"><Loader2 className="w-7 h-7 animate-spin text-cyan-400" /><span className="text-xs font-mono text-slate-400">Loading Arena Hub...</span></div>}>
 
-        {/* 🍿 CONTINUOUS WATCH HISTORY & CONTINUE WATCHING SHELF (Home & History only so sections open cleanly on their own) */}
-        {watchHistory.length > 0 && ["movies", "history"].includes(activeTab) && (
+        {/* 🍿 CONTINUOUS WATCH HISTORY (Shown on History tab; Home renders sleek Netflix Continue Watching row without duplicate clutter) */}
+        {watchHistory.length > 0 && activeTab === "history" && (
           <div className="home-section-opt mb-6 p-4 sm:p-5 bg-[#101826] border border-white/10 rounded-2xl shadow-lg animate-fadeIn text-left relative overflow-hidden">
             <div className="flex items-center justify-between mb-4 pb-2 border-b border-white/5">
               <div className="flex items-center space-x-2.5">
@@ -13211,7 +13256,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             })) as Movie[];
 
           return (
-          <div className="space-y-6 animate-fadeIn">
+          <div className="space-y-8 lg:space-y-10 animate-fadeIn">
             {/* Focused Search / Filter Back-to-Home Banner when browsing a query or filter on Home */}
             {!isDefaultHome && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-[#101826] border border-cyan-500/25 rounded-2xl px-4 py-2.5 text-xs">
@@ -13552,10 +13597,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             )}
 
             {/* Trending Movies & Series Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-1 h-5 bg-cyan-400 rounded-full"></div>
-                <h3 className="text-base sm:text-lg font-bold font-display tracking-tight text-white">Trending Movies &amp; Series</h3>
+            <div id="full-movies-vault-grid" className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 scroll-mt-24">
+              <div className="space-y-0.5">
+                <h3 className="netflix-row-title font-black font-display tracking-tight text-white">Full Movies &amp; Series Catalog</h3>
+                <p className="text-xs sm:text-sm text-slate-300">{movies.length} full titles loaded — tap Load More to browse hundreds more</p>
               </div>
               <button
                 type="button"
@@ -13564,12 +13609,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     setActiveMovieGenre("");
                     setActiveMovieSort("");
                   } else {
+                    setShowAllHomeMovies(true);
                     loadMoreMovies();
                   }
                 }}
-                className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                disabled={isMoreMoviesLoading}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                {activeMovieSort || activeMovieGenre ? "Reset Filter" : `${movies.length} Titles · Load More`}
+                {activeMovieSort || activeMovieGenre ? "Reset Filter" : isMoreMoviesLoading ? "Loading..." : "Load More Full Movies"}
               </button>
             </div>
 
@@ -13620,8 +13667,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     trackedIdsSet={trackedIdsSet}
                     isTvMode={isTvModeLayout}
                     forceMediaType="movie"
-                    actionLabel="Latest 2026"
-                    onAction={() => setActiveMovieSort("latest")}
+                    actionLabel="View More Movies"
+                    onAction={() => {
+                      const target = document.getElementById("full-movies-vault-grid");
+                      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
                     onSelect={stableSelectMovie}
                     onToggleTrack={stableToggleTrack}
                     onOpenDownload={stableOpenDownload}
@@ -13753,7 +13803,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             ) : (
               <>
                 {(() => {
-                  const shouldCapMobileHome = isDefaultHome && isMobileDevice() && !isTvModeLayout && !showAllHomeMovies;
+                  const isNarrowPhone = typeof window !== "undefined" && window.innerWidth < 768;
+                  const shouldCapMobileHome = isDefaultHome && isNarrowPhone && isMobileDevice() && !isTvModeLayout && !showAllHomeMovies;
                   const visibleHomeMovies = shouldCapMobileHome ? movies.slice(0, 12) : movies;
                   const hasHiddenHomeMovies = visibleHomeMovies.length < movies.length;
 
@@ -13799,10 +13850,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             {isMoreMoviesLoading ? (
                               <>
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Loading more titles...</span>
+                                <span>Loading more full movies...</span>
                               </>
                             ) : (
-                              <span>Load More Movies</span>
+                              <span>Load More Full Movies ({movies.length}+ Loaded)</span>
                             )}
                           </button>
                         </div>
@@ -22470,7 +22521,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       {tvShowPairingModal && (
         <div
           id="tv-pairing-modal"
-          className="fixed inset-0 z-[99990] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pair Phone Remote"
+          className="fixed inset-0 z-[99990] bg-black/90 flex items-center justify-center p-4"
           onClick={() => setTvShowPairingModal(false)}
         >
           <div
@@ -22506,14 +22560,14 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               {tvPairCode && (
                 <div className="flex justify-center">
                   <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`${getSharedOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`)}`}
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`${getLivePairingOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`)}`}
                     alt={`QR code for PIN ${tvPairCode}`}
                     className="w-40 h-40 rounded-xl bg-white p-2 border border-white/20"
                   />
                 </div>
               )}
               <p className="text-[11px] text-zinc-400 font-mono break-all">
-                {`${getSharedOrigin()}/?pair=${tvPairCode}`}
+                {`${getLivePairingOrigin()}/?pair=${tvPairCode}`}
               </p>
             </div>
 
@@ -22522,7 +22576,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 type="button"
                 data-tv-autofocus="true"
                 onClick={async () => {
-                  const pairLink = `${getSharedOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`;
+                  const pairLink = `${getLivePairingOrigin()}/?pair=${encodeURIComponent(tvPairCode)}`;
                   const ok = await safeCopyText(pairLink);
                   if (ok) {
                     showToast("Phone pairing link copied!", "success");

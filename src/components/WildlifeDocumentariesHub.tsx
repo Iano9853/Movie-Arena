@@ -12,6 +12,7 @@ import {
   Zap
 } from "lucide-react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
+import { isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen } from "../lib/smartTv";
 
 export interface WildlifeDoc {
   id: string;
@@ -394,10 +395,10 @@ export default function WildlifeDocumentariesHub({
 
   const handleFullscreen = () => {
     if (playerStageRef.current) {
-      if (!document.fullscreenElement) {
-        playerStageRef.current.requestFullscreen().catch(() => {});
+      if (!isAnyFullscreen()) {
+        void requestAnyFullscreen(playerStageRef.current);
       } else {
-        document.exitFullscreen().catch(() => {});
+        void exitAnyFullscreen();
       }
     }
   };

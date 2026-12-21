@@ -30,6 +30,13 @@ export function getAppOrigin(): string {
   return PUBLIC_SHARE_URL;
 }
 
+export function getLivePairingOrigin(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin;
+  }
+  return PUBLIC_SHARE_URL;
+}
+
 export function safeGetStorage(key: string, fallback: string | null = null): string | null {
   try {
     if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {

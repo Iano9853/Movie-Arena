@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { resolvePosterUrl } from "../lib/mediaImage";
 import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles } from "lucide-react";
 import { WatchHistoryItem } from "../types";
+import TvFriendlySelect from "./TvFriendlySelect";
 
 export interface EpisodeData {
   id?: number;
@@ -259,26 +260,21 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
         {/* Season Selector Dropdown (Netflix Style) */}
         <div className="flex items-center space-x-2 shrink-0 flex-wrap gap-y-2">
           <label className="text-[11px] font-mono uppercase text-zinc-400 font-bold">Season:</label>
-          <div className="relative">
-            <select
-              value={selectedSeason}
-              onChange={(e) => {
-                const newSeason = Number(e.target.value);
-                onSelectSeason(newSeason);
-                setCustomSeasonInput(newSeason);
-              }}
-              className="appearance-none bg-neutral-900/90 hover:bg-neutral-800 text-white font-bold text-xs py-2 pl-3 pr-8 rounded-xl border border-white/20 focus:border-red-500 focus:outline-none transition-all cursor-pointer shadow-lg"
-              id="netflix-season-select"
-            >
-              {seasonsList.map((s: any) => (
-                <option key={s.id || s.season_number} value={s.season_number} className="bg-neutral-950 text-white">
-                  {s.name || (s.season_number === 0 ? "Specials & OVAs" : `Season ${s.season_number}`)}
-                  {s.episode_count > 0 ? ` (${s.episode_count} eps)` : ""}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+          <TvFriendlySelect
+            label="Select Season"
+            value={String(selectedSeason)}
+            maxWidthClass="max-w-[240px]"
+            onChange={(val) => {
+              const newSeason = Number(val);
+              onSelectSeason(newSeason);
+              setCustomSeasonInput(newSeason);
+            }}
+            options={seasonsList.map((s: any) => ({
+              value: String(s.season_number),
+              label: s.name || (s.season_number === 0 ? "Specials & OVAs" : `Season ${s.season_number}`),
+              sublabel: s.episode_count > 0 ? `${s.episode_count} episodes` : undefined
+            }))}
+          />
           {!showExtraSeasons && (
             <button
               type="button"

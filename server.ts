@@ -746,7 +746,8 @@ const syncRooms = loadPersistedRoomMap<SyncRoomState>(SYNC_ROOMS_FILE, (v) => v?
 
 // GET /api/sync/poll/:room (Open to paired Smart TV browsers & phone remotes using the 6-digit PIN)
 app.get("/api/sync/poll/:room", (req, res) => {
-  const room = String(req.params.room || "").trim();
+  const rawRoom = String(req.params.room || "").trim();
+  const room = /^\d[\d\s-]{4,10}\d$/.test(rawRoom) ? rawRoom.replace(/\D/g, "") : rawRoom;
   if (!ROOM_ID_REGEX.test(room)) {
     return res.status(400).json({ error: "Invalid room identifier" });
   }
@@ -788,8 +789,8 @@ app.get("/api/sync/poll/:room", (req, res) => {
     }
   }
 
-  // Keep TV room active for 10 minutes so background tab throttling or brief network stalls never break PIN pairing
-  const tvWindowMs = 10 * 60 * 1000;
+  // Keep TV room active for 30 minutes so background tab throttling or brief network stalls never break PIN pairing
+  const tvWindowMs = 30 * 60 * 1000;
   const responseState: SyncRoomState = state
     ? {
         ...state,
@@ -812,7 +813,8 @@ app.get("/api/sync/poll/:room", (req, res) => {
 // POST /api/sync/action
 app.post("/api/sync/action", (req, res) => {
   const { room, media, currentTime, playbackState, pair, deviceName, command } = req.body || {};
-  const cleanRoom = typeof room === "string" ? room.trim() : "";
+  const rawCleanRoom = typeof room === "string" || typeof room === "number" ? String(room).trim() : "";
+  const cleanRoom = /^\d[\d\s-]{4,10}\d$/.test(rawCleanRoom) ? rawCleanRoom.replace(/\D/g, "") : rawCleanRoom;
   if (!cleanRoom || !ROOM_ID_REGEX.test(cleanRoom)) {
     return res.status(400).json({ error: "Invalid or missing room parameter" });
   }

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { sanitizeExternalUrl } from "../lib/safeWeb";
+import { isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
 
 export interface SportStreamPlayerProps {
   url: string;
@@ -32,6 +33,9 @@ export default function SportStreamPlayer({
   const isMobileTouch =
     typeof window !== "undefined" &&
     (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
+  const isTvEnv =
+    typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+  const isLowMemDevice = isMobileTouch || isTvEnv;
   const needsProxyByHost = (u: string) =>
     /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|cloudfront\.net|akamaized\.net|amagi\.tv|livestream\.pbskids\.org|wurl\.com|live\.france24\.com|getaj\.net|cdn-redge\.media|mediatailor|mediapackage|streaming\.onnethn\.com|vodzong\.mjunoon\.tv|bozztv\.com|origin\.dpsgo\.com|c\.mjh\.nz|cgtn\.com|pishow\.tv|ottera\.tv/i.test(
       u
@@ -54,7 +58,9 @@ export default function SportStreamPlayer({
       resolvedSourceUrl.startsWith("http://") ||
       needsProxyByHost(resolvedSourceUrl)
   );
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
   const autoFallbackTriedRef = useRef<boolean>(false);
+  const decoderFlipTriedRef = useRef<boolean>(false);
 
   // Define known video iframe embeds & official web live portals
   const isEmbed =
@@ -77,12 +83,14 @@ export default function SportStreamPlayer({
   // Connect direct HTTPS first for CORS-open streams; auto-proxy HTTP and CORS-locked CDN feeds
   useEffect(() => {
     autoFallbackTriedRef.current = false;
+    decoderFlipTriedRef.current = false;
+    setPreferNativeHls(isTvEnv);
     setUseProxy(
       activeUrl.trim().startsWith("/api/proxy-m3u8") ||
         resolvedSourceUrl.startsWith("http://") ||
         needsProxyByHost(resolvedSourceUrl)
     );
-  }, [activeUrl, resolvedSourceUrl]);
+  }, [activeUrl, resolvedSourceUrl, isTvEnv]);
 
   useEffect(() => {
     setLoadError(null);
@@ -125,19 +133,86 @@ export default function SportStreamPlayer({
 
         if (effectCancelled || destroyed) return;
 
+        const nativeSupport = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+        const shouldUseNativeFirst = nativeSupport && preferNativeHls;
+
+        const attachNativeHls = () => {
+          let noVideoTicks = 0;
+          const onLoadedMetadata = () => {
+            setIsBuffering(false);
+            video.play().catch((e) => console.log("HTML5 native video autoplay trace:", e));
+          };
+          const onNativeError = () => {
+            setIsBuffering(false);
+            if (!decoderFlipTriedRef.current && HlsModule && HlsModule.isSupported()) {
+              decoderFlipTriedRef.current = true;
+              setPreferNativeHls(false);
+              return;
+            }
+            if (!mustProxyHttp && trimmedUrl.startsWith("https://") && !autoFallbackTriedRef.current) {
+              autoFallbackTriedRef.current = true;
+              setUseProxy((prev) => !prev);
+              return;
+            }
+            if (candidateIdx + 1 < candidateUrls.length) {
+              setCandidateIdx((prev) => prev + 1);
+              return;
+            }
+            setLoadError(
+              "Native stream player failed to decode this link. Please try switching mode or another channel."
+            );
+            onAllFailed?.();
+          };
+          video.addEventListener("loadedmetadata", onLoadedMetadata);
+          video.addEventListener("error", onNativeError);
+          video.src = finalUrl;
+          video.load();
+          watchdogTimer = setInterval(() => {
+            if (destroyed || video.paused || video.ended) return;
+            if (video.currentTime > 1.5 && video.videoWidth === 0) {
+              noVideoTicks++;
+              if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && HlsModule && HlsModule.isSupported()) {
+                decoderFlipTriedRef.current = true;
+                setPreferNativeHls(false);
+              }
+            } else {
+              noVideoTicks = 0;
+            }
+          }, 2500);
+          cleanupHandlers = () => {
+            destroyed = true;
+            if (watchdogTimer) clearInterval(watchdogTimer);
+            video.removeEventListener("waiting", onWaiting);
+            video.removeEventListener("playing", onPlaying);
+            video.removeEventListener("loadedmetadata", onLoadedMetadata);
+            video.removeEventListener("error", onNativeError);
+            hls?.destroy();
+            try {
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+            } catch {}
+          };
+        };
+
+        if (shouldUseNativeFirst) {
+          attachNativeHls();
+          return;
+        }
+
         if (HlsModule && HlsModule.isSupported()) {
           hls = new HlsModule({
             enableWorker: false,
             lowLatencyMode: false,
-            liveSyncDurationCount: isMobileTouch ? 2 : 3,
-            liveMaxLatencyDurationCount: isMobileTouch ? 6 : 10,
+            liveSyncDurationCount: isLowMemDevice ? 2 : 3,
+            liveMaxLatencyDurationCount: isLowMemDevice ? 6 : 10,
             capLevelToPlayerSize: true,
-            startLevel: isMobileTouch ? 0 : -1,
-            abrEwmaDefaultEstimate: isMobileTouch ? 450_000 : 1_100_000,
-            maxBufferLength: isMobileTouch ? 8 : 20,
-            maxMaxBufferLength: isMobileTouch ? 16 : 32,
-            backBufferLength: isMobileTouch ? 8 : 30,
-            maxBufferSize: (isMobileTouch ? 10 : 28) * 1000 * 1000,
+            startLevel: isLowMemDevice ? 0 : -1,
+            abrEwmaDefaultEstimate: isLowMemDevice ? 450_000 : 1_100_000,
+            maxBufferLength: isLowMemDevice ? 10 : 20,
+            maxMaxBufferLength: isLowMemDevice ? 18 : 32,
+            backBufferLength: isLowMemDevice ? 8 : 30,
+            maxBufferSize: (isLowMemDevice ? 12 : 28) * 1000 * 1000,
             maxBufferHole: 0.8,
             nudgeOffset: 0.3,
             nudgeMaxRetry: 8,
@@ -167,6 +242,7 @@ export default function SportStreamPlayer({
           let mediaRecoveries = 0;
           let lastTime = -1;
           let stuckTicks = 0;
+          let noVideoTicks = 0;
 
           hls.on(HlsModule.Events.FRAG_BUFFERED, () => {
             networkRetries = 0;
@@ -185,6 +261,26 @@ export default function SportStreamPlayer({
             )
               return;
             const ct = video.currentTime;
+            // Detect audio-only black screen (currentTime advancing while videoWidth stays 0)
+            if (ct > 1.5 && video.videoWidth === 0) {
+              noVideoTicks++;
+              if (noVideoTicks >= 2) {
+                noVideoTicks = 0;
+                if (nativeSupport && !decoderFlipTriedRef.current) {
+                  decoderFlipTriedRef.current = true;
+                  hls?.destroy();
+                  setPreferNativeHls(true);
+                  return;
+                }
+                if (candidateIdx + 1 < candidateUrls.length) {
+                  hls?.destroy();
+                  setCandidateIdx((prev) => prev + 1);
+                  return;
+                }
+              }
+            } else {
+              noVideoTicks = 0;
+            }
             if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
               stuckTicks++;
               if (stuckTicks >= 2) {
@@ -216,7 +312,7 @@ export default function SportStreamPlayer({
               setIsBuffering(false);
             }
             lastTime = ct;
-          }, 3000);
+          }, 2500);
 
           hls.on(HlsModule.Events.ERROR, (_event: any, data: any) => {
             if (destroyed) return;
@@ -388,7 +484,7 @@ export default function SportStreamPlayer({
       effectCancelled = true;
       if (hls) hls.destroy();
     };
-  }, [activeUrl, resolvedSourceUrl, isM3u8, useProxy, isMobileTouch, candidateIdx, candidateUrls.length]);
+  }, [activeUrl, resolvedSourceUrl, isM3u8, useProxy, isLowMemDevice, isMobileTouch, preferNativeHls, candidateIdx, candidateUrls.length]);
 
   if (isEmbed) {
     const safeEmbedUrl = sanitizeExternalUrl(activeUrl) || "";
@@ -427,19 +523,34 @@ export default function SportStreamPlayer({
   }
 
   return (
-    <div className="relative w-full h-full bg-black flex items-center justify-center">
+    <div className="relative w-full h-full bg-[#050810] flex items-center justify-center">
       {isM3u8 && (
-        <button
-          onClick={() => {
-            autoFallbackTriedRef.current = false;
-            setUseProxy((prev) => !prev);
-          }}
-          className="absolute top-3 right-3 z-20 bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono font-bold text-zinc-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
-          title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? "bg-emerald-500" : "bg-sky-500"}`}></span>
-          <span>MODE: {useProxy ? "CLOUD RELAY" : "DIRECT FAST"}</span>
-        </button>
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              decoderFlipTriedRef.current = true;
+              setLoadError(null);
+              setPreferNativeHls((prev) => !prev);
+            }}
+            className="bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1.5 rounded-xl border border-white/15 text-[10px] font-mono font-bold text-cyan-300 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
+            title="Switch video decoder if you hear sound with a black screen"
+          >
+            <span>DECODER: {preferNativeHls ? "NATIVE TV" : "HLS.JS"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              autoFallbackTriedRef.current = false;
+              setUseProxy((prev) => !prev);
+            }}
+            className="bg-black/85 hover:bg-neutral-900/90 px-2.5 py-1.5 rounded-xl border border-white/15 text-[10px] font-mono font-bold text-zinc-200 hover:text-white flex items-center gap-1.5 shadow-lg cursor-pointer select-none transition-colors"
+            title="Click to switch between proxied (Cloud) and direct (Browser) stream decoding"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${useProxy ? "bg-emerald-500" : "bg-sky-500"}`}></span>
+            <span>{useProxy ? "CLOUD RELAY" : "DIRECT FAST"}</span>
+          </button>
+        </div>
       )}
 
       {isBuffering && !loadError && (
@@ -470,6 +581,17 @@ export default function SportStreamPlayer({
                 >
                   {useProxy ? "Try Direct Fast Mode" : "Retry via Cloud Relay"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    decoderFlipTriedRef.current = true;
+                    setLoadError(null);
+                    setPreferNativeHls((prev) => !prev);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Switch Video Decoder
+                </button>
               </div>
             )}
           </div>
@@ -480,8 +602,8 @@ export default function SportStreamPlayer({
         controls
         autoPlay
         playsInline
-        className="w-full h-full bg-black object-contain focus:outline-none"
-        poster="/movie_arena_icon.webp"
+        {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}
+        className="tv-video-el w-full h-full object-contain focus:outline-none"
       />
     </div>
   );

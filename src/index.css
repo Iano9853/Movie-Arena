@@ -589,6 +589,21 @@ button, a, [role="button"] {
   min-height: 280px;
   height: 62vh;
   max-height: 70vh;
+  contain: layout paint;
+  transition: none !important;
+}
+
+.tv-video-el {
+  background-color: transparent !important;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  position: relative;
+  z-index: 1;
+}
+
+.tv-mode-active select {
+  min-height: 44px;
+  pointer-events: auto;
 }
 
 @media (min-width: 640px) {

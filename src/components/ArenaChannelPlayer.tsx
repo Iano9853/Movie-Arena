@@ -26,6 +26,7 @@ import {
 } from "../data/arenaTvData";
 import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "../lib/streamingServers";
 import { isInsideIframe } from "../lib/safeWeb";
+import { isSmartTvBrowser, isTvModeRequestedInUrl, isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen } from "../lib/smartTv";
 
 interface ArenaChannelPlayerProps {
   initialChannel?: "Arena TV" | "Arena Kids";
@@ -454,7 +455,19 @@ export default function ArenaChannelPlayer({
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
 
-    if (Hls.isSupported()) {
+    const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+    const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+
+    if (isTvEnv && nativeHlsCapable) {
+      loadedHandler = () => {
+        setIsBuffering(false);
+        safePlay();
+      };
+      video.addEventListener("loadedmetadata", loadedHandler);
+      video.src = effectiveUrl;
+      video.load();
+      safePlay();
+    } else if (Hls.isSupported()) {
       let retries = 0;
       let mediaRecoveries = 0;
       let lastTime = -1;
@@ -632,10 +645,10 @@ export default function ArenaChannelPlayer({
 
   const handleToggleFullscreen = () => {
     if (!videoContainerRef.current) return;
-    if (!document.fullscreenElement) {
-      videoContainerRef.current.requestFullscreen().catch(() => {});
+    if (!isAnyFullscreen()) {
+      void requestAnyFullscreen(videoContainerRef.current);
     } else {
-      document.exitFullscreen().catch(() => {});
+      void exitAnyFullscreen();
     }
   };
 
@@ -997,9 +1010,10 @@ export default function ArenaChannelPlayer({
                 <video
                   ref={videoRef}
                   key={selectedLiveFeed.id}
-                  className="w-full h-full object-contain bg-black relative z-10"
+                  className="tv-video-el w-full h-full object-contain"
                   autoPlay
                   playsInline
+                  {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}
                   muted={isMuted}
                   controls
                 />

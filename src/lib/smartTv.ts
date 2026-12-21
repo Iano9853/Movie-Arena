@@ -246,3 +246,90 @@ export function runSpatialDpadStep(
 
   return false;
 }
+
+export function isAnyFullscreen(): boolean {
+  if (typeof document === "undefined") return false;
+  const doc = document as any;
+  return Boolean(
+    doc.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      doc.webkitCurrentFullScreenElement ||
+      doc.mozFullScreenElement ||
+      doc.msFullscreenElement
+  );
+}
+
+export async function requestAnyFullscreen(el?: HTMLElement | null): Promise<boolean> {
+  if (!el || typeof document === "undefined") return false;
+  const target = el as any;
+  try {
+    if (typeof target.requestFullscreen === "function") {
+      await target.requestFullscreen();
+      return true;
+    }
+    if (typeof target.webkitRequestFullscreen === "function") {
+      target.webkitRequestFullscreen();
+      return true;
+    }
+    if (typeof target.webkitEnterFullscreen === "function") {
+      target.webkitEnterFullscreen();
+      return true;
+    }
+    if (typeof target.mozRequestFullScreen === "function") {
+      target.mozRequestFullScreen();
+      return true;
+    }
+    if (typeof target.msRequestFullscreen === "function") {
+      target.msRequestFullscreen();
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export async function exitAnyFullscreen(): Promise<boolean> {
+  if (typeof document === "undefined") return false;
+  const doc = document as any;
+  try {
+    if (typeof doc.exitFullscreen === "function" && doc.fullscreenElement) {
+      await doc.exitFullscreen();
+      return true;
+    }
+    if (typeof doc.webkitExitFullscreen === "function" && (doc.webkitFullscreenElement || doc.webkitCurrentFullScreenElement)) {
+      doc.webkitExitFullscreen();
+      return true;
+    }
+    if (typeof doc.webkitCancelFullScreen === "function" && doc.webkitIsFullScreen) {
+      doc.webkitCancelFullScreen();
+      return true;
+    }
+    if (typeof doc.mozCancelFullScreen === "function" && doc.mozFullScreenElement) {
+      doc.mozCancelFullScreen();
+      return true;
+    }
+    if (typeof doc.msExitFullscreen === "function" && doc.msFullscreenElement) {
+      doc.msExitFullscreen();
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function onFullscreenChange(handler: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  const events = [
+    "fullscreenchange",
+    "webkitfullscreenchange",
+    "mozfullscreenchange",
+    "MSFullscreenChange"
+  ];
+  events.forEach((ev) => document.addEventListener(ev, handler));
+  return () => {
+    events.forEach((ev) => document.removeEventListener(ev, handler));
+  };
+}
+
