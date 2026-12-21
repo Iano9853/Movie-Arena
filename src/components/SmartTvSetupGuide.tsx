@@ -19,7 +19,8 @@ import {
   Download,
   RotateCcw,
   RotateCw,
-  Square
+  Square,
+  Server
 } from "lucide-react";
 
 interface TvMethodStep {
@@ -73,6 +74,8 @@ interface SmartTvSetupGuideProps {
   onBrowseMovies: () => void;
   onDisconnectTv: () => void;
   castNotification: string;
+  currentServerLabel?: string;
+  onOpenServerSelector?: () => void;
 }
 
 export default function SmartTvSetupGuide({
@@ -99,7 +102,9 @@ export default function SmartTvSetupGuide({
   onSendStop,
   onBrowseMovies,
   onDisconnectTv,
-  castNotification
+  castNotification,
+  currentServerLabel,
+  onOpenServerSelector
 }: SmartTvSetupGuideProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterCategory, setFilterCategory] = useState<"all" | "browser" | "companion" | "cast" | "box">("all");
@@ -817,6 +822,22 @@ export default function SmartTvSetupGuide({
                   </button>
                 )}
               </div>
+
+              {onOpenServerSelector && (
+                <button
+                  type="button"
+                  onClick={onOpenServerSelector}
+                  className="w-full min-h-[44px] px-4 py-2.5 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Server className="w-4 h-4 text-cyan-300 shrink-0" />
+                    <span>Switch TV Server</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-white truncate max-w-[160px]">
+                    {currentServerLabel || "Choose Server"}
+                  </span>
+                </button>
+              )}
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
                 <button

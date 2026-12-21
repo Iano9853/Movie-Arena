@@ -812,7 +812,7 @@ app.get("/api/sync/poll/:room", (req, res) => {
 
 // POST /api/sync/action
 app.post("/api/sync/action", (req, res) => {
-  const { room, media, currentTime, playbackState, pair, deviceName, command } = req.body || {};
+  const { room, media, currentTime, playbackState, pair, deviceName, command, server } = req.body || {};
   const rawCleanRoom = typeof room === "string" || typeof room === "number" ? String(room).trim() : "";
   const cleanRoom = /^\d[\d\s-]{4,10}\d$/.test(rawCleanRoom) ? rawCleanRoom.replace(/\D/g, "") : rawCleanRoom;
   if (!cleanRoom || !ROOM_ID_REGEX.test(cleanRoom)) {
@@ -873,6 +873,17 @@ app.post("/api/sync/action", (req, res) => {
     existing.activeMedia = null;
     existing.playbackState = "paused";
     existing.command = "stop";
+    bumpedCommand = true;
+  } else if (typeof server === "string" && server.trim()) {
+    const cleanServer = server.trim().slice(0, 40);
+    if (existing.activeMedia) {
+      existing.activeMedia = {
+        ...existing.activeMedia,
+        server: cleanServer
+      };
+    }
+    existing.command = "server";
+    existing.remoteConnected = true;
     bumpedCommand = true;
   }
 
@@ -15142,13 +15153,20 @@ app.get("/api/proxy-segment", async (req, res) => {
     }
 
     const isKeyRequest = urlString.includes(".key") || urlString.includes("userkey") || urlString.includes("aes-key");
-    let contentType = response.headers.get("content-type") || "video/MP2T";
-    if (contentType === "text/plain" || urlString.includes(".ts") || isKeyRequest) {
-      contentType = isKeyRequest ? "application/octet-stream" : "video/MP2T";
+    const isMp4Segment = /\.(mp4|m4s|m4v)(\?|$)/i.test(urlString);
+    let contentType = (response.headers.get("content-type") || "").trim().toLowerCase();
+    if (!contentType || contentType === "text/plain" || contentType === "application/octet-stream") {
+      contentType = isKeyRequest
+        ? "application/octet-stream"
+        : isMp4Segment
+          ? "video/mp4"
+          : "video/mp2t";
+    } else if (contentType.includes("mp2t") || (/\.ts(\?|$)/i.test(urlString) && !isKeyRequest)) {
+      contentType = "video/mp2t";
     }
 
     const shouldTranscode = req.query.transcode === "1";
-    const isTsSegment = shouldTranscode && (contentType === "video/MP2T" || urlString.includes(".ts"));
+    const isTsSegment = shouldTranscode && (contentType === "video/mp2t" || urlString.includes(".ts"));
 
     if (isTsSegment) {
       const buffer = await response.arrayBuffer();
@@ -15173,7 +15191,7 @@ app.get("/api/proxy-segment", async (req, res) => {
       ffmpeg.on("close", (code) => {
         finishCleanup();
         if (killed || res.headersSent) return;
-        res.setHeader("Content-Type", "video/MP2T");
+        res.setHeader("Content-Type", "video/mp2t");
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("Cache-Control", "public, max-age=60");
         res.send(code === 0 ? Buffer.concat(chunks) : nodeBuffer);
@@ -15181,7 +15199,7 @@ app.get("/api/proxy-segment", async (req, res) => {
       ffmpeg.on("error", () => {
         finishCleanup();
         if (killed || res.headersSent) return;
-        res.setHeader("Content-Type", "video/MP2T");
+        res.setHeader("Content-Type", "video/mp2t");
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.send(nodeBuffer);
       });

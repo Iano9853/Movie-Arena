@@ -12,7 +12,7 @@ import {
   Zap
 } from "lucide-react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
-import { isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen } from "../lib/smartTv";
+import { isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen, isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
 
 export interface WildlifeDoc {
   id: string;
@@ -70,6 +70,9 @@ export default function WildlifeDocumentariesHub({
   const playerStageRef = useRef<HTMLDivElement | null>(null);
   const docsAbortRef = useRef<AbortController | null>(null);
 
+  const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
+  const decoderFlipTriedRef = useRef<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const failedServersRef = useRef<Set<string>>(new Set());
   const triedProxyFlipRef = useRef<boolean>(false);
@@ -186,11 +189,52 @@ export default function WildlifeDocumentariesHub({
       ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}`
       : activeStreamUrl;
 
-    if (Hls.isSupported() && activeStreamUrl.includes(".m3u8")) {
+    const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+    let nativeErrorHandler: (() => void) | null = null;
+
+    if (preferNativeHls && nativeHlsCapable && activeStreamUrl.includes(".m3u8")) {
+      let noVideoTicks = 0;
+      loadedHandler = () => {
+        setIsBuffering(false);
+        safePlay();
+      };
+      nativeErrorHandler = () => {
+        setIsBuffering(false);
+        if (!decoderFlipTriedRef.current && Hls.isSupported()) {
+          decoderFlipTriedRef.current = true;
+          setPreferNativeHls(false);
+          return;
+        }
+        if (!useProxyFallback && !mustProxy && !triedProxyFlipRef.current) {
+          triedProxyFlipRef.current = true;
+          setUseProxyFallback(true);
+          return;
+        }
+        setStreamError("TV video decoder hit an issue. Tap Decoder to switch or try another backup server.");
+      };
+      video.addEventListener("loadedmetadata", loadedHandler);
+      video.addEventListener("error", nativeErrorHandler);
+      video.src = effectiveStreamUrl;
+      video.load();
+      safePlay();
+      watchdogTimer = setInterval(() => {
+        if (destroyed || !video || video.paused || video.ended) return;
+        if (video.currentTime > 1.2 && video.videoWidth === 0) {
+          noVideoTicks++;
+          if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && Hls.isSupported()) {
+            decoderFlipTriedRef.current = true;
+            setPreferNativeHls(false);
+          }
+        } else {
+          noVideoTicks = 0;
+        }
+      }, 2000);
+    } else if (Hls.isSupported() && activeStreamUrl.includes(".m3u8")) {
       let networkRetries = 0;
       let mediaRecoveries = 0;
       let lastTime = -1;
       let stuckTicks = 0;
+      let noVideoTicks = 0;
 
       const hls = new Hls({
         enableWorker: false,
@@ -237,6 +281,18 @@ export default function WildlifeDocumentariesHub({
       watchdogTimer = setInterval(() => {
         if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
         const ct = video.currentTime;
+        if (ct > 1.2 && video.videoWidth === 0) {
+          noVideoTicks++;
+          if (noVideoTicks >= 2 && nativeHlsCapable && !decoderFlipTriedRef.current) {
+            decoderFlipTriedRef.current = true;
+            hls.destroy();
+            hlsRef.current = null;
+            setPreferNativeHls(true);
+            return;
+          }
+        } else {
+          noVideoTicks = 0;
+        }
         if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
           stuckTicks++;
           if (stuckTicks >= 2) {
@@ -340,14 +396,20 @@ export default function WildlifeDocumentariesHub({
       if (retryTimer) clearTimeout(retryTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
+      if (nativeErrorHandler) video.removeEventListener("error", nativeErrorHandler);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
     };
-  }, [activeStreamUrl, isEmbed, activeServer, shouldAutoPlay, useProxyFallback, isDataSaver, bufferStrategy, isMobileTouch]);
+  }, [activeStreamUrl, isEmbed, activeServer, shouldAutoPlay, useProxyFallback, preferNativeHls, isDataSaver, bufferStrategy, isMobileTouch]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -549,12 +611,14 @@ export default function WildlifeDocumentariesHub({
             ) : (
               <video
                 ref={videoRef}
+                key={`wild-vid-${activeDoc.id}-${activeServer}-${preferNativeHls ? "nat" : "hls"}`}
                 controls
                 autoPlay
                 loop
                 playsInline
+                {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}
                 onEnded={handleVideoEnded}
-                className="w-full h-full object-contain bg-black focus:outline-none"
+                className="tv-video-el absolute inset-0 w-full h-full block object-contain bg-black focus:outline-none"
               />
             )}
             {isBuffering && shouldAutoPlay && !isEmbed && !streamError && (
@@ -652,6 +716,21 @@ export default function WildlifeDocumentariesHub({
                     </button>
                   ))}
                 </div>
+
+                {!isEmbed && activeStreamUrl.includes(".m3u8") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      decoderFlipTriedRef.current = true;
+                      setStreamError(null);
+                      setPreferNativeHls((prev) => !prev);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer transition-colors"
+                    title="Switch video decoder if you hear audio with a black screen"
+                  >
+                    Decoder: {preferNativeHls ? "Native TV" : "HLS.js"}
+                  </button>
+                )}
 
                 <button
                   onClick={handleFullscreen}

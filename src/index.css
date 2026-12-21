@@ -589,16 +589,15 @@ button, a, [role="button"] {
   min-height: 280px;
   height: 62vh;
   max-height: 70vh;
-  contain: layout paint;
   transition: none !important;
 }
 
+/* Keep <video> in a normal non-transformed block layer so Smart TV hardware decoders render frames instead of audio-only black screens */
 .tv-video-el {
-  background-color: transparent !important;
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
-  position: relative;
-  z-index: 1;
+  background-color: #000000;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .tv-mode-active select {

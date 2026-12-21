@@ -142,6 +142,9 @@ export default function ArenaChannelPlayer({
     shouldAutoProxyArenaFeed(activeFeedList[0]?.streamUrl || "")
   );
 
+  const isTvDeviceEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvDeviceEnv);
+  const decoderFlipTriedRef = useRef<boolean>(false);
   const videoContainerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -455,23 +458,52 @@ export default function ArenaChannelPlayer({
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
 
-    const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
     const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+    let nativeErrorHandler: (() => void) | null = null;
 
-    if (isTvEnv && nativeHlsCapable) {
+    if (preferNativeHls && nativeHlsCapable) {
+      let noVideoTicks = 0;
       loadedHandler = () => {
         setIsBuffering(false);
         safePlay();
       };
+      nativeErrorHandler = () => {
+        setIsBuffering(false);
+        if (!decoderFlipTriedRef.current && Hls.isSupported()) {
+          decoderFlipTriedRef.current = true;
+          setPreferNativeHls(false);
+          return;
+        }
+        if (!useProxyMirror && !needsCorsOrHttpProxy && !triedProxyFlipRef.current) {
+          triedProxyFlipRef.current = true;
+          setUseProxyMirror(true);
+          return;
+        }
+        setHlsError("Live broadcast decoder hit an issue. Tap Switch Decoder or Try Next Live Feed.");
+      };
       video.addEventListener("loadedmetadata", loadedHandler);
+      video.addEventListener("error", nativeErrorHandler);
       video.src = effectiveUrl;
       video.load();
       safePlay();
+      watchdogTimer = setInterval(() => {
+        if (destroyed || !video || video.paused || video.ended) return;
+        if (video.currentTime > 1.2 && video.videoWidth === 0) {
+          noVideoTicks++;
+          if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && Hls.isSupported()) {
+            decoderFlipTriedRef.current = true;
+            setPreferNativeHls(false);
+          }
+        } else {
+          noVideoTicks = 0;
+        }
+      }, 2000);
     } else if (Hls.isSupported()) {
       let retries = 0;
       let mediaRecoveries = 0;
       let lastTime = -1;
       let stuckTicks = 0;
+      let noVideoTicks = 0;
 
       const hls = new Hls({
         enableWorker: false,
@@ -518,6 +550,18 @@ export default function ArenaChannelPlayer({
       watchdogTimer = setInterval(() => {
         if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
         const ct = video.currentTime;
+        if (ct > 1.2 && video.videoWidth === 0) {
+          noVideoTicks++;
+          if (noVideoTicks >= 2 && nativeHlsCapable && !decoderFlipTriedRef.current) {
+            decoderFlipTriedRef.current = true;
+            hls.destroy();
+            hlsRef.current = null;
+            setPreferNativeHls(true);
+            return;
+          }
+        } else {
+          noVideoTicks = 0;
+        }
         if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
           stuckTicks++;
           if (stuckTicks >= 2) {
@@ -623,6 +667,7 @@ export default function ArenaChannelPlayer({
       if (retryTimer) clearTimeout(retryTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
+      if (nativeErrorHandler) video.removeEventListener("error", nativeErrorHandler);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
       if (hlsRef.current) {
@@ -635,7 +680,7 @@ export default function ArenaChannelPlayer({
         video.load();
       } catch {}
     };
-  }, [isLiveHlsMode, isLiveArmed, useProxyMirror, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList, isMobileTouch]);
+  }, [isLiveHlsMode, isLiveArmed, useProxyMirror, preferNativeHls, selectedLiveFeed?.streamUrl, reloadNonce, activeFeedList, isMobileTouch]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -876,7 +921,21 @@ export default function ArenaChannelPlayer({
               </span>
             </div>
 
-            <div className="flex items-center space-x-1.5 shrink-0">
+            <div className="flex items-center space-x-1.5 shrink-0 flex-wrap justify-end">
+              {isLiveHlsMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    decoderFlipTriedRef.current = true;
+                    setHlsError(null);
+                    setPreferNativeHls((prev) => !prev);
+                  }}
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-300 font-bold cursor-pointer touch-manipulation"
+                  title="Switch video decoder if you hear sound with a black screen"
+                >
+                  Decoder: {preferNativeHls ? "Native TV" : "HLS.js"}
+                </button>
+              )}
               {isLiveHlsMode && activeFeedList.length > 1 && (
                 <>
                   <button
@@ -1009,8 +1068,8 @@ export default function ArenaChannelPlayer({
               ) : (
                 <video
                   ref={videoRef}
-                  key={selectedLiveFeed.id}
-                  className="tv-video-el w-full h-full object-contain"
+                  key={`${selectedLiveFeed.id}-${preferNativeHls ? "nat" : "hls"}`}
+                  className="tv-video-el absolute inset-0 w-full h-full block object-contain bg-black"
                   autoPlay
                   playsInline
                   {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}

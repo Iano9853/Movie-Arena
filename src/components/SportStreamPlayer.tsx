@@ -169,7 +169,7 @@ export default function SportStreamPlayer({
           video.load();
           watchdogTimer = setInterval(() => {
             if (destroyed || video.paused || video.ended) return;
-            if (video.currentTime > 1.5 && video.videoWidth === 0) {
+            if (video.currentTime > 1.2 && video.videoWidth === 0) {
               noVideoTicks++;
               if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && HlsModule && HlsModule.isSupported()) {
                 decoderFlipTriedRef.current = true;
@@ -178,7 +178,7 @@ export default function SportStreamPlayer({
             } else {
               noVideoTicks = 0;
             }
-          }, 2500);
+          }, 2000);
           cleanupHandlers = () => {
             destroyed = true;
             if (watchdogTimer) clearInterval(watchdogTimer);
@@ -523,7 +523,7 @@ export default function SportStreamPlayer({
   }
 
   return (
-    <div className="relative w-full h-full bg-[#050810] flex items-center justify-center">
+    <div className="relative w-full h-full bg-black">
       {isM3u8 && (
         <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 flex-wrap justify-end">
           <button
@@ -603,7 +603,7 @@ export default function SportStreamPlayer({
         autoPlay
         playsInline
         {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}
-        className="tv-video-el w-full h-full object-contain focus:outline-none"
+        className="tv-video-el absolute inset-0 w-full h-full block object-contain bg-black focus:outline-none"
       />
     </div>
   );

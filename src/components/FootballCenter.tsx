@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import Modern3DDropdown, { DropdownOption } from "./Modern3DDropdown";
 import { safeCopyText, getAppOrigin, sanitizeExternalUrl } from "../lib/safeWeb";
+import { isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
 
 export interface FootballMatch {
   id: string;
@@ -457,6 +458,10 @@ export default function FootballCenter({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isAutoplayMuted, setIsAutoplayMuted] = useState<boolean>(false);
 
+  const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
+  const decoderFlipTriedRef = useRef<boolean>(false);
+
   // DOM Refs
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerStageRef = useRef<HTMLDivElement | null>(null);
@@ -699,6 +704,9 @@ export default function FootballCenter({
       });
     };
 
+    let onLoadedMeta: (() => void) | null = null;
+    let onNativeError: (() => void) | null = null;
+
     if (isPlayerArmed && isM3u8 && video && currentStreamUrl) {
       const targetUrl = currentStreamUrl.trim();
       const mustProxyForHttps =
@@ -709,11 +717,55 @@ export default function FootballCenter({
         ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(targetUrl)}`
         : targetUrl;
 
-      if (Hls.isSupported()) {
+      const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+
+      if (preferNativeHls && nativeHlsCapable) {
+        let noVideoTicks = 0;
+        onWaiting = () => setIsBuffering(true);
+        onPlaying = () => setIsBuffering(false);
+        onLoadedMeta = () => {
+          setIsBuffering(false);
+          safeStartPlayback();
+        };
+        onNativeError = () => {
+          setIsBuffering(false);
+          if (!decoderFlipTriedRef.current && Hls.isSupported()) {
+            decoderFlipTriedRef.current = true;
+            setPreferNativeHls(false);
+            return;
+          }
+          if (!mustProxyForHttps && !triedProxyFlipRef.current.has(`${activeServer}:nat`)) {
+            triedProxyFlipRef.current.add(`${activeServer}:nat`);
+            setUseProxy((prev) => !prev);
+            return;
+          }
+          setStreamError("TV video decoder hit an issue. Tap Decoder to switch or pick another server below.");
+        };
+        video.addEventListener("waiting", onWaiting);
+        video.addEventListener("playing", onPlaying);
+        video.addEventListener("loadedmetadata", onLoadedMeta);
+        video.addEventListener("error", onNativeError);
+        video.src = finalStreamUrl;
+        video.load();
+        safeStartPlayback();
+        watchdogTimer = setInterval(() => {
+          if (destroyed || !video || video.paused || video.ended) return;
+          if (video.currentTime > 1.2 && video.videoWidth === 0) {
+            noVideoTicks++;
+            if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && Hls.isSupported()) {
+              decoderFlipTriedRef.current = true;
+              setPreferNativeHls(false);
+            }
+          } else {
+            noVideoTicks = 0;
+          }
+        }, 2000);
+      } else if (Hls.isSupported()) {
         let networkRetries = 0;
         let mediaRecoveries = 0;
         let lastTime = -1;
         let stuckTicks = 0;
+        let noVideoTicks = 0;
         const lowData = isDataSaver || bufferStrategy === "data_saver" || activeServer === "low" || isMobileTouch;
         const hls = new Hls({
           enableWorker: false,
@@ -770,6 +822,18 @@ export default function FootballCenter({
         watchdogTimer = setInterval(() => {
           if (destroyed || !video || video.paused || video.ended || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
           const ct = video.currentTime;
+          if (ct > 1.2 && video.videoWidth === 0) {
+            noVideoTicks++;
+            if (noVideoTicks >= 2 && nativeHlsCapable && !decoderFlipTriedRef.current) {
+              decoderFlipTriedRef.current = true;
+              hls.destroy();
+              hlsRef.current = null;
+              setPreferNativeHls(true);
+              return;
+            }
+          } else {
+            noVideoTicks = 0;
+          }
           if (lastTime >= 0 && Math.abs(ct - lastTime) < 0.05) {
             stuckTicks++;
             if (stuckTicks >= 2) {
@@ -877,12 +941,21 @@ export default function FootballCenter({
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (video && onWaiting) video.removeEventListener("waiting", onWaiting);
       if (video && onPlaying) video.removeEventListener("playing", onPlaying);
+      if (video && onLoadedMeta) video.removeEventListener("loadedmetadata", onLoadedMeta);
+      if (video && onNativeError) video.removeEventListener("error", onNativeError);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute("src");
+          video.load();
+        } catch {}
+      }
     };
-  }, [currentStreamUrl, isM3u8, isPlayerArmed, useProxy, activeServer, isDataSaver, bufferStrategy, isMobileTouch]);
+  }, [currentStreamUrl, isM3u8, isPlayerArmed, useProxy, preferNativeHls, activeServer, isDataSaver, bufferStrategy, isMobileTouch]);
 
   // Filter matches based on selectedSport, horizonFilter, monthFilter, leagueFilter, and searchQuery
   const filteredMatches = useMemo(() => {
@@ -1102,6 +1175,20 @@ export default function FootballCenter({
                     <span>{isCopiedLink ? "Copied" : "Share"}</span>
                   </button>
                 )}
+                {isM3u8 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      decoderFlipTriedRef.current = true;
+                      setStreamError(null);
+                      setPreferNativeHls((prev) => !prev);
+                    }}
+                    className="bg-[#141824] hover:bg-[#1a2030] px-2.5 py-1.5 rounded-lg border border-cyan-500/30 text-[11px] font-mono text-cyan-300 hover:text-white cursor-pointer"
+                    title="Switch video decoder if you hear audio with a black screen"
+                  >
+                    Decoder: {preferNativeHls ? "Native TV" : "HLS.js"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setUseProxy(!useProxy)}
@@ -1113,8 +1200,8 @@ export default function FootballCenter({
               </div>
             </div>
 
-            {/* 16:9 Viewport */}
-            <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
+            {/* 16:9 Viewport (plain block container so Smart TV hardware video planes never collapse or blank) */}
+            <div className="relative aspect-video w-full bg-black overflow-hidden">
               {!isPlayerArmed ? (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-b from-[#0b101b] to-black p-5 text-center space-y-3">
                   <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center">
@@ -1162,10 +1249,12 @@ export default function FootballCenter({
               ) : (
                 <video
                   ref={videoRef}
+                  key={`football-vid-${activeServer}-${preferNativeHls ? "nat" : "hls"}`}
                   controls
                   autoPlay
                   playsInline
-                  className="w-full h-full bg-black object-contain focus:outline-none"
+                  {...({ "webkit-playsinline": "true", "x5-playsinline": "true" } as any)}
+                  className="tv-video-el absolute inset-0 w-full h-full block bg-black object-contain focus:outline-none"
                 />
               )}
 

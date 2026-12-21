@@ -45,6 +45,7 @@ import {
   Star,
   Crown,
   Layers,
+  Server,
   Trash2,
   PlusCircle,
   GraduationCap,
@@ -118,6 +119,7 @@ const ArenaTvShowsCatalog = lazyWithRetry(() => import("./components/ArenaTvShow
 const JKidsShowsCatalog = lazyWithRetry(() => import("./components/JKidsShowsCatalog"));
 const ChristmasSnowOverlay = lazyWithRetry(() => import("./components/ChristmasSnowOverlay"));
 const SmartTvSetupGuide = lazyWithRetry(() => import("./components/SmartTvSetupGuide"));
+const ServerSelectorModal = lazyWithRetry(() => import("./components/ServerSelectorModal"));
 import { ChristmasBrandHat, ChristmasFestiveScene } from "./components/ChristmasHeaderScene";
 const stadiumWatermarkImg = "/assets/watermarks/stadium.webp";
 const wildlifeWatermarkImg = "/assets/watermarks/wildlife.webp";
@@ -3161,8 +3163,14 @@ export default function App() {
     safeSetStorage("arena_tv_host_pin", freshPin);
     return freshPin;
   });
-  // Smart TV pairing modal toggle
+  // Smart TV pairing modal toggle & Server Selector popup state
   const [tvShowPairingModal, setTvShowPairingModal] = useState(false);
+  const [isServerSelectorOpen, setIsServerSelectorOpen] = useState(false);
+  const [isRemoteServerSelector, setIsRemoteServerSelector] = useState(false);
+  const currentEmbedServerRef = useRef<string>(currentEmbedServer);
+  useEffect(() => {
+    currentEmbedServerRef.current = currentEmbedServer;
+  }, [currentEmbedServer]);
 
   // Fetch genuine OpenSubtitles tracks & parsed SRT cues keyed strictly to the active movie or TV episode
   const loadRealSubtitlesForActiveTitle = useCallback(async (opts?: { lang?: string; trackUrl?: string; silent?: boolean }) => {
@@ -5011,7 +5019,7 @@ export default function App() {
               const startVal = currentTime || 0;
 
               if (activeMedia.type === "movie") {
-                const server = activeMedia.server || currentEmbedServer;
+                const server = activeMedia.server || currentEmbedServerRef.current;
                 if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
                 const playId = /^\d+$/.test(String(activeMedia.id))
                   ? Number(activeMedia.id)
@@ -5068,7 +5076,7 @@ export default function App() {
                     .catch(() => {});
                 }
               } else if (activeMedia.type === "tv") {
-                const server = activeMedia.server || currentEmbedServer;
+                const server = activeMedia.server || currentEmbedServerRef.current;
                 if (activeMedia.server) setCurrentEmbedServer(activeMedia.server as any);
                 const s = activeMedia.season || 1;
                 const e = activeMedia.episode || 1;
@@ -5177,6 +5185,30 @@ export default function App() {
                     setActivePlayerUrl(`${cleanBase}${sep}cb=${Date.now()}`);
                   }, 120);
                 }
+              } else if (command === "server" && activeMedia.server) {
+                const nextServer = activeMedia.server;
+                setCurrentEmbedServer(nextServer as any);
+                setIsStreamSuspended(false);
+                setIsPlaying(true);
+                const startVal = typeof currentTime === "number" && currentTime > 0
+                  ? currentTime
+                  : (localElapsedSecondsRef.current || 0);
+                if (activeMedia.type === "movie" || activeMedia.type === "tv") {
+                  const targetId = activeMedia.type === "tv"
+                    ? (String(activeMedia.id) === "82452" ? "tt8242022" : activeMedia.id)
+                    : (activeMedia.imdb_id || activeMedia.id);
+                  const nextUrl = getEmbedIframeUrl(
+                    nextServer,
+                    activeMedia.type,
+                    targetId,
+                    activeMedia.season || 1,
+                    activeMedia.episode || 1,
+                    startVal > 0 ? startVal : undefined
+                  );
+                  setActivePlayerUrl(nextUrl);
+                  const serverInfo = STREAMING_SERVERS.find((s) => s.id === normalizeServerId(nextServer));
+                  showToast(`Switched to ${serverInfo ? `${serverInfo.label}: ${serverInfo.name}` : nextServer}`, "info", "TV Server Changed");
+                }
               } else if (command === "pause" || playbackState === "paused") {
                 applyRemotePauseOnTv(currentTime);
               } else if (command === "play" || playbackState === "playing") {
@@ -5184,7 +5216,7 @@ export default function App() {
               } else if (command === "seek" && typeof currentTime === "number") {
                 localElapsedSecondsRef.current = currentTime;
                 const iframe = document.getElementById("media-iframe") as HTMLIFrameElement | null;
-                const activeNorm = normalizeServerId(activeMedia.server || currentEmbedServer);
+                const activeNorm = normalizeServerId(activeMedia.server || currentEmbedServerRef.current);
                 if (activeMedia.type === "movie" || activeMedia.type === "tv") {
                   if (activeNorm === "vidlink" || activeNorm === "vidfast") {
                     const targetId = activeMedia.type === "tv"
@@ -5216,7 +5248,7 @@ export default function App() {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [isTvConnected, tvPairCode, connectedTvRole, tvShowPairingModal, currentEmbedServer, isTvRemoteConnected, isTvModeLayout]);
+  }, [isTvConnected, tvPairCode, connectedTvRole, tvShowPairingModal, isTvRemoteConnected, isTvModeLayout]);
 
   // Load initial content
   useEffect(() => {
@@ -5508,26 +5540,33 @@ export default function App() {
         if (playerType === "tv" && autoPlayNext) {
           if (realPlayerDurationRef.current > 180 && realPlayerTimeRef.current > 0) {
             const exactRemaining = Math.max(0, Math.round(realPlayerDurationRef.current - realPlayerTimeRef.current));
-            setAutoplayRemainingShared(exactRemaining);
+            // On Smart TVs, avoid triggering a full 22k-line App re-render every second until the final 30s countdown
+            if (!isTvModeLayout || exactRemaining <= 30 || exactRemaining % 10 === 0) {
+              setAutoplayRemainingShared(exactRemaining);
+            }
             if (exactRemaining === 0 && realPlayerTimeRef.current >= realPlayerDurationRef.current - 5) {
               setTimeout(() => {
                 handlePlayNextEpisode();
               }, 100);
             }
           } else {
-            setAutoplayRemainingShared((prev) => {
-              if (prev <= 1) {
-                // Only auto-advance from fallback clock after full runtime + 5m safety buffer has actually elapsed
-                if (localElapsedSecondsRef.current >= expectedEpisodeDurationRef.current + 300) {
-                  setTimeout(() => {
-                    handlePlayNextEpisode();
-                  }, 100);
-                  return expectedEpisodeDurationRef.current + 300;
+            const shouldTickUi = !isTvModeLayout || localElapsedSecondsRef.current % 10 === 0;
+            if (shouldTickUi) {
+              const step = isTvModeLayout ? 10 : 1;
+              setAutoplayRemainingShared((prev) => {
+                if (prev <= step) {
+                  // Only auto-advance from fallback clock after full runtime + 5m safety buffer has actually elapsed
+                  if (localElapsedSecondsRef.current >= expectedEpisodeDurationRef.current + 300) {
+                    setTimeout(() => {
+                      handlePlayNextEpisode();
+                    }, 100);
+                    return expectedEpisodeDurationRef.current + 300;
+                  }
+                  return 60;
                 }
-                return 60;
-              }
-              return prev - 1;
-            });
+                return prev - step;
+              });
+            }
           }
         }
       }, 1000);
@@ -7274,6 +7313,8 @@ export default function App() {
         activeId = String(activeShow?.id);
         activeType = "tv";
       }
+      const serverInfo = STREAMING_SERVERS.find((s) => s.id === normalizeServerId(server));
+      const serverFriendly = serverInfo ? `${serverInfo.label} (${serverInfo.name})` : server.toUpperCase();
       if (activeId) {
         const movieImdbId = activeType === "movie"
           ? (playingMovieImdbId || (selectedMovie as any)?.imdb_id || (playingMovie as any)?.imdb_id || null)
@@ -7288,13 +7329,21 @@ export default function App() {
             server,
             imdb_id: movieImdbId
           },
+          server,
           playbackState: "playing",
           currentTime: localElapsedSecondsRef.current || 0,
           command: "server"
         });
-        setCastActiveNotification(`Switching remote TV Server to ${server.toUpperCase()}...`);
-        setTimeout(() => setCastActiveNotification(""), 3000);
+      } else {
+        // Phone navigated away from player — let server merge directly into TV's activeMedia!
+        sendRemoteAction({
+          server,
+          playbackState: "playing",
+          command: "server"
+        });
       }
+      setCastActiveNotification(`Switched TV Server to ${serverFriendly}`);
+      setTimeout(() => setCastActiveNotification(""), 3500);
     }
   };
 
@@ -7795,6 +7844,7 @@ export default function App() {
     currentTime?: number;
     pair?: boolean;
     deviceName?: string;
+    server?: string;
     command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media";
   }) => {
     if (!tvPairCode) return;
@@ -9653,22 +9703,36 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 {(playerType === "movie" || playerType === "tv") && (
-                  <TvFriendlySelect
-                    label="Select Streaming Server"
-                    buttonTitle="Switch streaming server"
-                    value={normalizeServerId(currentEmbedServer)}
-                    maxWidthClass="max-w-[210px] sm:max-w-[250px]"
-                    onChange={(val) => updateEmbedServer(val)}
-                    options={STREAMING_SERVERS.map((srv) => {
-                      const statusInfo = getServerStatusInfo(srv.id);
-                      const statusSuffix = statusInfo ? (statusInfo.ok ? "Online" : "Down") : undefined;
-                      return {
-                        value: srv.id,
-                        label: `${srv.label}: ${srv.name}`,
-                        sublabel: statusSuffix
-                      };
-                    })}
-                  />
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsRemoteServerSelector(Boolean(isTvConnected && connectedTvRole === "remote"));
+                        setIsServerSelectorOpen(true);
+                      }}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 hover:text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                      title="Open server selector popup to switch streaming servers"
+                    >
+                      <Server className="w-4 h-4 text-cyan-300 shrink-0" />
+                      <span>Switch Server</span>
+                    </button>
+                    <TvFriendlySelect
+                      label="Select Streaming Server"
+                      buttonTitle="Switch streaming server"
+                      value={normalizeServerId(currentEmbedServer)}
+                      maxWidthClass="max-w-[200px] sm:max-w-[240px]"
+                      onChange={(val) => updateEmbedServer(val)}
+                      options={STREAMING_SERVERS.map((srv) => {
+                        const statusInfo = getServerStatusInfo(srv.id);
+                        const statusSuffix = statusInfo ? (statusInfo.ok ? "Online" : "Down") : undefined;
+                        return {
+                          value: srv.id,
+                          label: `${srv.label}: ${srv.name}`,
+                          sublabel: statusSuffix
+                        };
+                      })}
+                    />
+                  </>
                 )}
 
                 {playerType === "local" && selectedLocalMovie && (
@@ -9852,7 +9916,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
                 return (
                   <>
-                    {!isWebFullscreen && isAmbientGlowActive && (
+                    {!isWebFullscreen && isAmbientGlowActive && !isTvModeLayout && !lowPowerMode && (
                       <>
                         {/* CLASSIC GLOW MODE */}
                         {ambientGlowStyle === "classic" && (
@@ -10326,15 +10390,15 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   {playerBrightness < 100 && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-[5] bg-black transition-opacity duration-200"
+                      className={`pointer-events-none absolute inset-0 z-[5] bg-black ${isTvModeLayout ? "" : "transition-opacity duration-200"}`}
                       style={{ opacity: Math.min(0.82, (100 - playerBrightness) / 110) }}
                     />
                   )}
-                  {playerBrightness > 100 && (
+                  {playerBrightness > 100 && !isTvModeLayout && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-[5] bg-white mix-blend-soft-light transition-opacity duration-200"
-                      style={{ opacity: Math.min(0.5, (playerBrightness - 100) / 115) }}
+                      className="pointer-events-none absolute inset-0 z-[5] bg-white transition-opacity duration-200"
+                      style={{ opacity: Math.min(0.28, (playerBrightness - 100) / 220) }}
                     />
                   )}
                 </>
@@ -12241,6 +12305,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 }
               }}
               castNotification={castActiveNotification}
+              currentServerLabel={(() => {
+                const info = STREAMING_SERVERS.find((s) => s.id === normalizeServerId(currentEmbedServer));
+                return info ? `${info.label}: ${info.name}` : currentEmbedServer;
+              })()}
+              onOpenServerSelector={() => {
+                setIsRemoteServerSelector(true);
+                setIsServerSelectorOpen(true);
+              }}
             />
           </Suspense>
         )}
@@ -21787,15 +21859,27 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="space-y-0.5 max-w-[52%] min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="space-y-0.5 min-w-0 flex-1">
               <p className="text-[10px] text-gray-500 font-mono uppercase">Currently Streaming</p>
               <h5 className="text-xs font-bold text-white font-sans truncate" title={activePlayerTitle || "Standby"}>
                 {activePlayerTitle || "Pick any movie, episode or Live TV channel"}
               </h5>
             </div>
 
-            <div className="flex items-center space-x-1.5 shrink-0">
+            <div className="flex items-center justify-end space-x-1.5 shrink-0 flex-wrap gap-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRemoteServerSelector(true);
+                  setIsServerSelectorOpen(true);
+                }}
+                className="px-2.5 h-8 rounded-full bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 flex items-center justify-center gap-1 text-[10px] font-bold active:scale-95 transition-all outline-none cursor-pointer"
+                title="Switch streaming server on your paired Smart TV"
+              >
+                <Server className="w-3 h-3" />
+                <span>Server</span>
+              </button>
               <button
                 type="button"
                 onClick={handleSeekBackward}
@@ -21871,6 +21955,22 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             </p>
           )}
         </div>
+      )}
+
+      {/* Server Selector Popup Modal (works on TV D-pad, Desktop, and Phone Remote) */}
+      {isServerSelectorOpen && (
+        <Suspense fallback={null}>
+          <ServerSelectorModal
+            isOpen={isServerSelectorOpen}
+            onClose={() => setIsServerSelectorOpen(false)}
+            servers={STREAMING_SERVERS}
+            currentServerId={normalizeServerId(currentEmbedServer)}
+            onSelectServer={(srvId) => updateEmbedServer(srvId)}
+            getServerStatus={(srvId) => getServerStatusInfo(srvId)}
+            title={activePlayerTitle || undefined}
+            isRemoteMode={isRemoteServerSelector || Boolean(isTvConnected && connectedTvRole === "remote")}
+          />
+        </Suspense>
       )}
 
       {/* Embed App Modal */}
