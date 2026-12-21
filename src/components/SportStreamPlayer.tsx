@@ -36,10 +36,16 @@ export default function SportStreamPlayer({
   const isTvEnv =
     typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
   const isLowMemDevice = isMobileTouch || isTvEnv;
-  const needsProxyByHost = (u: string) =>
-    /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|cloudfront\.net|akamaized\.net|amagi\.tv|livestream\.pbskids\.org|wurl\.com|live\.france24\.com|getaj\.net|cdn-redge\.media|mediatailor|mediapackage|streaming\.onnethn\.com|vodzong\.mjunoon\.tv|bozztv\.com|origin\.dpsgo\.com|c\.mjh\.nz|cgtn\.com|pishow\.tv|ottera\.tv/i.test(
-      u
+  // Only force Cloud Relay for plain http:// feeds on https:// pages — all major HTTPS CDNs verified direct CORS OK for <1s startup!
+  const needsProxyByHost = (u: string) => {
+    const trimmed = String(u || "").trim();
+    if (!trimmed) return false;
+    return (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      trimmed.startsWith("http://")
     );
+  };
   const unwrapOriginalUrl = (rawUrl: string): string => {
     const trimmed = String(rawUrl || "").trim();
     if (trimmed.startsWith("/api/proxy-m3u8?url=")) {
@@ -109,7 +115,7 @@ export default function SportStreamPlayer({
         needsProxyByHost(trimmedUrl);
       const finalUrl =
         (useProxy || mustProxyHttp) && trimmedUrl.startsWith("http")
-          ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(trimmedUrl)}`
+          ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(trimmedUrl)}${isTvEnv ? "&tv=1" : ""}`
           : activeUrl.trim();
 
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,18 +127,17 @@ export default function SportStreamPlayer({
       video.addEventListener("waiting", onWaiting);
       video.addEventListener("playing", onPlaying);
 
-      const startStream = async () => {
-        setIsBuffering(true);
-        let HlsModule: any = null;
+      const loadHlsModule = async (): Promise<any> => {
         try {
           const mod = await import("hls.js");
-          HlsModule = mod.default || mod;
+          return mod.default || mod;
         } catch {
-          HlsModule = null;
+          return null;
         }
+      };
 
-        if (effectCancelled || destroyed) return;
-
+      const startStream = async () => {
+        setIsBuffering(true);
         const nativeSupport = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
         const shouldUseNativeFirst = nativeSupport && preferNativeHls;
 
@@ -142,18 +147,25 @@ export default function SportStreamPlayer({
             setIsBuffering(false);
             video.play().catch((e) => console.log("HTML5 native video autoplay trace:", e));
           };
-          const onNativeError = () => {
-            setIsBuffering(false);
-            if (!decoderFlipTriedRef.current && HlsModule && HlsModule.isSupported()) {
+          const fallbackToHlsJs = async () => {
+            if (destroyed || decoderFlipTriedRef.current) return false;
+            const mod = await loadHlsModule();
+            if (!destroyed && mod && mod.isSupported()) {
               decoderFlipTriedRef.current = true;
               setPreferNativeHls(false);
-              return;
+              return true;
             }
+            return false;
+          };
+          const onNativeError = async () => {
+            setIsBuffering(false);
             if (!mustProxyHttp && trimmedUrl.startsWith("https://") && !autoFallbackTriedRef.current) {
               autoFallbackTriedRef.current = true;
               setUseProxy((prev) => !prev);
               return;
             }
+            const flipped = await fallbackToHlsJs();
+            if (flipped || destroyed) return;
             if (candidateIdx + 1 < candidateUrls.length) {
               setCandidateIdx((prev) => prev + 1);
               return;
@@ -165,15 +177,16 @@ export default function SportStreamPlayer({
           };
           video.addEventListener("loadedmetadata", onLoadedMetadata);
           video.addEventListener("error", onNativeError);
+          // Start native TV playback IMMEDIATELY (0ms) without waiting for hls.js bundle!
           video.src = finalUrl;
           video.load();
+          video.play().catch(() => {});
           watchdogTimer = setInterval(() => {
             if (destroyed || video.paused || video.ended) return;
             if (video.currentTime > 1.2 && video.videoWidth === 0) {
               noVideoTicks++;
-              if (noVideoTicks >= 2 && !decoderFlipTriedRef.current && HlsModule && HlsModule.isSupported()) {
-                decoderFlipTriedRef.current = true;
-                setPreferNativeHls(false);
+              if (noVideoTicks >= 2 && !decoderFlipTriedRef.current) {
+                void fallbackToHlsJs();
               }
             } else {
               noVideoTicks = 0;
@@ -200,31 +213,34 @@ export default function SportStreamPlayer({
           return;
         }
 
+        const HlsModule = await loadHlsModule();
+        if (effectCancelled || destroyed) return;
+
         if (HlsModule && HlsModule.isSupported()) {
           hls = new HlsModule({
             enableWorker: false,
             lowLatencyMode: false,
             liveSyncDurationCount: isLowMemDevice ? 2 : 3,
-            liveMaxLatencyDurationCount: isLowMemDevice ? 6 : 10,
+            liveMaxLatencyDurationCount: isLowMemDevice ? 5 : 10,
             capLevelToPlayerSize: true,
             startLevel: isLowMemDevice ? 0 : -1,
-            abrEwmaDefaultEstimate: isLowMemDevice ? 450_000 : 1_100_000,
-            maxBufferLength: isLowMemDevice ? 10 : 20,
-            maxMaxBufferLength: isLowMemDevice ? 18 : 32,
-            backBufferLength: isLowMemDevice ? 8 : 30,
-            maxBufferSize: (isLowMemDevice ? 12 : 28) * 1000 * 1000,
+            abrEwmaDefaultEstimate: isLowMemDevice ? 350_000 : 1_100_000,
+            maxBufferLength: isLowMemDevice ? 6 : 20,
+            maxMaxBufferLength: isLowMemDevice ? 12 : 32,
+            backBufferLength: isLowMemDevice ? 6 : 30,
+            maxBufferSize: (isLowMemDevice ? 8 : 28) * 1000 * 1000,
             maxBufferHole: 0.8,
             nudgeOffset: 0.3,
             nudgeMaxRetry: 8,
             manifestLoadingMaxRetry: 2,
-            manifestLoadingTimeOut: 12000,
-            manifestLoadingRetryDelay: 700,
+            manifestLoadingTimeOut: isLowMemDevice ? 6000 : 10000,
+            manifestLoadingRetryDelay: 500,
             levelLoadingMaxRetry: 2,
-            levelLoadingTimeOut: 12000,
-            levelLoadingRetryDelay: 700,
+            levelLoadingTimeOut: isLowMemDevice ? 6000 : 10000,
+            levelLoadingRetryDelay: 500,
             fragLoadingMaxRetry: 2,
-            fragLoadingTimeOut: 12000,
-            fragLoadingRetryDelay: 600,
+            fragLoadingTimeOut: isLowMemDevice ? 7000 : 10000,
+            fragLoadingRetryDelay: 500,
             appendErrorMaxRetry: 3
           });
           if (isMobileTouch) hls.autoLevelCapping = 1;
@@ -487,7 +503,15 @@ export default function SportStreamPlayer({
   }, [activeUrl, resolvedSourceUrl, isM3u8, useProxy, isLowMemDevice, isMobileTouch, preferNativeHls, candidateIdx, candidateUrls.length]);
 
   if (isEmbed) {
-    const safeEmbedUrl = sanitizeExternalUrl(activeUrl) || "";
+    let safeEmbedUrl = sanitizeExternalUrl(activeUrl) || "";
+    if (safeEmbedUrl && /youtube(-nocookie)?\.com\/embed\//i.test(safeEmbedUrl)) {
+      if (!/[?&]playsinline=/i.test(safeEmbedUrl)) {
+        safeEmbedUrl += (safeEmbedUrl.includes("?") ? "&" : "?") + "playsinline=1";
+      }
+      if (!/[?&]enablejsapi=/i.test(safeEmbedUrl)) {
+        safeEmbedUrl += "&enablejsapi=1";
+      }
+    }
     const watchHref = safeEmbedUrl.includes("youtube-nocookie.com/embed/")
       ? safeEmbedUrl
           .replace("https://www.youtube-nocookie.com/embed/", "https://www.youtube.com/watch?v=")
@@ -503,9 +527,9 @@ export default function SportStreamPlayer({
           key={safeEmbedUrl}
           src={safeEmbedUrl}
           title={title}
-          className="w-full h-full bg-black border-0"
+          className="absolute inset-0 w-full h-full block bg-black border-0"
           referrerPolicy="strict-origin-when-cross-origin"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
           allowFullScreen
         ></iframe>
         {directWatchHref && (

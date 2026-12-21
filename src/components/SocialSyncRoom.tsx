@@ -904,8 +904,19 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
     const clean = raw.trim().toUpperCase();
     if (!clean) return;
 
-    // First check unified Express TV receiver sync room (used by /?role=tv and Watch on TV)
+    // Check unified Express TV receiver sync room (used by /?role=tv and Watch on TV)
     try {
+      if (onConnectTvCode && /^\d{6}$/.test(clean)) {
+        const pairRes = await fetch("/api/sync/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ room: clean, pair: true, deviceName: hostName || "Phone Remote" })
+        });
+        if (pairRes.ok) {
+          onConnectTvCode(clean);
+          return;
+        }
+      }
       const syncRes = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`);
       if (syncRes.ok) {
         const syncJson = await syncRes.json();

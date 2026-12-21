@@ -186,7 +186,7 @@ export default function WildlifeDocumentariesHub({
       window.location.protocol === "https:" &&
       activeStreamUrl.startsWith("http://");
     const effectiveStreamUrl = ((useProxyFallback || mustProxy) && activeStreamUrl.startsWith("http"))
-      ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}`
+      ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}${isTvEnv ? "&tv=1" : ""}`
       : activeStreamUrl;
 
     const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));

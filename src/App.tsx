@@ -4291,15 +4291,19 @@ export default function App() {
       let isLiveTv = Boolean(data?.found && data?.state?.tvActive);
       // Retry once briefly in case the TV was just registering its PIN
       if (!isLiveTv) {
-        await new Promise((r) => setTimeout(r, 900));
+        await new Promise((r) => setTimeout(r, 700));
         res = await fetch(`/api/sync/poll/${encodeURIComponent(clean)}`, { cache: "no-store" });
         data = await safeReadJson(res, null);
         isLiveTv = Boolean(data?.found && data?.state?.tvActive);
       }
-      if (!res.ok || !isLiveTv) {
-        setTvLinkError(
-          `No active TV screen found with PIN ${clean}. Make sure both the TV and phone are on the SAME site address (${getLivePairingOrigin()}), and tap Pair Phone on the TV screen first.`
-        );
+      // Always register the pair on the backend so a TV that just woke up or reconnected links right away instead of showing "invalid code"
+      const actionRes = await fetch("/api/sync/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: clean, pair: true, deviceName: "Phone Remote" })
+      });
+      if (!actionRes.ok) {
+        setTvLinkError("Could not reach the TV sync server. Check your internet connection and try again.");
         return;
       }
       setTvPairCode(clean);
@@ -4307,13 +4311,14 @@ export default function App() {
       setIsTvConnected(true);
       setConnectedTvRole("remote");
       setConnectedTvName(`Smart TV #${clean}`);
-      await fetch("/api/sync/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ room: clean, pair: true, deviceName: "Phone Remote" })
-      }).catch(() => {});
-      setCastActiveNotification(`Connected to Smart TV #${clean}! Pick any movie, episode, or Live TV channel to play on TV.`);
-      setTimeout(() => setCastActiveNotification(""), 4000);
+      if (isLiveTv) {
+        setCastActiveNotification(`Connected to Smart TV #${clean}! Pick any movie, episode, or Live TV channel to play on TV.`);
+      } else {
+        setCastActiveNotification(
+          `Paired with PIN #${clean} — waiting for TV screen on ${getLivePairingOrigin()}. Keep Movie Arena open on your TV.`
+        );
+      }
+      setTimeout(() => setCastActiveNotification(""), 5500);
     } catch {
       setTvLinkError("Could not reach the TV sync server. Check your internet connection and try again.");
     } finally {
@@ -22694,6 +22699,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 Keep Watching on TV
               </button>
             </div>
+            <p className="text-[11px] text-slate-400">
+              Important: open the exact same address shown above on both your TV and phone so the 6-digit PIN matches.
+            </p>
           </div>
         </div>
       )}

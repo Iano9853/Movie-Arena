@@ -1059,7 +1059,9 @@ export default function SmartTvSetupGuide({
                   disabled={tvRemotePinInput.length < 4 || isTvLinking}
                   onClick={() => {
                     onLinkPhoneToTv(tvRemotePinInput);
-                    setSelectedGuideId(null);
+                    if (tvRemotePinInput.replace(/\D/g, "").length === 6) {
+                      setSelectedGuideId(null);
+                    }
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-white/10 disabled:text-slate-500 text-slate-950 font-black text-xs uppercase cursor-pointer shrink-0"
                 >

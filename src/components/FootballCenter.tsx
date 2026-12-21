@@ -714,7 +714,7 @@ export default function FootballCenter({
         window.location.protocol === "https:" &&
         targetUrl.startsWith("http://");
       const finalStreamUrl = ((useProxy || mustProxyForHttps) && targetUrl.startsWith("http"))
-        ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(targetUrl)}`
+        ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(targetUrl)}${isTvEnv ? "&tv=1" : ""}`
         : targetUrl;
 
       const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));

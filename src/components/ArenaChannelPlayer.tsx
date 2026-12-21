@@ -53,15 +53,10 @@ interface ResolvedEpisodeMeta {
 const shouldAutoProxyArenaFeed = (rawUrl: string): boolean => {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) return false;
-  if (
+  return (
     typeof window !== "undefined" &&
     window.location.protocol === "https:" &&
     trimmed.startsWith("http://")
-  ) {
-    return true;
-  }
-  return /jmp2\.uk|pluto\.tv|royalmedia\.co\.ke|d3i6upqaqzosi1\.cloudfront\.net|amagi\.tv|livestream\.pbskids\.org/i.test(
-    trimmed
   );
 };
 
@@ -441,7 +436,7 @@ export default function ArenaChannelPlayer({
     const rawUrl = selectedLiveFeed.streamUrl.trim();
     const needsCorsOrHttpProxy = shouldAutoProxyArenaFeed(rawUrl);
     const effectiveUrl = ((useProxyMirror || needsCorsOrHttpProxy) && rawUrl.startsWith("http"))
-      ? `/api/proxy-m3u8?url=${encodeURIComponent(rawUrl)}`
+      ? `/api/proxy-m3u8?url=${encodeURIComponent(rawUrl)}${isTvDeviceEnv ? "&tv=1" : ""}`
       : rawUrl;
     let destroyed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;

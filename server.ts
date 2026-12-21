@@ -789,8 +789,8 @@ app.get("/api/sync/poll/:room", (req, res) => {
     }
   }
 
-  // Keep TV room active for 30 minutes so background tab throttling or brief network stalls never break PIN pairing
-  const tvWindowMs = 30 * 60 * 1000;
+  // Keep TV room active for 2 hours so background tab throttling or brief network stalls never break PIN pairing
+  const tvWindowMs = 2 * 60 * 60 * 1000;
   const responseState: SyncRoomState = state
     ? {
         ...state,
@@ -14949,10 +14949,12 @@ app.get("/api/sports/scrape-past-games", async (req, res) => {
 
 // Bounded URL token store to keep child .m3u8 / .ts proxy URLs under 60 chars (eliminates 414 URI Too Long on JWT-signed streams like Pluto TV)
 const proxyUrlTokenStore = new Map<string, { url: string; ts: number }>();
-function makeProxyRef(endpoint: "/api/proxy-m3u8" | "/api/proxy-segment", fullUrl: string): string {
+
+function makeProxyRef(endpoint: "/api/proxy-m3u8" | "/api/proxy-segment", fullUrl: string, origin: string = ""): string {
+  const prefix = origin ? `${origin}${endpoint}` : endpoint;
   const encoded = encodeURIComponent(fullUrl);
   if (encoded.length <= 750) {
-    return `${endpoint}?url=${encoded}`;
+    return `${prefix}?url=${encoded}`;
   }
   const key = crypto.createHash("sha1").update(fullUrl).digest("hex").slice(0, 16);
   if (proxyUrlTokenStore.size > 6000) {
@@ -14966,7 +14968,7 @@ function makeProxyRef(endpoint: "/api/proxy-m3u8" | "/api/proxy-segment", fullUr
     }
   }
   proxyUrlTokenStore.set(key, { url: fullUrl, ts: Date.now() });
-  return `${endpoint}?k=${key}`;
+  return `${prefix}?k=${key}`;
 }
 
 function resolveProxyTarget(req: express.Request): string | null {
@@ -15044,14 +15046,42 @@ app.get("/api/proxy-m3u8", async (req, res) => {
       }
     };
     
+    const fwdProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+    const fwdHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim();
+    const reqHost = fwdHost || String(req.get("host") || "").trim();
+    const isLocalReqHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(reqHost);
+    const reqOrigin = reqHost && /^[a-zA-Z0-9.:-]+$/.test(reqHost)
+      ? `${isLocalReqHost ? "http" : (fwdProto === "http" ? "http" : "https")}://${reqHost}`
+      : "";
+    const reqUa = String(req.headers["user-agent"] || "");
+    const preferFastTvStart =
+      req.query.tv === "1" ||
+      req.query.low === "1" ||
+      /Tizen|Web0S|webOS|SMART-TV|SmartTV|Android TV|BRAVIA|AFT|FireTV|Roku|Viera|NetCast/i.test(reqUa);
+    const tvSuffix = preferFastTvStart ? "&tv=1" : "";
+
+    const isMasterPlaylist = lines.some((l) => l.trim().startsWith("#EXT-X-STREAM-INF"));
     let isMasterVariantPlaylist = false;
-    const rewrittenLines = lines.map(line => {
+    const headerLines: string[] = [];
+    const variantBlocks: { bandwidth: number; lines: string[] }[] = [];
+    let pendingVariantMeta: string | null = null;
+    const orderedLines: string[] = [];
+    let seenAnyVariant = false;
+
+    for (const line of lines) {
       const trimmed = line.trim();
-      if (!trimmed) return "";
+      if (!trimmed) continue;
 
       if (trimmed.startsWith("#")) {
-        if (trimmed.startsWith("#EXT-X-STREAM-INF")) {
+        if (isMasterPlaylist && trimmed.startsWith("#EXT-X-STREAM-INF")) {
           isMasterVariantPlaylist = true;
+          seenAnyVariant = true;
+          pendingVariantMeta = line.replace(/URI="([^"]+)"/g, (fullMatch, originalUri) => {
+            const absoluteUri = resolveUrl(originalUri);
+            if (!absoluteUri) return fullMatch;
+            return `URI="${makeProxyRef("/api/proxy-m3u8", absoluteUri, reqOrigin)}${tvSuffix}"`;
+          });
+          continue;
         } else if (trimmed.startsWith("#EXTINF")) {
           isMasterVariantPlaylist = false;
         }
@@ -15060,15 +15090,21 @@ app.get("/api/proxy-m3u8", async (req, res) => {
           if (!absoluteUri) return fullMatch;
           const isKey = line.includes("#EXT-X-KEY") || /\.key(\?|$)/i.test(absoluteUri);
           const proxiedUri = isKey
-            ? makeProxyRef("/api/proxy-segment", absoluteUri)
-            : makeProxyRef("/api/proxy-m3u8", absoluteUri);
+            ? makeProxyRef("/api/proxy-segment", absoluteUri, reqOrigin)
+            : `${makeProxyRef("/api/proxy-m3u8", absoluteUri, reqOrigin)}${tvSuffix}`;
           return `URI="${proxiedUri}"`;
         });
-        return rewrittenLine;
+        if (isMasterPlaylist && !seenAnyVariant) headerLines.push(rewrittenLine);
+        else orderedLines.push(rewrittenLine);
+        continue;
       }
 
       const absoluteUrl = resolveUrl(trimmed);
-      if (!absoluteUrl) return "";
+      if (!absoluteUrl) {
+        pendingVariantMeta = null;
+        isMasterVariantPlaylist = false;
+        continue;
+      }
       let isSubPlaylist = isMasterVariantPlaylist;
       isMasterVariantPlaylist = false;
       if (!isSubPlaylist) {
@@ -15079,11 +15115,28 @@ app.get("/api/proxy-m3u8", async (req, res) => {
           isSubPlaylist = /\.m3u8?(\?|$)/i.test(absoluteUrl);
         }
       }
-      if (isSubPlaylist) {
-        return makeProxyRef("/api/proxy-m3u8", absoluteUrl);
+      const rewrittenUrl = isSubPlaylist
+        ? `${makeProxyRef("/api/proxy-m3u8", absoluteUrl, reqOrigin)}${tvSuffix}`
+        : makeProxyRef("/api/proxy-segment", absoluteUrl, reqOrigin);
+
+      if (isMasterPlaylist && pendingVariantMeta) {
+        const bwMatch = pendingVariantMeta.match(/BANDWIDTH=(\d+)/i);
+        const bandwidth = bwMatch ? parseInt(bwMatch[1], 10) : 999999999;
+        variantBlocks.push({ bandwidth, lines: [pendingVariantMeta, rewrittenUrl] });
+        pendingVariantMeta = null;
+      } else {
+        orderedLines.push(rewrittenUrl);
       }
-      return makeProxyRef("/api/proxy-segment", absoluteUrl);
-    });
+    }
+
+    // For Smart TVs on master playlists, put the fastest-loading stream variant first so video appears in ~1s instead of buffering 6MB+ 1080p chunks
+    if (isMasterPlaylist && preferFastTvStart && variantBlocks.length > 1) {
+      variantBlocks.sort((a, b) => a.bandwidth - b.bandwidth);
+    }
+
+    const rewrittenLines: string[] = isMasterPlaylist
+      ? [...headerLines, ...variantBlocks.flatMap((v) => v.lines), ...orderedLines]
+      : orderedLines;
 
     res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
     res.setHeader("Access-Control-Allow-Origin", "*");
