@@ -79,6 +79,38 @@ export const STREAMING_SERVERS: StreamingServerInfo[] = [
     name: "MoviesAPI 4K ⚡",
     badgeColor: "indigo",
     description: "Ad-clean backup global cloud stream node"
+  },
+  {
+    id: "vidnest",
+    slot: 10,
+    label: "Server 10",
+    name: "VidNest 4K ⚡",
+    badgeColor: "cyan",
+    description: "Fast 1080p/4K adaptive streaming mirror"
+  },
+  {
+    id: "anyembed",
+    slot: 11,
+    label: "Server 11",
+    name: "AnyEmbed PRO",
+    badgeColor: "emerald",
+    description: "Lightweight fast-start movie & TV player"
+  },
+  {
+    id: "primesrc",
+    slot: 12,
+    label: "Server 12",
+    name: "PrimeSrc HD",
+    badgeColor: "blue",
+    description: "Multi-source HD movie & series mirror"
+  },
+  {
+    id: "cinesrc",
+    slot: 13,
+    label: "Server 13",
+    name: "CineSrc Fast ⚡",
+    badgeColor: "teal",
+    description: "Dedicated high-speed cinema backup node"
   }
 ];
 
@@ -125,7 +157,6 @@ const SERVER_ALIASES: Record<string, string> = {
 
   server9: "moviesapi",
   moviesapi: "moviesapi",
-  vidnest: "moviesapi",
   vidsrc_pm: "moviesapi",
   vidsrc_net: "moviesapi",
   vidsrc_xyz: "moviesapi",
@@ -133,10 +164,21 @@ const SERVER_ALIASES: Record<string, string> = {
   vidsrc_io: "moviesapi",
   vidsrc_cc: "moviesapi",
   vidbinge: "moviesapi",
-  anyembed: "moviesapi",
   superembed: "moviesapi",
   multiembed: "moviesapi",
-  rivestream: "moviesapi"
+  rivestream: "moviesapi",
+
+  server10: "vidnest",
+  vidnest: "vidnest",
+
+  server11: "anyembed",
+  anyembed: "anyembed",
+
+  server12: "primesrc",
+  primesrc: "primesrc",
+
+  server13: "cinesrc",
+  cinesrc: "cinesrc"
 };
 
 export function normalizeServerId(server?: string): string {
@@ -216,6 +258,26 @@ export function buildCanonicalEmbedUrl(
       return type === "movie"
         ? `https://bingeapi.st/embed/movie/${tmdbId}`
         : `https://bingeapi.st/embed/tv/${tmdbId}/${s}/${e}`;
+
+    case "vidnest":
+      return type === "movie"
+        ? `https://vidnest.fun/movie/${tmdbId}`
+        : `https://vidnest.fun/tv/${tmdbId}/${s}/${e}`;
+
+    case "anyembed":
+      return type === "movie"
+        ? `https://anyembed.xyz/movie/${tmdbId}`
+        : `https://anyembed.xyz/tv/${tmdbId}/${s}/${e}`;
+
+    case "primesrc":
+      return type === "movie"
+        ? `https://primesrc.me/embed/movie?tmdb=${tmdbId}`
+        : `https://primesrc.me/embed/tv?tmdb=${tmdbId}&season=${s}&episode=${e}`;
+
+    case "cinesrc":
+      return type === "movie"
+        ? `https://cinesrc.st/embed/movie/${tmdbId}`
+        : `https://cinesrc.st/embed/tv/${tmdbId}/${s}/${e}`;
 
     default:
       return type === "movie"

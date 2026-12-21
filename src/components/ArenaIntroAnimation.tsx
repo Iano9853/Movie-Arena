@@ -7,6 +7,7 @@ import {
   unlockArenaSignatureAudio,
   type SignatureAuraHandle
 } from "../utils/arenaSignatureAudio";
+import { isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
 
 interface ArenaIntroAnimationProps {
   onComplete: () => void;
@@ -19,7 +20,8 @@ export default function ArenaIntroAnimation({
   title,
   autoPlaySound = true
 }: ArenaIntroAnimationProps) {
-  // Cinematic 3.8s Movie Arena signature reveal synced to the Obsidian Monolith audio swell
+  const isTvDevice = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+  // Cinematic 6.2s Movie Arena signature reveal synced to the Obsidian Monolith audio swell
   const [phase, setPhase] = useState<"reveal" | "dissolve">("reveal");
   const [isMuted, setIsMuted] = useState<boolean>(() => {
     return safeGetStorage("arena_intro_muted") === "true";
@@ -108,21 +110,23 @@ export default function ArenaIntroAnimation({
 
       {/* Center Cinematic Presentation */}
       <div className="relative flex flex-col items-center justify-center text-center space-y-4 px-6 max-w-xl">
-        {/* Breathing Horizon Halo synced to the 0.52s theater bass drop */}
-        <motion.div
-          initial={{ scale: 0.65, opacity: 0.12 }}
-          animate={{ scale: [0.65, 1.24, 1.02], opacity: [0.12, 0.58, 0.3] }}
-          transition={{ duration: 1.5, times: [0, 0.35, 1], ease: "easeOut" }}
-          className="absolute w-80 h-80 rounded-full bg-sky-500/20 blur-3xl pointer-events-none"
-        />
-
-        {/* Expanding Sub-Impact Shockwave Ring */}
-        <motion.div
-          initial={{ scale: 0.85, opacity: 0 }}
-          animate={{ scale: [0.85, 1.65], opacity: [0.55, 0] }}
-          transition={{ duration: 1.35, delay: 0.48, ease: "easeOut" }}
-          className="absolute w-28 h-28 rounded-3xl border border-sky-400/45 pointer-events-none"
-        />
+        {/* Skip heavy GPU blur-3xl animation on Smart TVs to keep playback silky-smooth */}
+        {!isTvDevice && (
+          <>
+            <motion.div
+              initial={{ scale: 0.65, opacity: 0.12 }}
+              animate={{ scale: [0.65, 1.24, 1.02], opacity: [0.12, 0.58, 0.3] }}
+              transition={{ duration: 1.5, times: [0, 0.35, 1], ease: "easeOut" }}
+              className="absolute w-80 h-80 rounded-full bg-sky-500/20 blur-3xl pointer-events-none"
+            />
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0 }}
+              animate={{ scale: [0.85, 1.65], opacity: [0.55, 0] }}
+              transition={{ duration: 1.35, delay: 0.48, ease: "easeOut" }}
+              className="absolute w-28 h-28 rounded-3xl border border-sky-400/45 pointer-events-none"
+            />
+          </>
+        )}
 
         {/* Sculpted Movie Arena Emblem */}
         <motion.div

@@ -1840,7 +1840,11 @@ const STREAM_HEALTH_TARGETS = [
   { id: "nontongo", host: "www.nontongo.win", url: "https://www.nontongo.win/embed/movie/533535" },
   { id: "vidrock", host: "vidrock.net", url: "https://vidrock.net/embed/movie/533535" },
   { id: "vidsrc_to", host: "vidsrc.to", url: "https://vidsrc.to/embed/movie/533535" },
-  { id: "moviesapi", host: "bingeapi.st", url: "https://bingeapi.st/embed/movie/533535" }
+  { id: "moviesapi", host: "bingeapi.st", url: "https://bingeapi.st/embed/movie/533535" },
+  { id: "vidnest", host: "vidnest.fun", url: "https://vidnest.fun/movie/533535" },
+  { id: "anyembed", host: "anyembed.xyz", url: "https://anyembed.xyz/movie/533535" },
+  { id: "primesrc", host: "primesrc.me", url: "https://primesrc.me/embed/movie?tmdb=533535" },
+  { id: "cinesrc", host: "cinesrc.st", url: "https://cinesrc.st/embed/movie/533535" }
 ] as const;
 
 interface StreamNodeStatus {
@@ -4168,6 +4172,10 @@ app.get("/api/movies/popular", async (req, res) => {
           .filter((m: any) => isMovieReleased(m.release_date));
       }
 
+      if (results.length === 0) {
+        const fb = await getFallbackMoviesPopular({ page: Number(queryParam) || 1, genre, year, sort });
+        return res.json({ configured: true, fallback: true, results: fb });
+      }
       return res.json({ configured: true, results });
     } else {
       const [popularRes, trendingRes] = await Promise.all([

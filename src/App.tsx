@@ -107,7 +107,7 @@ const AppStartupLoader = lazyWithRetry(() => import("./components/AppStartupLoad
 const Section3DSearchBar = lazyWithRetry(() => import("./components/Section3DSearchBar"));
 const PlayStoreComplianceModal = lazyWithRetry(() => import("./components/PlayStoreComplianceModal"));
 import ArenaIntroAnimation from "./components/ArenaIntroAnimation";
-import { unlockArenaSignatureAudio } from "./utils/arenaSignatureAudio";
+import { unlockArenaSignatureAudio, playArenaSignatureAura } from "./utils/arenaSignatureAudio";
 const SuperAiVoiceModal = lazyWithRetry(() => import("./components/SuperAiVoiceModal"));
 const FootballCenter = lazyWithRetry(() => import("./components/FootballCenter"));
 const WildlifeDocumentariesHub = lazyWithRetry(() => import("./components/WildlifeDocumentariesHub"));
@@ -5051,7 +5051,7 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
                 setIsStreamSuspended(playbackState === "paused");
                 setIsPlaying(playbackState !== "paused");
-                if (introAutoPlayEnabled && !isTvModeLayout && playbackState !== "paused") {
+                if (introAutoPlayEnabled && playbackState !== "paused") {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
@@ -5111,7 +5111,7 @@ export default function App() {
                 setActivePlayerTitle(activeMedia.title);
                 setIsStreamSuspended(playbackState === "paused");
                 setIsPlaying(playbackState !== "paused");
-                if (introAutoPlayEnabled && !isTvModeLayout && playbackState !== "paused") {
+                if (introAutoPlayEnabled && playbackState !== "paused") {
                   setIntroPlaySeq((n) => n + 1);
                   setShowArenaIntro(true);
                 }
@@ -5139,7 +5139,8 @@ export default function App() {
                 }
               } else if (activeMedia.type === "local") {
                 const ytId = activeMedia.youtubeId || activeMedia.id;
-                let embedUrl = `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
+                const ytOrigin = typeof window !== "undefined" ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
+                let embedUrl = `https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
                 if (startVal > 0) embedUrl += `&start=${startVal}`;
                 setSelectedLocalMovie({
                   id: String(activeMedia.id),
@@ -5156,7 +5157,8 @@ export default function App() {
                 setIsStreamSuspended(false);
                 setIsPlaying(playbackState !== "paused");
               } else if (activeMedia.type === "music") {
-                let embedUrl = `https://www.youtube.com/embed/${activeMedia.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
+                const ytOrigin = typeof window !== "undefined" ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
+                let embedUrl = `https://www.youtube.com/embed/${activeMedia.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
                 if (startVal > 0) embedUrl += `&start=${startVal}`;
                 setCurrentSong({ id: String(activeMedia.id), title: activeMedia.title } as any);
                 setIsPlayingSong(true);
@@ -5891,34 +5893,45 @@ export default function App() {
   const loadMoreMovies = async () => {
     if (isMoreMoviesLoading) return;
     setIsMoreMoviesLoading(true);
-    const nextPage = moviesPage + 1;
+    const activeGenre = activeMovieGenre;
+    const activeSort = activeMovieSort;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/movies/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/movies/popular?page=${pageNum}&genre=${encodeURIComponent(activeGenre)}&sort=${encodeURIComponent(activeSort)}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
+
     try {
-      const endpoint = debouncedSearchQuery 
-        ? `/api/movies/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}` 
-        : `/api/movies/popular?page=${nextPage}&genre=${activeMovieGenre}&sort=${activeMovieSort}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = moviesPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(movies.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+
+      // If a genre page returned only duplicates, automatically jump one more page ahead!
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+
+      if (fresh.length > 0) {
         setMovies(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setMoviesPage(nextPage);
-        showToast(`Loaded ${data.results.length} more full movies!`, "success");
-        setAppNotifications(prev => [
-          {
-            id: `load-more-movies-${nextPage}-${Date.now()}`,
-            title: `🎬 Cinema Library Expanded (Page ${nextPage})`,
-            message: `Loaded ${data.results.length} more blockbuster hit titles into your movie tab!`,
-            type: "info",
-            timestamp: "Just Now",
-            isRead: false
-          },
-          ...prev
-        ]);
+        setMoviesPage(targetPage);
+        showToast(`Loaded ${fresh.length} more ${activeGenre ? "genre " : ""}movies!`, "success");
+      } else {
+        setMoviesPage(targetPage);
+        showToast("No more new movies found for this genre right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more movies right now. Please tap again.", "warning");
     } finally {
       setIsMoreMoviesLoading(false);
     }
@@ -6336,11 +6349,17 @@ export default function App() {
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
+      setShowMobileSearch(true);
+      showToast(
+        "Direct mic isn't built into this TV browser — tap the Mic button on your TV remote keyboard to speak into the search box.",
+        "warning",
+        "Use TV Remote Mic"
+      );
       setAppNotifications(prev => [
         {
           id: `voice-unsupported-${Date.now()}`,
-          title: "🎙️ Voice Search Unsupported",
-          message: "Your current browser does not support the Web Speech API. Please try Google Chrome or Safari for voice search capabilities!",
+          title: "Voice Search Tip (TV Browser)",
+          message: "This browser doesn't expose Web Speech directly. Open the search box and press the Microphone button on your TV remote keyboard to dictate!",
           type: "warning",
           timestamp: "Just Now",
           isRead: false
@@ -6359,28 +6378,17 @@ export default function App() {
 
     setIsVoiceListening(true);
     setVoiceTarget(target);
-    
+    showToast("Listening... speak a movie, show, DJ title, or song now.", "info", "Voice Search Active");
+
     const startTime = Date.now();
     let hasResult = false;
-
-    setAppNotifications(prev => [
-      {
-        id: `voice-started-${Date.now()}`,
-        title: `🎙️ Voice Search Active (${target.replace('_', ' ').toUpperCase()})`,
-        message: "Listening... speak now! Tell me any title, cartoon, DJ movie or song you want to find.",
-        type: "info",
-        timestamp: "Just Now",
-        isRead: false
-      },
-      ...prev
-    ]);
 
     recognition.onresult = (event: any) => {
       hasResult = true;
       const transcript = event.results[0][0].transcript;
       if (transcript) {
         const cleanText = transcript.replace(/[.,\/#!$%\^&\*;:{}=\-_\`~()]/g, "").trim();
-        
+
         if (target === "coming_soon") {
           setComingSoonQuery(cleanText);
           setSearchQuery(cleanText);
@@ -6394,18 +6402,8 @@ export default function App() {
         } else {
           setSearchQuery(cleanText);
         }
-        
-        setAppNotifications(prev => [
-          {
-            id: `voice-result-${Date.now()}`,
-            title: `🗣️ Heard: "${cleanText}"`,
-            message: `Filtered ${target.replace('_', ' ')} results for "${cleanText}".`,
-            type: "info",
-            timestamp: "Just Now",
-            isRead: false
-          },
-          ...prev
-        ]);
+
+        showToast(`Searching for "${cleanText}"`, "success", "Heard You");
       }
     };
 
@@ -6413,8 +6411,8 @@ export default function App() {
       console.warn("Speech recognition error", event.error);
       setIsVoiceListening(false);
       setVoiceTarget(null);
-      
-      const isPermissionDenied = event.error === "not-allowed";
+
+      const isPermissionDenied = event.error === "not-allowed" || event.error === "service-not-allowed";
       const inIframe = (() => {
         try {
           return window.self !== window.top;
@@ -6422,65 +6420,37 @@ export default function App() {
           return true;
         }
       })();
-      
-      let errMsg = "Voice capture ended or timed out. Please click again to speak.";
+
+      let errMsg = "Voice capture ended or timed out. Please tap again to speak.";
       if (isPermissionDenied) {
-        if (inIframe) {
-          errMsg = "Microphone access blocked. Because you are inside the AI Studio preview iframe, the browser denies microphone access. To resolve this, tap 'Open in New Tab' above to launch the standalone app and search with your voice!";
-        } else {
-          errMsg = "Microphone access blocked. Please enable microphone permissions in your phone's browser address bar / settings.";
-        }
+        setShowMobileSearch(true);
+        errMsg = inIframe
+          ? "Mic blocked inside preview iframe — open the app in a full tab or use your TV remote keyboard mic."
+          : "Mic permission denied. Allow microphone in browser settings, or use the Mic key on your TV remote keyboard.";
+      } else if (event.error === "audio-capture") {
+        setShowMobileSearch(true);
+        errMsg = "No microphone detected on this device. Use the Mic button on your TV remote keyboard to speak.";
       } else if (event.error === "network") {
-        errMsg = "Network error occurred during speech detection. Please check your mobile connection.";
+        errMsg = "Network error during voice detection. Check your connection and try again.";
       } else if (event.error === "no-speech") {
-        errMsg = "No speech was detected. Please try holding your phone closer or speaking louder.";
+        errMsg = "No speech detected. Hold closer and speak clearly, then try again.";
       }
 
-      setAppNotifications(prev => [
-        {
-          id: `voice-error-${Date.now()}`,
-          title: isPermissionDenied ? "🎙️ Mic Permission Required" : "🎙️ Voice Search Cancelled",
-          message: errMsg,
-          type: "warning",
-          timestamp: "Just Now",
-          isRead: false
-        },
-        ...prev
-      ]);
+      showToast(errMsg, "warning", isPermissionDenied ? "Mic Permission Needed" : "Voice Search Notice");
     };
 
     recognition.onend = () => {
       setIsVoiceListening(false);
       setVoiceTarget(null);
-      
-      const elapsed = Date.now() - startTime;
-      if (!hasResult && elapsed < 1500) {
-        const inIframe = (() => {
-          try {
-            return window.self !== window.top;
-          } catch (e) {
-            return true;
-          }
-        })();
-        
-        let warningMessage = "Microphone connection ended instantly. ";
-        if (inIframe) {
-          warningMessage += "This is because web browsers block microphone permissions when apps run inside a sandbox iframe. Please tap the 'Open in New Tab' link at the very top of the app to launch it in a full tab, where you can easily grant microphone access!";
-        } else {
-          warningMessage += "Please verify that you have granted microphone permissions in your phone's browser address bar or system settings, and make sure no other app is using your microphone.";
-        }
 
-        setAppNotifications(prev => [
-          {
-            id: `voice-quick-end-${Date.now()}`,
-            title: "🎙️ Mobile Voice Access Tip",
-            message: warningMessage,
-            type: "warning",
-            timestamp: "Just Now",
-            isRead: false
-          },
-          ...prev
-        ]);
+      const elapsed = Date.now() - startTime;
+      if (!hasResult && elapsed < 1200) {
+        setShowMobileSearch(true);
+        showToast(
+          "Mic closed immediately — allow mic permission or press the Mic button on your TV remote keyboard.",
+          "warning",
+          "Voice Search Tip"
+        );
       }
     };
 
@@ -6490,6 +6460,8 @@ export default function App() {
       console.error("Failed to start voice recognition", err);
       setIsVoiceListening(false);
       setVoiceTarget(null);
+      setShowMobileSearch(true);
+      showToast("Could not start mic here. Use the Mic key on your TV remote keyboard.", "warning", "Voice Search");
     }
   };
 
@@ -6866,9 +6838,6 @@ export default function App() {
     if (isTvModeLayout) {
       setIsAdShieldLocked(false);
       setPlayerPanelTab("servers");
-      if (Object.keys(streamServerHealth).length === 0) {
-        void fetchStreamServerHealth(false);
-      }
     }
     setIsSandboxMirrorActive(false);
     setSandboxGuardDismissed(false);
@@ -6887,6 +6856,7 @@ export default function App() {
 
     if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
+      playArenaSignatureAura({ muted: false });
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
@@ -7022,9 +6992,6 @@ export default function App() {
     if (isTvModeLayout) {
       setIsAdShieldLocked(false);
       setPlayerPanelTab("servers");
-      if (Object.keys(streamServerHealth).length === 0) {
-        void fetchStreamServerHealth(false);
-      }
     }
     setIsSandboxMirrorActive(false);
     setSandboxGuardDismissed(false);
@@ -7037,6 +7004,7 @@ export default function App() {
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
+      playArenaSignatureAura({ muted: false });
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
@@ -7512,12 +7480,13 @@ export default function App() {
     const videoId = cleanYoutubeId(rawId) || rawId;
     let embedUrl = "";
 
+    const ytOrigin = typeof window !== "undefined" ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
     if (server === "nocookie") {
-      embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&rel=0`;
+      embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
     } else if (server === "piped") {
       embedUrl = `https://piped.video/embed/${videoId}`;
     } else {
-      embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&rel=0`;
+      embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
     }
 
     setActivePlayerUrl(embedUrl);
@@ -7540,6 +7509,7 @@ export default function App() {
     setIsPlaying(true);
     if (introAutoPlayEnabled) {
       unlockArenaSignatureAudio();
+      playArenaSignatureAura({ muted: false });
       setIntroPlaySeq((n) => n + 1);
       setShowArenaIntro(true);
     }
@@ -7585,14 +7555,15 @@ export default function App() {
 
     const streamParams = `id=${encodeURIComponent(activeSong.id)}&title=${encodeURIComponent(activeSong.title || "")}${activeSong.artist ? `&artist=${encodeURIComponent(activeSong.artist)}` : ""}`;
 
+    const ytOrigin = typeof window !== "undefined" ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
     if (server === "youtube") {
-      const embedUrl = `https://www.youtube.com/embed/${activeSong.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
+      const embedUrl = `https://www.youtube.com/embed/${activeSong.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "piped") {
       const embedUrl = `https://piped.video/embed/${activeSong.id}`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "yewtu") {
-      const embedUrl = `https://www.youtube-nocookie.com/embed/${activeSong.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0`;
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${activeSong.id}?autoplay=1&enablejsapi=1&playsinline=1&rel=0${ytOrigin}`;
       setActivePlayerUrl(embedUrl);
     } else if (server === "audio") {
       setIsAudioStreamLoading(true);
@@ -10389,7 +10360,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       allowFullScreen
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                       title={activePlayerTitle}
-                      referrerPolicy="no-referrer-when-downgrade"
+                      referrerPolicy={/youtube(-nocookie)?\.com\/embed/i.test(activePlayerUrl) ? "strict-origin-when-cross-origin" : "no-referrer-when-downgrade"}
                       loading="eager"
                     ></iframe>
                   )}
@@ -13738,18 +13709,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <button
                 type="button"
                 onClick={() => {
-                  if (activeMovieSort || activeMovieGenre) {
-                    setActiveMovieGenre("");
-                    setActiveMovieSort("");
-                  } else {
-                    setShowAllHomeMovies(true);
-                    loadMoreMovies();
-                  }
+                  setShowAllHomeMovies(true);
+                  loadMoreMovies();
                 }}
                 disabled={isMoreMoviesLoading}
                 className="min-h-[42px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                {activeMovieSort || activeMovieGenre ? "Reset Filter" : isMoreMoviesLoading ? "Loading..." : "Load More Full Movies"}
+                {isMoreMoviesLoading
+                  ? "Loading..."
+                  : activeMovieSort || activeMovieGenre
+                    ? "Load More in Genre"
+                    : "Load More Full Movies"}
               </button>
             </div>
 

@@ -15,6 +15,7 @@ let sharedIntroCtx: AudioContext | null = null;
 let cachedImpulseBuffer: AudioBuffer | null = null;
 let cachedImpulseSampleRate = 0;
 let activeStopHandle: (() => void) | null = null;
+let lastAuraStartMs = 0;
 
 function getAudioContextConstructor(): AudioContextConstructor | null {
   if (typeof window === "undefined") return null;
@@ -61,7 +62,7 @@ function buildDarkTheaterImpulse(ctx: AudioContext): AudioBuffer {
     return cachedImpulseBuffer;
   }
 
-  const durationSeconds = 2.4;
+  const durationSeconds = 1.1;
   const sampleRate = ctx.sampleRate;
   const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
   const preDelaySamples = Math.floor(sampleRate * 0.02);
@@ -173,18 +174,23 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
   compressor.connect(masterGain);
   masterGain.connect(ctx.destination);
 
-  // Dark Theater Reverb Bus (strictly dark & wide)
-  const convolver = ctx.createConvolver();
-  convolver.buffer = buildDarkTheaterImpulse(ctx);
-  const reverbDarkener = ctx.createBiquadFilter();
-  reverbDarkener.type = "lowpass";
-  reverbDarkener.frequency.setValueAtTime(680, now);
-  const reverbGain = ctx.createGain();
-  reverbGain.gain.setValueAtTime(0.52, now);
+  // Dark Theater Reverb Bus (safely guarded for Smart TV Web Audio engines)
+  let convolver: ConvolverNode | null = null;
+  try {
+    convolver = ctx.createConvolver();
+    convolver.buffer = buildDarkTheaterImpulse(ctx);
+    const reverbDarkener = ctx.createBiquadFilter();
+    reverbDarkener.type = "lowpass";
+    reverbDarkener.frequency.setValueAtTime(680, now);
+    const reverbGain = ctx.createGain();
+    reverbGain.gain.setValueAtTime(0.45, now);
 
-  convolver.connect(reverbDarkener);
-  reverbDarkener.connect(reverbGain);
-  reverbGain.connect(bassShelf);
+    convolver.connect(reverbDarkener);
+    reverbDarkener.connect(reverbGain);
+    reverbGain.connect(bassShelf);
+  } catch {
+    convolver = null;
+  }
 
   const dryBus = ctx.createGain();
   dryBus.gain.setValueAtTime(0.95, now);
@@ -209,7 +215,7 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
       routed = panner;
     }
     routed.connect(useDrive ? bassDrive : dryBus);
-    if (wetAmount > 0) {
+    if (wetAmount > 0 && convolver) {
       const send = ctx.createGain();
       send.gain.setValueAtTime(wetAmount, now);
       routed.connect(send);
@@ -416,7 +422,7 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
         try {
           masterGain.disconnect();
           compressor.disconnect();
-          convolver.disconnect();
+          convolver?.disconnect();
         } catch {}
       }, 170);
       cleanupTimers.push(stopTimer);
@@ -427,7 +433,7 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
     try {
       masterGain.disconnect();
       compressor.disconnect();
-      convolver.disconnect();
+      convolver?.disconnect();
     } catch {}
   }, (totalDuration + 0.25) * 1000);
   cleanupTimers.push(naturalCleanup);
@@ -447,6 +453,12 @@ export function playArenaSignatureAura(options: PlaySignatureAuraOptions = {}): 
 
   if (isMuted) {
     return { stop: () => {} };
+  }
+
+  // If audio was already started synchronously inside the user's click gesture moments ago, keep it playing smoothly!
+  if (activeStopHandle && Date.now() - lastAuraStartMs < 1200) {
+    const keepStop = activeStopHandle;
+    return { stop: keepStop };
   }
 
   if (activeStopHandle) {
@@ -474,20 +486,20 @@ export function playArenaSignatureAura(options: PlaySignatureAuraOptions = {}): 
     if (cancelled || innerHandle) return;
     detachGestureListener();
     try {
-      innerHandle = scheduleMovieArenaAura(ctx, options.volume ?? 0.88);
+      lastAuraStartMs = Date.now();
+      innerHandle = scheduleMovieArenaAura(ctx, options.volume ?? 0.92);
       activeStopHandle = innerHandle.stop;
     } catch {}
   };
 
+  // Attempt immediately inside the current gesture even while resuming
   if (ctx.state === "running") {
     triggerPlay();
   } else {
     ctx
       .resume()
       .then(() => {
-        if (!cancelled && ctx.state === "running") {
-          triggerPlay();
-        }
+        if (!cancelled) triggerPlay();
       })
       .catch(() => {});
 
