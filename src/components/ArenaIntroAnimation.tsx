@@ -43,14 +43,14 @@ export default function ArenaIntroAnimation({
       audioHandleRef.current = playArenaSignatureAura({ muted: false });
     }
 
-    // Dissolve smoothly at 3.25s while the hall reverb tail glides into the opening scene
+    // Dissolve smoothly at 5.45s while the hall reverb tail glides into the opening scene
     const dissolveTimer = window.setTimeout(() => {
       setPhase("dissolve");
-    }, 3250);
+    }, 5450);
 
     const finishTimer = window.setTimeout(() => {
       handleFinish(false);
-    }, 3800);
+    }, 6200);
 
     return () => {
       window.clearTimeout(dissolveTimer);

@@ -5005,7 +5005,7 @@ export default function App() {
             lastProcessedCommandSeqRef.current = seqNum;
           }
 
-          if (command === "stop" || (isNewCommand && !activeMedia)) {
+          if (isNewCommand && (command === "stop" || !activeMedia)) {
             setLastSyncedMediaId("");
             setPlayerType(null);
             setActivePlayerUrl("");
@@ -5502,8 +5502,9 @@ export default function App() {
 
   useEffect(() => {
     let timer: any = null;
-    if (playerType === "music" && currentSong && isPlayingSong && autoPlayNext) {
-      const seconds = durationSecs(currentSong.duration || "3:30");
+    // Only use a fallback duration timer for raw HTML5 audio mode; YouTube/iframe advances via real playerState === 0 so songs never cut off mid-play on TV!
+    if (playerType === "music" && musicPlayerServer === "audio" && currentSong && isPlayingSong && autoPlayNext) {
+      const seconds = durationSecs(currentSong.duration || "3:30") + 180;
       timer = setTimeout(() => {
         if (songs.length > 0) {
           const currentIndex = songs.findIndex(s => s.id === currentSong.id);
@@ -5516,7 +5517,7 @@ export default function App() {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [currentSong, playerType, isPlayingSong, autoPlayNext, songs]);
+  }, [currentSong, playerType, musicPlayerServer, isPlayingSong, autoPlayNext, songs]);
 
   // Synchronize play/pause soundtrack state with the direct HTML5 audio element
   useEffect(() => {
@@ -11541,7 +11542,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         <>
       {/* Clean Slate-Navy Cinema Top Navigation Header */}
       <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 border-b border-sky-400/20 w-full">
-        <div className="arena-fluid-shell h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div className={`arena-fluid-shell ${isTvModeLayout ? "py-2 flex flex-col gap-2" : "min-h-14 sm:min-h-16 py-1.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3"}`}>
+          <div className={isTvModeLayout ? "flex items-center justify-between gap-3 w-full min-w-0" : "contents"}>
           {/* Left: Back/Home Controls + Festive Holiday Brand Mark + Inline Desktop Search */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             {(activeTab !== "movies" || searchQuery.trim() !== "" || activeMovieGenre || activeMovieSort) && (
@@ -11586,7 +11588,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 </span>
               </button>
 
-              <ChristmasFestiveScene className="hidden sm:inline-flex" />
+              {!isTvModeLayout && <ChristmasFestiveScene className="hidden 2xl:inline-flex shrink-0" />}
             </div>
 
             {isEmbeddedMode && (
@@ -11636,7 +11638,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
 
           {/* Center-Right (Desktop & Smart TV): Primary Category Links + Browse All Drawer Trigger */}
-          <nav className="hidden md:flex items-center gap-3 xl:gap-5 shrink-0" aria-label="Primary Hubs">
+          <nav
+            className={isTvModeLayout
+              ? "hidden"
+              : "hidden xl:flex items-center gap-4 shrink-0"}
+            aria-label="Primary Hubs"
+          >
             {[
               { id: "movies", label: "Movies" },
               { id: "tv", label: "TV Shows" },
@@ -11724,16 +11731,18 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </button>
 
             {/* Small Birthday Celebration Icon Button next to Install App */}
-            <button
-              id="header-birthday-tribute-btn"
-              type="button"
-              onClick={() => setIsBirthdayModalOpen(true)}
-              className="min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/40 text-sky-400 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              title="Happy Birthday Alphonsa Nthenya (Nov 25)"
-              aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
-            >
-              <Cake className="w-4 h-4" />
-            </button>
+            {!isTvModeLayout && (
+              <button
+                id="header-birthday-tribute-btn"
+                type="button"
+                onClick={() => setIsBirthdayModalOpen(true)}
+                className="min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/40 text-sky-400 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                title="Happy Birthday Alphonsa Nthenya (Nov 25)"
+                aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
+              >
+                <Cake className="w-4 h-4" />
+              </button>
+            )}
 
             {/* Notification Bell */}
             <button 
@@ -11900,6 +11909,53 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
           </div>
+          </div>
+
+          {/* Dedicated Row 2 Navigation Bar for TV Mode & Medium Viewports (zero overlap with Brand / Search / Actions) */}
+          <nav
+            className={
+              isTvModeLayout
+                ? "flex items-center gap-3 w-full overflow-x-auto border-t border-white/10 pt-2 pb-0.5 scrollbar-none"
+                : "hidden md:flex xl:hidden items-center gap-3 w-full overflow-x-auto border-t border-white/10 pt-1.5 pb-0.5 scrollbar-none"
+            }
+            aria-label="Smart TV & Tablet Navigation"
+          >
+            {[
+              { id: "movies", label: "Movies" },
+              { id: "tv", label: "TV Shows" },
+              { id: "channels", label: "Live TV" },
+              { id: "football_center", label: "Live Sports" },
+              { id: "music", label: "Music" },
+              { id: "cast", label: "Watch on TV" }
+            ].map((navItem) => {
+              const active = activeTab === navItem.id;
+              return (
+                <button
+                  key={`row2-${navItem.id}`}
+                  type="button"
+                  onClick={() => {
+                    switchTabWithAnimation(navItem.id);
+                    setSearchQuery("");
+                  }}
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    active
+                      ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                      : "bg-[#101826] text-slate-200 hover:text-white border-white/10 hover:border-cyan-400/50"
+                  }`}
+                >
+                  {navItem.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setIsExploreDrawerOpen(true)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold text-cyan-300 hover:text-white bg-[#101826] hover:bg-[#152033] border border-cyan-400/35 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>Browse All</span>
+            </button>
+          </nav>
         </div>
 
         {/* Mobile / Compact Expandable Search Input */}

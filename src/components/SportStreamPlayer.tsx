@@ -119,13 +119,32 @@ export default function SportStreamPlayer({
           : activeUrl.trim();
 
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
+      let startupTimer: ReturnType<typeof setTimeout> | null = null;
       let watchdogTimer: ReturnType<typeof setInterval> | null = null;
       let destroyed = false;
 
+      const clearStartupTimer = () => {
+        if (startupTimer) {
+          clearTimeout(startupTimer);
+          startupTimer = null;
+        }
+      };
+
       const onWaiting = () => setIsBuffering(true);
-      const onPlaying = () => setIsBuffering(false);
+      const onPlaying = () => {
+        clearStartupTimer();
+        setIsBuffering(false);
+      };
+      const onLoadedData = () => {
+        if (video.readyState >= 2 || video.currentTime > 0) {
+          clearStartupTimer();
+          setIsBuffering(false);
+        }
+      };
       video.addEventListener("waiting", onWaiting);
       video.addEventListener("playing", onPlaying);
+      video.addEventListener("loadeddata", onLoadedData);
+      video.addEventListener("canplay", onLoadedData);
 
       const loadHlsModule = async (): Promise<any> => {
         try {
@@ -140,6 +159,42 @@ export default function SportStreamPlayer({
         setIsBuffering(true);
         const nativeSupport = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
         const shouldUseNativeFirst = nativeSupport && preferNativeHls;
+
+        const triggerStartupFallback = async () => {
+          if (destroyed || (video.readyState >= 2 && video.currentTime > 0.1)) return;
+          if (!mustProxyHttp && trimmedUrl.startsWith("https://") && !autoFallbackTriedRef.current) {
+            autoFallbackTriedRef.current = true;
+            setUseProxy((prev) => !prev);
+            return;
+          }
+          if (!decoderFlipTriedRef.current) {
+            const mod = await loadHlsModule();
+            if (!destroyed && mod && mod.isSupported() && preferNativeHls) {
+              decoderFlipTriedRef.current = true;
+              setPreferNativeHls(false);
+              return;
+            }
+            if (!destroyed && nativeSupport && !preferNativeHls) {
+              decoderFlipTriedRef.current = true;
+              setPreferNativeHls(true);
+              return;
+            }
+          }
+          if (candidateIdx + 1 < candidateUrls.length) {
+            setCandidateIdx((prev) => prev + 1);
+            return;
+          }
+          setIsBuffering(false);
+          setLoadError("Stream took too long to respond on this TV. Try switching Cloud Relay / Decoder or pick another channel.");
+          onAllFailed?.();
+        };
+
+        const armStartupTimer = () => {
+          clearStartupTimer();
+          startupTimer = setTimeout(() => {
+            void triggerStartupFallback();
+          }, 6000);
+        };
 
         const attachNativeHls = () => {
           let noVideoTicks = 0;
@@ -158,6 +213,7 @@ export default function SportStreamPlayer({
             return false;
           };
           const onNativeError = async () => {
+            clearStartupTimer();
             setIsBuffering(false);
             if (!mustProxyHttp && trimmedUrl.startsWith("https://") && !autoFallbackTriedRef.current) {
               autoFallbackTriedRef.current = true;
@@ -181,6 +237,7 @@ export default function SportStreamPlayer({
           video.src = finalUrl;
           video.load();
           video.play().catch(() => {});
+          armStartupTimer();
           watchdogTimer = setInterval(() => {
             if (destroyed || video.paused || video.ended) return;
             if (video.currentTime > 1.2 && video.videoWidth === 0) {
@@ -194,9 +251,12 @@ export default function SportStreamPlayer({
           }, 2000);
           cleanupHandlers = () => {
             destroyed = true;
+            clearStartupTimer();
             if (watchdogTimer) clearInterval(watchdogTimer);
             video.removeEventListener("waiting", onWaiting);
             video.removeEventListener("playing", onPlaying);
+            video.removeEventListener("loadeddata", onLoadedData);
+            video.removeEventListener("canplay", onLoadedData);
             video.removeEventListener("loadedmetadata", onLoadedMetadata);
             video.removeEventListener("error", onNativeError);
             hls?.destroy();
@@ -246,6 +306,7 @@ export default function SportStreamPlayer({
           if (isMobileTouch) hls.autoLevelCapping = 1;
           hls.loadSource(finalUrl);
           hls.attachMedia(video);
+          armStartupTimer();
 
           hls.on(HlsModule.Events.MANIFEST_PARSED, () => {
             setIsBuffering(false);
@@ -261,6 +322,7 @@ export default function SportStreamPlayer({
           let noVideoTicks = 0;
 
           hls.on(HlsModule.Events.FRAG_BUFFERED, () => {
+            clearStartupTimer();
             networkRetries = 0;
             mediaRecoveries = 0;
             stuckTicks = 0;
@@ -487,10 +549,13 @@ export default function SportStreamPlayer({
       return () => {
         effectCancelled = true;
         destroyed = true;
+        clearStartupTimer();
         if (retryTimer) clearTimeout(retryTimer);
         if (watchdogTimer) clearInterval(watchdogTimer);
         video.removeEventListener("waiting", onWaiting);
         video.removeEventListener("playing", onPlaying);
+        video.removeEventListener("loadeddata", onLoadedData);
+        video.removeEventListener("canplay", onLoadedData);
         if (cleanupHandlers) cleanupHandlers();
         else hls?.destroy();
       };

@@ -440,8 +440,16 @@ export default function ArenaChannelPlayer({
       : rawUrl;
     let destroyed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let watchdogTimer: ReturnType<typeof setInterval> | null = null;
     let loadedHandler: (() => void) | null = null;
+
+    const clearStartupTimer = () => {
+      if (startupTimer) {
+        clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+    };
 
     const safePlay = () => {
       if (destroyed || !video) return;
@@ -449,12 +457,63 @@ export default function ArenaChannelPlayer({
     };
 
     const onWaiting = () => setIsBuffering(true);
-    const onPlaying = () => setIsBuffering(false);
+    const onPlaying = () => {
+      clearStartupTimer();
+      setIsBuffering(false);
+    };
+    const onLoadedData = () => {
+      if (video.readyState >= 2 || video.currentTime > 0) {
+        clearStartupTimer();
+        setIsBuffering(false);
+      }
+    };
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("loadeddata", onLoadedData);
+    video.addEventListener("canplay", onLoadedData);
 
     const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
     let nativeErrorHandler: (() => void) | null = null;
+
+    const triggerStartupFallback = () => {
+      if (destroyed || (video.readyState >= 2 && video.currentTime > 0.1)) return;
+      if (!useProxyMirror && !needsCorsOrHttpProxy && !triedProxyFlipRef.current) {
+        triedProxyFlipRef.current = true;
+        setUseProxyMirror(true);
+        return;
+      }
+      if (!decoderFlipTriedRef.current) {
+        if (preferNativeHls && Hls.isSupported()) {
+          decoderFlipTriedRef.current = true;
+          setPreferNativeHls(false);
+          return;
+        }
+        if (!preferNativeHls && nativeHlsCapable) {
+          decoderFlipTriedRef.current = true;
+          setPreferNativeHls(true);
+          return;
+        }
+      }
+      failedFeedsRef.current.add(selectedLiveFeed.id);
+      if (autoFailoverCountRef.current < 2) {
+        autoFailoverCountRef.current += 1;
+        const fallbackFeed = activeFeedList.find((f) => !failedFeedsRef.current.has(f.id));
+        if (fallbackFeed) {
+          triedProxyFlipRef.current = false;
+          decoderFlipTriedRef.current = false;
+          setUseProxyMirror(shouldAutoProxyArenaFeed(fallbackFeed.streamUrl));
+          setSelectedLiveFeed(fallbackFeed);
+          return;
+        }
+      }
+      setIsBuffering(false);
+      setHlsError("Live channel took too long to respond. Tap Reconnect Live, switch Decoder, or try another channel.");
+    };
+
+    const armStartupTimer = () => {
+      clearStartupTimer();
+      startupTimer = setTimeout(triggerStartupFallback, 6000);
+    };
 
     if (preferNativeHls && nativeHlsCapable) {
       let noVideoTicks = 0;
@@ -463,15 +522,16 @@ export default function ArenaChannelPlayer({
         safePlay();
       };
       nativeErrorHandler = () => {
+        clearStartupTimer();
         setIsBuffering(false);
-        if (!decoderFlipTriedRef.current && Hls.isSupported()) {
-          decoderFlipTriedRef.current = true;
-          setPreferNativeHls(false);
-          return;
-        }
         if (!useProxyMirror && !needsCorsOrHttpProxy && !triedProxyFlipRef.current) {
           triedProxyFlipRef.current = true;
           setUseProxyMirror(true);
+          return;
+        }
+        if (!decoderFlipTriedRef.current && Hls.isSupported()) {
+          decoderFlipTriedRef.current = true;
+          setPreferNativeHls(false);
           return;
         }
         setHlsError("Live broadcast decoder hit an issue. Tap Switch Decoder or Try Next Live Feed.");
@@ -481,6 +541,7 @@ export default function ArenaChannelPlayer({
       video.src = effectiveUrl;
       video.load();
       safePlay();
+      armStartupTimer();
       watchdogTimer = setInterval(() => {
         if (destroyed || !video || video.paused || video.ended) return;
         if (video.currentTime > 1.2 && video.videoWidth === 0) {
@@ -531,11 +592,13 @@ export default function ArenaChannelPlayer({
       setIsBuffering(true);
       hls.loadSource(effectiveUrl);
       hls.attachMedia(video);
+      armStartupTimer();
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         setIsBuffering(false);
         safePlay();
       });
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        clearStartupTimer();
         retries = 0;
         mediaRecoveries = 0;
         stuckTicks = 0;
@@ -624,6 +687,7 @@ export default function ArenaChannelPlayer({
           mediaRecoveries++;
           hls.recoverMediaError();
         } else {
+          clearStartupTimer();
           hls.destroy();
           hlsRef.current = null;
           setIsBuffering(false);
@@ -655,16 +719,20 @@ export default function ArenaChannelPlayer({
       video.src = effectiveUrl;
       video.load();
       safePlay();
+      armStartupTimer();
     }
 
     return () => {
       destroyed = true;
+      clearStartupTimer();
       if (retryTimer) clearTimeout(retryTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
       if (nativeErrorHandler) video.removeEventListener("error", nativeErrorHandler);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("loadeddata", onLoadedData);
+      video.removeEventListener("canplay", onLoadedData);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;

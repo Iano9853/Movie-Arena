@@ -124,16 +124,16 @@ function buildFilteredNoiseBuffer(ctx: AudioContext, durationSeconds: number): A
 }
 
 /**
- * "Obsidian Monolith" Cinematic Signature (~3.85s)
+ * "Obsidian Monolith" Cinematic Signature (~6.2s)
  * Pure dark theater sub-impacts + cello/low-brass resonance (41Hz - 220Hz),
  * strictly low-passed with zero soprano chimes. Original 3-part rhythm:
  *   0.02s: Deep Frame Thump (41.2Hz E1 sub hook)
  *   0.14s: Rising Dark Double-Bass / Horn Swell
- *   0.40s: Colossal Dual Theater Sub-Drop (41.2Hz E1 + 61.7Hz B1) + Sustained Cinema Chord (to 3.65s)
+ *   0.40s: Colossal Dual Theater Sub-Drop (41.2Hz E1 + 61.7Hz B1) + Extended Cinema Chord (to 6.05s)
  */
 function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): SignatureAuraHandle {
   const now = ctx.currentTime;
-  const totalDuration = 3.85;
+  const totalDuration = 6.2;
   const cleanupTimers: number[] = [];
   const stoppableSources: Array<{ stop: (when?: number) => void }> = [];
 
@@ -164,7 +164,7 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
   const safeVol = Math.max(0.1, Math.min(1.0, targetVolume));
   masterGain.gain.setValueAtTime(0.0001, now);
   masterGain.gain.linearRampToValueAtTime(safeVol, now + 0.025);
-  masterGain.gain.setValueAtTime(safeVol, now + 2.45);
+  masterGain.gain.setValueAtTime(safeVol, now + 4.45);
   masterGain.gain.exponentialRampToValueAtTime(0.0001, now + totalDuration);
 
   bassShelf.connect(chestPunch);
@@ -323,17 +323,17 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
   // =========================================================================
   // BEAT 3 (0.40s): COLOSSAL DUAL THEATER DROP + LONG SUSTAINED MONOLITH CHORD
   // =========================================================================
-  triggerCinemaBoom(0.40, 145, 41.2, 2.3, 0.85);  // Earth-shaking E1 41.2Hz sub drop
-  triggerCinemaBoom(0.43, 185, 61.74, 2.15, 0.78); // B1 61.7Hz chest-punch fifth
+  triggerCinemaBoom(0.40, 145, 41.2, 4.15, 0.88);  // Earth-shaking E1 41.2Hz sub drop
+  triggerCinemaBoom(0.43, 185, 61.74, 3.85, 0.80); // B1 61.7Hz chest-punch fifth
 
   // Dark Cinema Brass & Contrabass Ensemble (Strictly E1 - E3, lowpass <= 660Hz)
   const brassFilter = ctx.createBiquadFilter();
   brassFilter.type = "lowpass";
   brassFilter.Q.setValueAtTime(1.8, now + 0.42);
   brassFilter.frequency.setValueAtTime(660, now + 0.42);
-  brassFilter.frequency.exponentialRampToValueAtTime(310, now + 2.1);
-  brassFilter.frequency.exponentialRampToValueAtTime(140, now + 3.65);
-  routeLow(brassFilter, 0.58);
+  brassFilter.frequency.exponentialRampToValueAtTime(340, now + 3.6);
+  brassFilter.frequency.exponentialRampToValueAtTime(135, now + 6.0);
+  routeLow(brassFilter, 0.62);
 
   const monolithVoices: Array<{ freq: number; detune: number; gain: number; pan: number; isSubDrive?: boolean }> = [
     // Deep Sub-Bass Contrabass Foundation (E1 = 41.20Hz & E2 = 82.41Hz)
@@ -357,14 +357,13 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, now + 0.42);
-    // Punchy attack followed by long deep sustained theater resonance
-    g.gain.linearRampToValueAtTime(v.gain, now + 0.5);
-    g.gain.linearRampToValueAtTime(v.gain * 0.78, now + 2.15);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 3.65);
+    g.gain.linearRampToValueAtTime(v.gain, now + 0.52);
+    g.gain.linearRampToValueAtTime(v.gain * 0.84, now + 3.85);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 5.95);
 
     if (v.isSubDrive) {
       osc.connect(g);
-      routeLow(g, 0.32, v.pan, true);
+      routeLow(g, 0.34, v.pan, true);
     } else if (typeof ctx.createStereoPanner === "function") {
       const p = ctx.createStereoPanner();
       p.pan.setValueAtTime(v.pan, now + 0.42);
@@ -377,7 +376,7 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
     }
 
     osc.start(now + 0.42);
-    osc.stop(now + 3.72);
+    osc.stop(now + 6.08);
     stoppableSources.push(osc);
   });
 
@@ -388,13 +387,13 @@ function scheduleMovieArenaAura(ctx: AudioContext, targetVolume: number): Signat
     horn.frequency.setValueAtTime(freq, now + 0.42);
     const hornGain = ctx.createGain();
     hornGain.gain.setValueAtTime(0.0001, now + 0.42);
-    hornGain.gain.linearRampToValueAtTime(0.18, now + 0.55);
-    hornGain.gain.linearRampToValueAtTime(0.14, now + 2.2);
-    hornGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.6);
+    hornGain.gain.linearRampToValueAtTime(0.20, now + 0.58);
+    hornGain.gain.linearRampToValueAtTime(0.16, now + 4.1);
+    hornGain.gain.exponentialRampToValueAtTime(0.0001, now + 5.95);
     horn.connect(hornGain);
-    routeLow(hornGain, 0.58, idx === 0 ? -0.18 : 0.18);
+    routeLow(hornGain, 0.62, idx === 0 ? -0.18 : 0.18);
     horn.start(now + 0.42);
-    horn.stop(now + 3.68);
+    horn.stop(now + 6.05);
     stoppableSources.push(horn);
   });
 
