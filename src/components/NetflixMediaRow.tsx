@@ -68,17 +68,14 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
   };
 
   return (
-    <section className="home-section-opt relative group/row space-y-3 text-left">
+    <section className="home-section-opt relative group/row space-y-3 sm:space-y-4 text-left">
       <div className="flex items-end justify-between gap-3 px-0.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-1 h-5 bg-cyan-400 rounded-sm shrink-0" />
-            <h3 className="text-lg sm:text-xl font-black font-display tracking-tight text-slate-50 truncate">
-              {title}
-            </h3>
-          </div>
+          <h3 className="netflix-row-title font-black font-display tracking-tight text-slate-50 truncate">
+            {title}
+          </h3>
           {subtitle && (
-            <p className="text-xs sm:text-sm text-slate-300 mt-0.5 truncate pl-3.5">{subtitle}</p>
+            <p className="text-xs sm:text-sm md:text-[15px] text-slate-300 mt-0.5 truncate">{subtitle}</p>
           )}
         </div>
 
@@ -88,7 +85,7 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
               type="button"
               onClick={() => scrollRow(-1)}
               aria-label={`Scroll ${title} left`}
-              className="w-9 h-9 rounded-lg bg-[#101826] hover:bg-cyan-500 text-slate-100 hover:text-slate-950 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+              className="w-9 h-9 md:w-10 md:h-10 rounded-lg bg-[#101826] hover:bg-cyan-500 text-slate-100 hover:text-slate-950 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -96,7 +93,7 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
               type="button"
               onClick={() => scrollRow(1)}
               aria-label={`Scroll ${title} right`}
-              className="w-9 h-9 rounded-lg bg-[#101826] hover:bg-cyan-500 text-slate-100 hover:text-slate-950 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+              className="w-9 h-9 md:w-10 md:h-10 rounded-lg bg-[#101826] hover:bg-cyan-500 text-slate-100 hover:text-slate-950 border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -105,7 +102,7 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
             <button
               type="button"
               onClick={onAction}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#101826] hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-white/15 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+              className="min-h-[36px] md:min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#101826] hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-white/15 text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               {actionLabel}
             </button>
@@ -115,7 +112,9 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
 
       <div
         ref={scrollerRef}
-        className="flex items-stretch gap-3.5 sm:gap-4 overflow-x-auto scrollbar-none pb-2 scroll-smooth snap-x"
+        className={`netflix-row-track flex items-stretch gap-3 sm:gap-4 lg:gap-5 overflow-x-auto scrollbar-none pb-2 scroll-smooth snap-x ${
+          isTvMode ? "snap-mandatory" : ""
+        }`}
       >
         {items.slice(0, 20).map((item, idx) => {
           const tvFlag = isTvRecord(item, forceMediaType);
@@ -123,11 +122,7 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
           return (
             <div
               key={`${title}-${tvFlag ? "tv" : "mv"}-${item.id}-${idx}`}
-              className={`shrink-0 snap-start ${
-                isTvMode
-                  ? "w-[210px] sm:w-[228px] lg:w-[248px]"
-                  : "w-[162px] sm:w-[192px] md:w-[210px] lg:w-[226px]"
-              }`}
+              className="netflix-row-card shrink-0 snap-start"
             >
               <HomeMediaCard
                 movie={itemWithType}

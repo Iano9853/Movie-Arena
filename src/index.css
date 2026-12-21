@@ -286,28 +286,197 @@ button, a, [role="button"] {
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35) !important;
 }
 
-/* Adapt poster grids & card sizing for Smart TV screens so cards feel bold and readable like Netflix on TV */
+/* Universal fluid Netflix-style layout & card proportions across phones, tablets, laptops, 720p/1080p/4K TVs (TV Mode ON or OFF) */
+.arena-fluid-shell {
+  width: 100%;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+  .arena-fluid-shell {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .arena-fluid-shell {
+    padding-left: 2.25rem;
+    padding-right: 2.25rem;
+  }
+}
+
+@media (min-width: 1440px) {
+  .arena-fluid-shell {
+    padding-left: 3rem;
+    padding-right: 3rem;
+  }
+}
+
+@media (min-width: 1920px) {
+  .arena-fluid-shell {
+    padding-left: 4rem;
+    padding-right: 4rem;
+  }
+}
+
+.netflix-row-title {
+  font-size: 1.25rem;
+  font-size: clamp(1.15rem, 1.55vw, 1.85rem);
+  line-height: 1.2;
+}
+
+.netflix-row-track {
+  -webkit-overflow-scrolling: touch;
+  padding-top: 0.25rem;
+}
+
+.netflix-row-card {
+  flex: 0 0 44%;
+  width: 44%;
+  min-width: 148px;
+}
+
+@media (min-width: 640px) {
+  .netflix-row-card {
+    flex: 0 0 30%;
+    width: 30%;
+    min-width: 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .netflix-row-card {
+    flex: 0 0 22.8%;
+    width: 22.8%;
+  }
+}
+
+@media (min-width: 1280px) {
+  .netflix-row-card {
+    flex: 0 0 18.6%;
+    width: 18.6%;
+  }
+}
+
+@media (min-width: 1700px) {
+  .netflix-row-card {
+    flex: 0 0 18.8%;
+    width: 18.8%;
+  }
+}
+
+.arena-card-title {
+  font-size: 0.95rem;
+  font-size: clamp(0.88rem, 1vw, 1.28rem);
+  line-height: 1.3;
+}
+
+.arena-card-meta {
+  font-size: 0.78rem;
+  font-size: clamp(0.75rem, 0.85vw, 1rem);
+  line-height: 1.3;
+}
+
+.arena-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (min-width: 640px) {
+  .arena-poster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.1rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .arena-poster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .arena-poster-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1.4rem;
+  }
+}
+
+@media (min-width: 1800px) {
+  .arena-poster-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1.65rem;
+  }
+}
+
+.tv-hero-banner {
+  min-height: 360px;
+  min-height: clamp(320px, 50vh, 620px);
+  max-height: 70vh;
+}
+
+/* Adapt poster grids & card sizing for Smart TV 10-foot viewing */
 .tv-mode-active {
   overflow-x: hidden !important;
 }
 
 .tv-mode-active .max-w-7xl {
   max-width: 100% !important;
-  padding-left: 1.5rem !important;
-  padding-right: 1.5rem !important;
+  padding-left: 2rem !important;
+  padding-right: 2rem !important;
 }
 
 .tv-mode-active .poster-card-opt {
-  border-radius: 0.75rem !important;
+  border-radius: 0.85rem !important;
   width: 100% !important;
   margin-left: auto;
   margin-right: auto;
 }
 
+.tv-mode-active .netflix-row-card {
+  flex: 0 0 44%;
+  width: 44%;
+}
+
+@media (min-width: 640px) {
+  .tv-mode-active .netflix-row-card {
+    flex: 0 0 30.5%;
+    width: 30.5%;
+  }
+}
+
+@media (min-width: 900px) {
+  .tv-mode-active .netflix-row-card {
+    flex: 0 0 23.2%;
+    width: 23.2%;
+  }
+}
+
+@media (min-width: 1280px) {
+  .tv-mode-active .netflix-row-card {
+    flex: 0 0 21.8%;
+    width: 21.8%;
+  }
+}
+
+@media (min-width: 1700px) {
+  .tv-mode-active .netflix-row-card {
+    flex: 0 0 18.9%;
+    width: 18.9%;
+  }
+}
+
 .tv-mode-active .arena-poster-grid {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  gap: 0.9rem !important;
+  gap: 1.1rem !important;
 }
 
 @media (min-width: 640px) {
@@ -316,11 +485,11 @@ button, a, [role="button"] {
   .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
   .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 1rem !important;
+    gap: 1.25rem !important;
   }
   .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 1rem !important;
+    gap: 1.15rem !important;
   }
 }
 
@@ -330,32 +499,35 @@ button, a, [role="button"] {
   .tv-mode-active [class*="grid-cols-2"][class*="md:grid-cols-6"],
   .tv-mode-active [class*="grid-cols-2"][class*="sm:grid-cols-4"] {
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 1.15rem !important;
+    gap: 1.4rem !important;
   }
   .tv-mode-active [class*="grid-cols-1"][class*="lg:grid-cols-4"] {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 1rem !important;
+    gap: 1.25rem !important;
   }
 }
 
 .tv-mode-active .poster-card-opt > div:last-child {
-  padding: 0.65rem 0.8rem !important;
+  padding: 0.75rem 0.9rem !important;
 }
 
 .tv-mode-active .poster-card-opt h4 {
-  font-size: 1rem !important;
+  font-size: 1.05rem !important;
+  font-size: clamp(0.95rem, 1.05vw, 1.35rem) !important;
   line-height: 1.3 !important;
   color: #f8fafc !important;
 }
 
 .tv-mode-active .poster-card-opt p {
-  font-size: 0.82rem !important;
+  font-size: 0.85rem !important;
+  font-size: clamp(0.8rem, 0.88vw, 1.05rem) !important;
   color: #cbd5e1 !important;
 }
 
 .tv-mode-active .tv-hero-banner {
-  min-height: 300px !important;
-  max-height: 440px !important;
+  min-height: 360px !important;
+  min-height: clamp(340px, 52vh, 620px) !important;
+  max-height: 70vh !important;
 }
 
 /* Force dark button/select defaults across all Smart TV engines */

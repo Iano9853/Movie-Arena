@@ -15404,6 +15404,18 @@ const startServer = async () => {
     });
   });
 
+  // Always serve/redirect /tv and /tv/ to /?role=tv so TV browsers never hit a 404
+  app.get(["/tv", "/tv/"], (req, res) => {
+    const queryIndex = req.originalUrl.indexOf("?");
+    const rawQuery = queryIndex >= 0 ? req.originalUrl.slice(queryIndex + 1) : "";
+    const params = new URLSearchParams(rawQuery);
+    if (!params.get("role")) {
+      params.set("role", "tv");
+    }
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    return res.redirect(302, `/?${params.toString()}`);
+  });
+
   const runningCompiledBundle = (process.argv[1] || "").replace(/\\/g, "/").endsWith("dist/server.cjs");
   const isProdMode = process.env.NODE_ENV === "production" || (runningCompiledBundle && process.env.NODE_ENV !== "development");
 

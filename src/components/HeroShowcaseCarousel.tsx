@@ -139,7 +139,7 @@ const HeroShowcaseCarousel = React.memo(function HeroShowcaseCarousel({
         isPausedRef.current = false;
       }}
       className={`tv-hero-banner relative rounded-2xl overflow-hidden border border-white/10 bg-[#101826] shadow-2xl flex flex-col justify-between select-none ${
-        isTvMode ? "min-h-[300px] sm:min-h-[370px]" : "min-h-[340px] sm:min-h-[440px]"
+        isTvMode ? "min-h-[340px] sm:min-h-[420px] lg:min-h-[480px]" : "min-h-[340px] sm:min-h-[440px] lg:min-h-[500px]"
       }`}
     >
       {/* Full-Bleed Backdrop / Watermark Mode */}

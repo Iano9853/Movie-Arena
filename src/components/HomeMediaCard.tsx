@@ -135,11 +135,11 @@ const HomeMediaCard = React.memo(function HomeMediaCard({
         </div>
       </div>
 
-      <div className="p-3 sm:p-3.5 space-y-1 text-left bg-[#101826]">
-        <h4 className="text-sm sm:text-[15px] font-bold text-slate-50 line-clamp-1 leading-snug group-hover:text-cyan-300 transition-colors">
+      <div className="arena-card-body p-3 sm:p-3.5 lg:p-4 space-y-1 text-left bg-[#101826]">
+        <h4 className="arena-card-title font-bold text-slate-50 line-clamp-1 leading-snug group-hover:text-cyan-300 transition-colors">
           {displayTitle}
         </h4>
-        <p className="text-xs text-slate-300 font-medium flex items-center gap-1.5 truncate">
+        <p className="arena-card-meta text-slate-300 font-medium flex items-center gap-1.5 truncate">
           <span>{displayDate ? displayDate.split("-")[0] : "2026"}</span>
           <span className="text-slate-500">·</span>
           <span className={`font-bold ${isTvItem ? "text-sky-300" : "text-cyan-300"}`}>

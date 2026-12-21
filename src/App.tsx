@@ -821,7 +821,7 @@ export default function App() {
   }, [connectedTvRole]);
 
   const tmdbPosterSize = useMemo(
-    () => (isDataSaver || isMobileDevice() || isTvModeLayout ? "w185" : "w342"),
+    () => (isDataSaver || (isMobileDevice() && !isTvModeLayout) ? "w185" : "w342"),
     [isDataSaver, isTvModeLayout]
   );
 
@@ -4251,7 +4251,7 @@ export default function App() {
       const isLiveTv = Boolean(data?.found && data?.state?.tvActive);
       if (!res.ok || !isLiveTv) {
         setTvLinkError(
-          `No active TV screen found with PIN ${clean}. On your TV, open ${getSharedOrigin()}/tv (or tap Pair Phone in the top bar) and check the 6-digit PIN shown there.`
+          `No active TV screen found with PIN ${clean}. On your TV, open ${getSharedOrigin()}/?role=tv (or tap Pair Phone in the top bar) and check the 6-digit PIN shown there.`
         );
         return;
       }
@@ -8595,7 +8595,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
   }, []);
 
   const slideBackdropSize = useMemo(
-    () => (isMobileDevice() || isTvModeLayout ? (isDataSaver ? "w500" : "w780") : "w1280"),
+    () => (isDataSaver ? "w500" : isMobileDevice() && !isTvModeLayout ? "w780" : "w1280"),
     [isDataSaver, isTvModeLayout]
   );
 
@@ -9564,7 +9564,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           {/* Main Stream Player Theatre Stage (Isolated Full-Screen Experience) */}
           {playerType && (
         <div id="theatre-stage" className="w-full min-h-screen flex flex-col bg-[#060911] relative transition-all duration-300">
-          <div id="theatre-stage-content-wrapper" className="max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 md:py-6 flex-1">
+          <div id="theatre-stage-content-wrapper" className="arena-fluid-shell py-4 md:py-6 flex-1">
             
             {/* Clean Focused Theatre Header Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 pb-3 border-b border-white/10">
@@ -11427,8 +11427,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       {!playerType && (
         <>
       {/* Clean Slate-Navy Cinema Top Navigation Header */}
-      <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 px-3 sm:px-5 lg:px-8 border-b border-sky-400/20 w-full">
-        <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+      <header id="main-navigation-header" className="bg-[#0a0f18] sticky top-0 z-40 border-b border-sky-400/20 w-full">
+        <div className="arena-fluid-shell h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Back/Home Controls + Festive Holiday Brand Mark + Inline Desktop Search */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             {(activeTab !== "movies" || searchQuery.trim() !== "" || activeMovieGenre || activeMovieSort) && (
@@ -11787,7 +11787,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
         {/* Mobile / Compact Expandable Search Input */}
         {showMobileSearch && (
-          <div className="xl:hidden pb-2.5 pt-1 max-w-7xl mx-auto">
+          <div className="xl:hidden pb-2.5 pt-1 arena-fluid-shell">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -11863,7 +11863,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       )}
 
       {/* Main Container Workspace Grid */}
-      <main id="main-content-workspace" className={`flex-grow max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 space-y-6 ${isTvModeLayout ? "pb-8" : "pb-24 md:pb-8"}`}>
+      <main id="main-content-workspace" className={`flex-grow arena-fluid-shell py-4 sm:py-6 space-y-6 lg:space-y-8 ${isTvModeLayout ? "pb-8" : "pb-24 md:pb-8"}`}>
         {/* Mobile Holiday Diorama Strip (displays full Santa, Reindeers, Tree & Presents cleanly on narrow phones) */}
         {!isEmbeddedMode && (
           <div className="sm:hidden flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#101826] via-[#132238] to-[#101826] border border-sky-400/20 overflow-hidden">
@@ -12124,8 +12124,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {activeTab === "cast" && (
           <Suspense fallback={<div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-sky-400 mx-auto" /></div>}>
             <SmartTvSetupGuide
-              tvUrl={`${getSharedOrigin()}/tv`}
-              legacyTvUrl={`${getSharedOrigin()}/?role=tv`}
+              tvUrl={`${getSharedOrigin()}/?role=tv`}
+              legacyTvUrl={`${getSharedOrigin()}/tv`}
               onOpenTvMode={() => {
                 setTvOptOut(false);
                 setConnectedTvRole("tv");
@@ -21095,8 +21095,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
       )}
 
       {/* Footer */}
-      <footer id="main-hub-footer" className="bg-[#0a0f18] border-t border-white/10 px-4 md:px-8 py-6 mt-auto text-[11px] text-slate-400 space-y-4">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+      <footer id="main-hub-footer" className="bg-[#0a0f18] border-t border-white/10 py-6 mt-auto text-[11px] text-slate-400 space-y-4">
+        <div className="arena-fluid-shell flex flex-col md:flex-row items-center justify-between gap-4">
           
           <div className="flex items-center space-x-3 flex-wrap justify-center md:justify-start gap-y-2">
             <div className="flex items-center space-x-2">
@@ -21159,7 +21159,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
         </div>
 
         {/* Compliance, Privacy, Terms, DMCA & Data Deletion Row */}
-        <div className="max-w-7xl mx-auto pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[10px]">
+        <div className="arena-fluid-shell pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[10px]">
           <div className="flex items-center space-x-2">
             <button
               onClick={() => {

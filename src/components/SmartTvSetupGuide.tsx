@@ -131,7 +131,7 @@ export default function SmartTvSetupGuide({
               },
               {
                 title: "Enter the short TV link once",
-                detail: `Click the address bar at the top of Samsung Internet and type ${tvUrl} (or ${legacyTvUrl}).`
+                detail: `Click the address bar at the top of Samsung Internet and type ${tvUrl} (never returns 404).`
               },
               {
                 title: "Save to Bookmarks / Pin to Home",
@@ -213,7 +213,7 @@ export default function SmartTvSetupGuide({
               },
               {
                 title: "Type the TV link",
-                detail: `Point at the address bar and enter ${tvUrl} (or ${legacyTvUrl}).`
+                detail: `Point at the address bar and enter ${tvUrl}.`
               },
               {
                 title: "Pin / Bookmark for 1-click access",
@@ -715,6 +715,9 @@ export default function SmartTvSetupGuide({
                 Your Direct Smart TV Address
               </span>
               <p className="text-xs font-mono text-white break-all select-all mt-0.5">{tvUrl}</p>
+              <p className="text-[11px] text-slate-300 mt-1">
+                Use this link with <span className="font-mono text-cyan-300">/?role=tv</span> — it loads directly on every TV browser without a 404 error.
+              </p>
             </div>
             <button
               type="button"
@@ -1006,6 +1009,9 @@ export default function SmartTvSetupGuide({
                     Link to Open on {activeGuide.name}
                   </span>
                   <p className="text-xs font-mono text-white break-all select-all mt-0.5">{tvUrl}</p>
+                  <p className="text-[11px] text-slate-300 mt-1">
+                    Works on every TV browser without 404 errors. You can also open the normal main site link.
+                  </p>
                 </div>
                 <button
                   type="button"
