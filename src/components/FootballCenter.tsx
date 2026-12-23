@@ -7,6 +7,7 @@ import {
 import Modern3DDropdown, { DropdownOption } from "./Modern3DDropdown";
 import { safeCopyText, getAppOrigin, sanitizeExternalUrl } from "../lib/safeWeb";
 import { isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
+import { shouldAutoProxyStream } from "../lib/streamProxy";
 
 export interface FootballMatch {
   id: string;
@@ -105,9 +106,9 @@ export const SPORTS_SERVER_OPTIONS: SportsServerOption[] = [
 ];
 
 export const DEFAULT_SPORTS_SERVERS: FootballMatchServers = {
-  paramount_aq: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
+  paramount_aq: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
   golazo_aq: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
-  bellator_aq: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  bellator_aq: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
   sonyliv_eng: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
   dazn_aq: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
   sonyliv_tel: "https://amg26268-amg26268c14-freelivesports-emea-10267.playouts.now.amagi.tv/ts-us-e2-n2/playlist/amg26268-sportsstudio-tycsports-freelivesportsemea/playlist.m3u8",
@@ -119,9 +120,9 @@ export const DEFAULT_SPORTS_SERVERS: FootballMatchServers = {
   sonyliv_hin: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
   sonyliv_kan: "https://skynewsau-live-premium.akamaized.net/hls/live/2105307/foxsportsnews/live_1080p.m3u8",
   low: "https://live1.acangroup.org:1929/publiclive/crtv_sport/playlist.m3u8",
-  bein_en_2: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
-  setanta_plus: "http://85.117.61.84/setanta2/index.m3u8",
-  setanta_3: "http://85.117.61.84/setanta3/index.m3u8",
+  bein_en_2: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+  setanta_plus: "https://5c7b683162943.streamlock.net/live/ngrp:sportsone_all/playlist.m3u8",
+  setanta_3: "https://5c7b683162943.streamlock.net/live/ngrp:bahrainsportstwo_all/playlist.m3u8",
   sportsgrid_en: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
   tsn_en: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
   africa24_sport: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
@@ -190,11 +191,11 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     group: "EPL / UEFA / La Liga / Serie A / Ligue 1",
     language: "Live Football TV",
     serverKey: "setanta_plus",
-    streamUrl: "http://85.117.61.84/setanta2/index.m3u8",
+    streamUrl: "https://5c7b683162943.streamlock.net/live/ngrp:sportsone_all/playlist.m3u8",
     resolution: "1080p FHD",
     isEnglish: false,
     isFootballTv: true,
-    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "http://85.117.61.84/setanta2/index.m3u8" }
+    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "https://5c7b683162943.streamlock.net/live/ngrp:sportsone_all/playlist.m3u8" }
   },
   {
     id: "broadcaster_setanta_3",
@@ -204,11 +205,11 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     group: "Live European Leagues & Cups",
     language: "Live Football TV",
     serverKey: "setanta_3",
-    streamUrl: "http://85.117.61.84/setanta3/index.m3u8",
+    streamUrl: "https://5c7b683162943.streamlock.net/live/ngrp:bahrainsportstwo_all/playlist.m3u8",
     resolution: "1080p FHD",
     isEnglish: false,
     isFootballTv: true,
-    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "http://85.117.61.84/setanta3/index.m3u8" }
+    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "https://5c7b683162943.streamlock.net/live/ngrp:bahrainsportstwo_all/playlist.m3u8" }
   },
   {
     id: "broadcaster_bein_en_1",
@@ -218,8 +219,8 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     group: "Live Football & World Sports",
     language: "English",
     serverKey: "paramount_aq",
-    streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
-    resolution: "576p HD",
+    streamUrl: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+    resolution: "720p HD",
     isEnglish: true,
     isFootballTv: true,
     servers: { ...DEFAULT_SPORTS_SERVERS }
@@ -232,11 +233,11 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     group: "Live Football & Cups (English)",
     language: "English",
     serverKey: "bein_en_2",
-    streamUrl: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
-    resolution: "576p HD",
+    streamUrl: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+    resolution: "720p HD",
     isEnglish: true,
     isFootballTv: true,
-    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "http://27.124.71.27/beIN_Sports_2/index.m3u8" }
+    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8" }
   },
   {
     id: "broadcaster_bein_en_3",
@@ -246,11 +247,11 @@ export const LIVE_SPORTS_BROADCASTERS: SportsTvBroadcaster[] = [
     group: "Live Football & Championship Network",
     language: "English",
     serverKey: "bellator_aq",
-    streamUrl: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
-    resolution: "576p HD",
+    streamUrl: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
+    resolution: "720p HD",
     isEnglish: true,
     isFootballTv: true,
-    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "http://27.124.71.27/beIN_Sports_3/index.m3u8" }
+    servers: { ...DEFAULT_SPORTS_SERVERS, paramount_aq: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8" }
   },
   {
     id: "broadcaster_tnt_sports",
@@ -601,7 +602,7 @@ export default function FootballCenter({
     setIsRefreshing(true);
     try {
       const catParam = sportCategory === "tv_channels" ? "all" : sportCategory;
-      const res = await fetch(`/api/sports/scrape-live?category=${encodeURIComponent(catParam)}&search=${encodeURIComponent(query)}`, { signal: controller.signal });
+      const res = await fetch(`/api/sports/scrape-live?category=${encodeURIComponent(catParam)}&search=${encodeURIComponent(query)}&limit=180`, { signal: controller.signal });
       if (res.ok) {
         const data = await res.json();
         const incomingMatches = Array.isArray(data.matches) && data.matches.length > 0
@@ -821,10 +822,7 @@ export default function FootballCenter({
 
     if (isPlayerArmed && isM3u8 && video && currentStreamUrl) {
       const targetUrl = currentStreamUrl.trim();
-      const mustProxyForHttps =
-        typeof window !== "undefined" &&
-        window.location.protocol === "https:" &&
-        targetUrl.startsWith("http://");
+      const mustProxyForHttps = shouldAutoProxyStream(targetUrl);
       const finalStreamUrl = ((useProxy || mustProxyForHttps) && targetUrl.startsWith("http"))
         ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(targetUrl)}${isTvEnv ? "&tv=1" : ""}`
         : targetUrl;

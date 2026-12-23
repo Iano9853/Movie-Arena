@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "../utils/audioBooster";
 import { isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen, isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
+import { shouldAutoProxyStream } from "../lib/streamProxy";
 
 export interface WildlifeDoc {
   id: string;
@@ -131,11 +132,38 @@ export default function WildlifeDocumentariesHub({
         : (activeDoc.servers && activeDoc.servers[activeServer]) || activeDoc.streamUrl;
 
     if (raw.includes("youtube.com/embed/") || raw.includes("youtube-nocookie.com/embed/")) {
-      const idMatch = raw.match(/\/embed\/([^?&/]+)/);
-      const vidId = idMatch?.[1];
-      if (vidId && !raw.includes("loop=1")) {
-        const sep = raw.includes("?") ? "&" : "?";
-        return `${raw}${sep}loop=1&playlist=${vidId}`;
+      try {
+        const parsed = new URL(raw);
+        const idMatch = parsed.pathname.match(/\/embed\/([^?&/]+)/);
+        const vidId = idMatch?.[1];
+        if (vidId && !parsed.searchParams.has("loop")) {
+          parsed.searchParams.set("loop", "1");
+          parsed.searchParams.set("playlist", vidId);
+        }
+        if (!parsed.searchParams.has("playsinline")) {
+          parsed.searchParams.set("playsinline", "1");
+        }
+        if (!parsed.searchParams.has("enablejsapi")) {
+          parsed.searchParams.set("enablejsapi", "1");
+        }
+        if (typeof window !== "undefined" && !parsed.searchParams.has("origin")) {
+          parsed.searchParams.set("origin", window.location.origin);
+        }
+        return parsed.toString();
+      } catch {
+        const idMatch = raw.match(/\/embed\/([^?&/]+)/);
+        const vidId = idMatch?.[1];
+        const params: string[] = [];
+        if (vidId && !raw.includes("loop=1")) params.push(`loop=1&playlist=${encodeURIComponent(vidId)}`);
+        if (!raw.includes("playsinline=")) params.push("playsinline=1");
+        if (!raw.includes("enablejsapi=")) params.push("enablejsapi=1");
+        if (typeof window !== "undefined" && !raw.includes("origin=")) {
+          params.push(`origin=${encodeURIComponent(window.location.origin)}`);
+        }
+        if (params.length > 0) {
+          const sep = raw.includes("?") ? "&" : "?";
+          return `${raw}${sep}${params.join("&")}`;
+        }
       }
     }
     return raw;
@@ -167,8 +195,16 @@ export default function WildlifeDocumentariesHub({
 
     let destroyed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let watchdogTimer: ReturnType<typeof setInterval> | null = null;
     let loadedHandler: (() => void) | null = null;
+
+    const clearStartupTimer = () => {
+      if (startupTimer) {
+        clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+    };
 
     const safePlay = () => {
       if (destroyed || !video) return;
@@ -176,15 +212,22 @@ export default function WildlifeDocumentariesHub({
     };
 
     const onWaiting = () => setIsBuffering(true);
-    const onPlaying = () => setIsBuffering(false);
+    const onPlaying = () => {
+      clearStartupTimer();
+      setIsBuffering(false);
+    };
+    const onLoadedData = () => {
+      if (video.readyState >= 2 || video.currentTime > 0) {
+        clearStartupTimer();
+        setIsBuffering(false);
+      }
+    };
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("loadeddata", onLoadedData);
 
     const lowData = isDataSaver || bufferStrategy === "data_saver" || isMobileTouch;
-    const mustProxy =
-      typeof window !== "undefined" &&
-      window.location.protocol === "https:" &&
-      activeStreamUrl.startsWith("http://");
+    const mustProxy = shouldAutoProxyStream(activeStreamUrl);
     const effectiveStreamUrl = ((useProxyFallback || mustProxy) && activeStreamUrl.startsWith("http"))
       ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(activeStreamUrl)}${isTvEnv ? "&tv=1" : ""}`
       : activeStreamUrl;
@@ -192,13 +235,52 @@ export default function WildlifeDocumentariesHub({
     const nativeHlsCapable = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
     let nativeErrorHandler: (() => void) | null = null;
 
+    const triggerStartupFallback = () => {
+      if (destroyed) return;
+      if (video.readyState >= 2 && video.currentTime > 0.25 && !video.paused) return;
+      clearStartupTimer();
+      if (hlsRef.current) {
+        try { hlsRef.current.destroy(); } catch {}
+        hlsRef.current = null;
+      }
+      if (!useProxyFallback && !mustProxy && !triedProxyFlipRef.current) {
+        triedProxyFlipRef.current = true;
+        setUseProxyFallback(true);
+        return;
+      }
+      if (preferNativeHls && !decoderFlipTriedRef.current && Hls.isSupported()) {
+        decoderFlipTriedRef.current = true;
+        setPreferNativeHls(false);
+        return;
+      }
+      failedServersRef.current.add(activeServer);
+      const candidates: ("server1" | "server2" | "server3")[] = ["server1", "server2", "server3"];
+      const next = candidates.find(c => c !== activeServer && !failedServersRef.current.has(c) && activeDoc?.servers?.[c]);
+      if (next) {
+        triedProxyFlipRef.current = false;
+        setUseProxyFallback(false);
+        setActiveServer(next);
+        return;
+      }
+      setIsBuffering(false);
+      setStreamError("Wildlife stream took too long to respond. Tap Retry or try another documentary channel.");
+    };
+
+    const armStartupTimer = () => {
+      clearStartupTimer();
+      setIsBuffering(true);
+      startupTimer = setTimeout(triggerStartupFallback, 6500);
+    };
+
     if (preferNativeHls && nativeHlsCapable && activeStreamUrl.includes(".m3u8")) {
       let noVideoTicks = 0;
       loadedHandler = () => {
+        clearStartupTimer();
         setIsBuffering(false);
         safePlay();
       };
       nativeErrorHandler = () => {
+        clearStartupTimer();
         setIsBuffering(false);
         if (!decoderFlipTriedRef.current && Hls.isSupported()) {
           decoderFlipTriedRef.current = true;
@@ -217,6 +299,7 @@ export default function WildlifeDocumentariesHub({
       video.src = effectiveStreamUrl;
       video.load();
       safePlay();
+      armStartupTimer();
       watchdogTimer = setInterval(() => {
         if (destroyed || !video || video.paused || video.ended) return;
         if (video.currentTime > 1.2 && video.videoWidth === 0) {
@@ -267,11 +350,14 @@ export default function WildlifeDocumentariesHub({
       setIsBuffering(true);
       hls.loadSource(effectiveStreamUrl);
       hls.attachMedia(video);
+      armStartupTimer();
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        clearStartupTimer();
         setIsBuffering(false);
         safePlay();
       });
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        clearStartupTimer();
         networkRetries = 0;
         mediaRecoveries = 0;
         stuckTicks = 0;
@@ -382,6 +468,7 @@ export default function WildlifeDocumentariesHub({
       });
     } else {
       loadedHandler = () => {
+        clearStartupTimer();
         setIsBuffering(false);
         safePlay();
       };
@@ -389,16 +476,19 @@ export default function WildlifeDocumentariesHub({
       video.src = effectiveStreamUrl;
       video.load();
       safePlay();
+      armStartupTimer();
     }
 
     return () => {
       destroyed = true;
+      clearStartupTimer();
       if (retryTimer) clearTimeout(retryTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (loadedHandler) video.removeEventListener("loadedmetadata", loadedHandler);
       if (nativeErrorHandler) video.removeEventListener("error", nativeErrorHandler);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("loadeddata", onLoadedData);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;

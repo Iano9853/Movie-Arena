@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { X, Check, Server, Tv } from "lucide-react";
 import type { StreamingServerInfo } from "../lib/streamingServers";
+import { isTvBackKeyEvent } from "../lib/smartTv";
 
 export interface ServerSelectorModalProps {
   isOpen: boolean;
@@ -23,23 +24,43 @@ export default function ServerSelectorModal({
   title,
   isRemoteMode = false
 }: ServerSelectorModalProps) {
+  const activeServerRef = useRef<HTMLButtonElement | null>(null);
+  const firstServerRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "Back") {
+      if (e.key === "Back" || isTvBackKeyEvent(e)) {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    window.addEventListener("keydown", handleKey, true);
+    return () => window.removeEventListener("keydown", handleKey, true);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => {
+      const target = activeServerRef.current || firstServerRef.current;
+      if (target) {
+        try {
+          target.focus({ preventScroll: false });
+        } catch {
+          target.focus();
+        }
+        target.scrollIntoView({ block: "nearest" });
+      }
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, currentServerId]);
 
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[1200] bg-black/85 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[100050] bg-black/85 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Choose streaming server"
@@ -83,13 +104,19 @@ export default function ServerSelectorModal({
         </div>
 
         <div className="p-4 max-h-[68vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {servers.map((srv) => {
+          {servers.map((srv, idx) => {
             const isActive = currentServerId === srv.id;
             const status = getServerStatus ? getServerStatus(srv.id) : null;
             return (
               <button
                 key={srv.id}
+                ref={(el) => {
+                  if (isActive) activeServerRef.current = el;
+                  if (idx === 0) firstServerRef.current = el;
+                }}
                 type="button"
+                aria-pressed={isActive}
+                data-tv-autofocus={isActive ? "true" : undefined}
                 onClick={() => {
                   onSelectServer(srv.id);
                   onClose();

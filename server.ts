@@ -7392,7 +7392,12 @@ async function resolveYouTubeInnertube(videoId: string): Promise<CachedInnertube
         const aIsMp4 = String(a?.mimeType || "").includes("mp4") ? 1 : 0;
         const bIsMp4 = String(b?.mimeType || "").includes("mp4") ? 1 : 0;
         if (aIsMp4 !== bIsMp4) return bIsMp4 - aIsMp4;
-        return (Number(b?.bitrate) || 0) - (Number(a?.bitrate) || 0);
+        const aBr = Number(a?.bitrate) || 0;
+        const bBr = Number(b?.bitrate) || 0;
+        const aCompact = aBr > 0 && aBr <= 160000 ? 1 : 0;
+        const bCompact = bBr > 0 && bBr <= 160000 ? 1 : 0;
+        if (aCompact !== bCompact) return bCompact - aCompact;
+        return aCompact ? bBr - aBr : aBr - bBr;
       });
 
     const muxedFormats = formats
@@ -7558,7 +7563,12 @@ async function resolveAudioFromCloudCatalogs(searchQuery: string): Promise<Cache
           const artists = Array.isArray(s?.artists?.primary) ? s.artists.primary.map((a: any) => a?.name).filter(Boolean).join(" ") : "";
           const score = scoreMusicMatch(searchQuery, `${s?.name || ""} ${artists}`);
           const dlList = Array.isArray(s?.downloadUrl) ? s.downloadUrl : [];
-          const bestDl = dlList[dlList.length - 1]?.url || dlList[0]?.url;
+          const midTier =
+            dlList.find((d: any) => String(d?.quality || "").includes("160")) ||
+            dlList.find((d: any) => String(d?.quality || "").includes("96")) ||
+            dlList[Math.max(0, Math.min(dlList.length - 1, dlList.length - 2))] ||
+            dlList[0];
+          const bestDl = midTier?.url || dlList[0]?.url;
           if (bestDl && score >= 0.45) {
             candidates.push({
               url: String(bestDl),
@@ -7855,9 +7865,43 @@ async function streamSoundCloudFmp4ToExpress(
       }
     }
 
-    // Standard full track (<= 85 segments): fetch in fast concurrent batches and cache in bounded LRU for instant seeks
-    if (segmentUrls.length <= 85) {
-      const allUrls = initUrl ? [initUrl, ...segmentUrls] : [...segmentUrls];
+    // Stream standard tracks progressively so playback starts on the first segment instead of buffering all chunks first.
+    // While streaming, keep chunks for instant cache reuse on subsequent seeks (only for tracks <= 85 segments and <= 12 MB).
+    const allUrls = initUrl ? [initUrl, ...segmentUrls] : [...segmentUrls];
+    const shouldCacheAfterStream = segmentUrls.length <= 85;
+    if (!downloadFilename && !rangeHeader) {
+      res.status(200);
+      res.setHeader("Content-Type", "audio/mp4");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "public, max-age=600");
+      let clientClosed = false;
+      req.on("close", () => { clientClosed = true; });
+      const collected: Buffer[] = [];
+      let totalBytes = 0;
+      const MAX_CACHE_BYTES = 12 * 1024 * 1024;
+      for (const segUrl of allUrls) {
+        if (clientClosed) break;
+        if (!await assertSafeExternalUrl(segUrl)) break;
+        const r = await fetch(segUrl, { signal: AbortSignal.timeout(8000) });
+        if (!r.ok) break;
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!clientClosed) res.write(buf);
+        if (shouldCacheAfterStream && totalBytes + buf.length <= MAX_CACHE_BYTES) {
+          collected.push(buf);
+          totalBytes += buf.length;
+        }
+      }
+      if (!clientClosed) {
+        res.end();
+        if (shouldCacheAfterStream && collected.length === allUrls.length && totalBytes > 0) {
+          cacheScBuffer(cacheKey, Buffer.concat(collected));
+        }
+      }
+      return true;
+    }
+
+    // Range-seek or explicit download of standard full track (<= 85 segments): fetch in fast concurrent batches and cache
+    if (shouldCacheAfterStream) {
       const parts: Buffer[] = new Array(allUrls.length);
       const concurrency = 6;
       for (let i = 0; i < allUrls.length; i += concurrency) {
@@ -7873,7 +7917,9 @@ async function streamSoundCloudFmp4ToExpress(
       }
       const fullBuffer = Buffer.concat(parts);
       if (fullBuffer.length === 0) return false;
-      cacheScBuffer(cacheKey, fullBuffer);
+      if (fullBuffer.length <= 12 * 1024 * 1024) {
+        cacheScBuffer(cacheKey, fullBuffer);
+      }
       serveBuffer(fullBuffer);
       return true;
     }
@@ -11372,14 +11418,14 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "NTV Kenya (Official Broadcast)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0",
     category: "News",
     country: "KE",
     youtubeHandle: "@NTVKenyaOnline",
     youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg",
     officialPageUrl: "https://ntvkenya.co.ke/live",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0",
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0",
       server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg"
     }
   },
@@ -12320,12 +12366,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "beIN Sports English 1 HD",
     group: "Live Football TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
+    streamUrl: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
     category: "Sports",
     country: "INT",
     servers: {
-      server1: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
-      server2: "http://27.124.71.27/beIN_Sports_2/index.m3u8"
+      server1: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+      server2: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8"
     }
   },
   {
@@ -12333,12 +12379,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "beIN Sports English 2 HD",
     group: "Live Football TV",
     logo: "/movie_arena_512.png",
-    streamUrl: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
+    streamUrl: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
     category: "Sports",
     country: "INT",
     servers: {
-      server1: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
-      server2: "http://27.124.71.27/beIN_Sports_1/index.m3u8"
+      server1: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+      server2: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8"
     }
   },
   {
@@ -13364,9 +13410,30 @@ app.get("/api/iptv/channels", async (req, res) => {
       return true;
     });
 
-    const baseChannels = await Promise.all(
-      rawBaseChannels.map((c) => (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId || c.officialPageUrl) ? resolveLiveYouTubeChannel(c) : Promise.resolve(c)))
-    );
+    const resolveChannelFast = (c: any) => {
+      if (c.country !== "KE" || (!c.youtubeHandle && !c.youtubeChannelId && !c.officialPageUrl)) {
+        return c;
+      }
+      const cached = liveChannelEmbedCache[c.id];
+      const isFresh = Boolean(cached && Date.now() - cached.resolvedAt < 5 * 60 * 1000);
+      if (!isFresh) {
+        void resolveLiveYouTubeChannel(c).catch(() => {});
+      }
+      if (cached?.embedUrl) {
+        const isHlsPrimary = typeof c.streamUrl === "string" && c.streamUrl.includes(".m3u8");
+        return {
+          ...c,
+          streamUrl: isHlsPrimary ? c.streamUrl : cached.embedUrl,
+          watchUrl: cached.watchUrl,
+          servers: isHlsPrimary
+            ? { ...c.servers, server1: c.streamUrl, server2: cached.embedUrl }
+            : { ...c.servers, server1: cached.embedUrl, server2: c.servers?.server2 || `https://www.youtube-nocookie.com/embed/live_stream?channel=${c.youtubeChannelId}` }
+        };
+      }
+      return c;
+    };
+
+    const baseChannels = rawBaseChannels.map(resolveChannelFast);
 
     let scraped: any[] = [];
     if (country !== "ALL" && country !== "INT") {
@@ -13494,9 +13561,26 @@ app.get("/api/iptv/channels", async (req, res) => {
     const rawVip = BULLETPROOF_CHANNELS.filter((c) =>
       ["News", "Sports", "Documentary", "Kids", "Movies", "Music"].includes(c.category)
     ).slice(0, 18);
-    const premiumVIP = (await Promise.all(
-      rawVip.map((c) => (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId || c.officialPageUrl) ? resolveLiveYouTubeChannel(c) : Promise.resolve(c)))
-    )).map(sanitizeChannelTransport);
+    const premiumVIP = rawVip.map((c) => {
+      if (c.country === "KE" && (c.youtubeHandle || c.youtubeChannelId || c.officialPageUrl)) {
+        const cached = liveChannelEmbedCache[c.id];
+        if (!cached || Date.now() - cached.resolvedAt >= 5 * 60 * 1000) {
+          void resolveLiveYouTubeChannel(c).catch(() => {});
+        }
+        if (cached?.embedUrl) {
+          const isHlsPrimary = typeof c.streamUrl === "string" && c.streamUrl.includes(".m3u8");
+          return sanitizeChannelTransport({
+            ...c,
+            streamUrl: isHlsPrimary ? c.streamUrl : cached.embedUrl,
+            watchUrl: cached.watchUrl,
+            servers: isHlsPrimary
+              ? { ...c.servers, server1: c.streamUrl, server2: cached.embedUrl }
+              : { ...c.servers, server1: cached.embedUrl, server2: c.servers?.server2 || `https://www.youtube-nocookie.com/embed/live_stream?channel=${c.youtubeChannelId}` }
+          });
+        }
+      }
+      return sanitizeChannelTransport(c);
+    });
 
     return res.json({
       success: true,
@@ -14121,15 +14205,15 @@ async function fetchRealWorldSportsFixtures(): Promise<RealSportsFixture[]> {
 
 // Preserved prior linear sports servers + verified extra live H.264 + AAC English & football servers
 const SPORTS_NETWORK_STREAMS = {
-  bein_en_1: "http://27.124.71.27/beIN_Sports_1/index.m3u8",
-  bein_en_2: "http://27.124.71.27/beIN_Sports_2/index.m3u8",
-  bein_en_3: "http://27.124.71.27/beIN_Sports_3/index.m3u8",
+  bein_en_1: "https://dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ/master.m3u8",
+  bein_en_2: "https://1593604785.rsc.cdn77.org/FTF/FTF_SCTE.m3u8",
+  bein_en_3: "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
   sport5_hd: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
   sport5_plus: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5_plus/live.livx/playlist.m3u8",
-  tnt_sports_live: "http://45.184.109.10/live/69393EAE6ADBC65A68F942022362A202/86.m3u8",
+  tnt_sports_live: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8",
   tyc_sports_live: "https://amg26268-amg26268c14-freelivesports-emea-10267.playouts.now.amagi.tv/ts-us-e2-n2/playlist/amg26268-sportsstudio-tycsports-freelivesportsemea/playlist.m3u8",
-  setanta_plus: "http://85.117.61.84/setanta2/index.m3u8",
-  setanta_3: "http://85.117.61.84/setanta3/index.m3u8",
+  setanta_plus: "https://5c7b683162943.streamlock.net/live/ngrp:sportsone_all/playlist.m3u8",
+  setanta_3: "https://5c7b683162943.streamlock.net/live/ngrp:bahrainsportstwo_all/playlist.m3u8",
   sportsgrid_en: "https://sportsgrid-tribal.amagi.tv/playlist.m3u8",
   tsn_en: "https://d3pnbvng3bx2nj.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-rds8g35qfqrnv/TSN_The_Ocho.m3u8",
   talksport_uk: "https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8",
@@ -14314,10 +14398,15 @@ function buildMatchServerMatrix(fixture: RealSportsFixture) {
 app.get("/api/sports/scrape-live", async (req, res) => {
   const category = (req.query.category || "ALL").toString().toLowerCase();
   const search = (req.query.search || "").toString().toLowerCase();
+  const parsedLimit = parseInt((req.query.limit || "").toString(), 10);
+  const maxMatches = Number.isFinite(parsedLimit) && parsedLimit > 0
+    ? Math.min(parsedLimit, 400)
+    : (search ? 250 : 200);
   const now = Date.now();
 
   if (category === "all" && !search && cachedSportsData && (now - cachedSportsData.timestamp < 180000)) {
-    return res.json({ success: true, matches: cachedSportsData.results, results: cachedSportsData.results, cached: true });
+    const sliced = cachedSportsData.results.slice(0, maxMatches);
+    return res.json({ success: true, matches: sliced, totalMatches: cachedSportsData.results.length, cached: true });
   }
   console.log(`[Sports Scraper] Fetching real fixtures matching category: "${category}", Search Query: "${search}"`);
 
@@ -14366,7 +14455,22 @@ app.get("/api/sports/scrape-live", async (req, res) => {
       return matchesCat && matchesSearch;
     });
 
-    const cleanedSearchMatches = matchedFixtures.map((f, idx) => {
+    const compactMatchServers = (matrix: Record<string, string>) => ({
+      paramount_aq: matrix.paramount_aq,
+      server1: matrix.server1,
+      server2: matrix.server2,
+      server3: matrix.server3,
+      server4: matrix.server4,
+      ...(matrix.golazo_aq !== VERIFIED_SPORTS_SERVERS_POOL.golazo_aq ? { golazo_aq: matrix.golazo_aq } : {}),
+      ...(matrix.dazn_aq !== VERIFIED_SPORTS_SERVERS_POOL.dazn_aq ? { dazn_aq: matrix.dazn_aq } : {}),
+      ...(matrix.bellator_aq !== VERIFIED_SPORTS_SERVERS_POOL.bellator_aq ? { bellator_aq: matrix.bellator_aq } : {}),
+      ...(matrix.sonyliv_eng !== VERIFIED_SPORTS_SERVERS_POOL.sonyliv_eng ? { sonyliv_eng: matrix.sonyliv_eng } : {}),
+      ...(matrix.eurosport1_aq !== VERIFIED_SPORTS_SERVERS_POOL.eurosport1_aq ? { eurosport1_aq: matrix.eurosport1_aq } : {}),
+      ...(matrix.foxsports_aq !== VERIFIED_SPORTS_SERVERS_POOL.foxsports_aq ? { foxsports_aq: matrix.foxsports_aq } : {}),
+      ...(matrix.vix_espaniol_aq !== VERIFIED_SPORTS_SERVERS_POOL.vix_espaniol_aq ? { vix_espaniol_aq: matrix.vix_espaniol_aq } : {})
+    });
+
+    const cleanedSearchMatches = matchedFixtures.slice(0, maxMatches).map((f, idx) => {
       const serverMatrix = buildMatchServerMatrix(f);
       return {
         id: f.id || `scraped_match_${idx}_${now}`,
@@ -14387,7 +14491,7 @@ app.get("/api/sports/scrape-live", async (req, res) => {
         kickoffMs: f.kickoffMs,
         stadium: f.stadium,
         tvChannel: f.tvChannel || "Official Broadcaster",
-        servers: serverMatrix
+        servers: compactMatchServers(serverMatrix)
       };
     });
 
@@ -14439,8 +14543,9 @@ app.get("/api/sports/scrape-live", async (req, res) => {
     const responsePayload = {
       success: true,
       matches: realMatchesOnly,
+      totalMatches: matchedFixtures.length,
       tvChannels: allTvBroadcasters.slice(0, 30),
-      results: category === "tv_channels" ? allTvBroadcasters.slice(0, 50) : realMatchesOnly
+      results: category === "tv_channels" ? allTvBroadcasters.slice(0, 50) : []
     };
 
     if (category === "all" && !search && realMatchesOnly.length > 0) {
@@ -14955,8 +15060,44 @@ app.get("/api/sports/scrape-past-games", async (req, res) => {
   }
 });
 
-// Bounded URL token store to keep child .m3u8 / .ts proxy URLs under 60 chars (eliminates 414 URI Too Long on JWT-signed streams like Pluto TV)
+// Bounded disk-persisted URL token store to keep child .m3u8 / .ts proxy URLs under 60 chars
+// (eliminates 414 URI Too Long on JWT-signed streams like Pluto TV AND survives server restarts)
+const PROXY_TOKENS_FILE = path.join(process.cwd(), "data", "proxy_tokens.json");
+const PROXY_TOKEN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const proxyUrlTokenStore = new Map<string, { url: string; ts: number }>();
+let proxyTokensSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+try {
+  if (fs.existsSync(PROXY_TOKENS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(PROXY_TOKENS_FILE, "utf8"));
+    const cutoff = Date.now() - PROXY_TOKEN_MAX_AGE_MS;
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        const entry = v as { url?: string; ts?: number };
+        if (entry && typeof entry.url === "string" && typeof entry.ts === "number" && entry.ts >= cutoff) {
+          proxyUrlTokenStore.set(k, { url: entry.url, ts: entry.ts });
+        }
+      }
+    }
+  }
+} catch {}
+
+function scheduleSaveProxyTokens(): void {
+  if (proxyTokensSaveTimer) return;
+  proxyTokensSaveTimer = setTimeout(() => {
+    proxyTokensSaveTimer = null;
+    try {
+      const dir = path.dirname(PROXY_TOKENS_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const cutoff = Date.now() - PROXY_TOKEN_MAX_AGE_MS;
+      const obj: Record<string, { url: string; ts: number }> = {};
+      for (const [k, v] of proxyUrlTokenStore.entries()) {
+        if (v.ts >= cutoff) obj[k] = v;
+      }
+      fs.writeFileSync(PROXY_TOKENS_FILE, JSON.stringify(obj), "utf8");
+    } catch {}
+  }, 1500);
+}
 
 function makeProxyRef(endpoint: "/api/proxy-m3u8" | "/api/proxy-segment", fullUrl: string, origin: string = ""): string {
   const prefix = origin ? `${origin}${endpoint}` : endpoint;
@@ -14965,17 +15106,19 @@ function makeProxyRef(endpoint: "/api/proxy-m3u8" | "/api/proxy-segment", fullUr
     return `${prefix}?url=${encoded}`;
   }
   const key = crypto.createHash("sha1").update(fullUrl).digest("hex").slice(0, 16);
-  if (proxyUrlTokenStore.size > 6000) {
-    const cutoff = Date.now() - 30 * 60 * 1000;
+  if (proxyUrlTokenStore.size > 4000) {
+    const cutoff = Date.now() - PROXY_TOKEN_MAX_AGE_MS;
     for (const [k, v] of proxyUrlTokenStore.entries()) {
       if (v.ts < cutoff) proxyUrlTokenStore.delete(k);
     }
-    if (proxyUrlTokenStore.size > 6000) {
+    while (proxyUrlTokenStore.size > 4000) {
       const oldestKey = proxyUrlTokenStore.keys().next().value;
-      if (oldestKey) proxyUrlTokenStore.delete(oldestKey);
+      if (!oldestKey) break;
+      proxyUrlTokenStore.delete(oldestKey);
     }
   }
   proxyUrlTokenStore.set(key, { url: fullUrl, ts: Date.now() });
+  scheduleSaveProxyTokens();
   return `${prefix}?k=${key}`;
 }
 
@@ -14983,7 +15126,12 @@ function resolveProxyTarget(req: express.Request): string | null {
   const key = req.query.k?.toString();
   if (key) {
     const entry = proxyUrlTokenStore.get(key);
-    return entry ? entry.url : null;
+    if (!entry) return null;
+    if (Date.now() - entry.ts > PROXY_TOKEN_MAX_AGE_MS) {
+      proxyUrlTokenStore.delete(key);
+      return null;
+    }
+    return entry.url;
   }
   const rawUrl = req.query.url?.toString();
   return rawUrl || null;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { resolvePosterUrl } from "../lib/mediaImage";
-import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles } from "lucide-react";
+import { Play, Download, Clock, Star, ChevronDown, ChevronUp, Tv, CheckCircle2, Sparkles, AlertCircle, RefreshCw } from "lucide-react";
 import { WatchHistoryItem } from "../types";
 import TvFriendlySelect from "./TvFriendlySelect";
 
@@ -50,6 +50,8 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
 }) => {
   const [episodes, setEpisodes] = useState<EpisodeData[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [seasonError, setSeasonError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
   const [expandedOverviews, setExpandedOverviews] = useState<Record<number, boolean>>({});
   // Ref-backed cache for raw fetched season episodes keyed by `${showId}_s${season}` (prevents effect re-trigger loops)
   const seasonCacheRef = useRef<Record<string, EpisodeData[]>>({});
@@ -59,10 +61,13 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
   const [showExtraSeasons, setShowExtraSeasons] = useState<boolean>(false);
 
   const showId = tvShow?.id;
+  const showImdb = tvShow?.imdb_id || tvDetails?.imdb_id || "";
+  const showTitle = tvShow?.name || tvShow?.title || tvDetails?.name || tvDetails?.title || "";
 
   // Reset show-specific UI filters when switching shows or seasons
   useEffect(() => {
     setEpisodes([]);
+    setSeasonError(null);
     setEpisodeBatchFilter("all");
     setDirectEpInput("");
     setExtraEpisodesCount(0);
@@ -70,6 +75,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
   }, [showId]);
 
   useEffect(() => {
+    setSeasonError(null);
     setEpisodeBatchFilter("all");
     setExtraEpisodesCount(0);
   }, [selectedSeason]);
@@ -146,6 +152,7 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
     };
 
     if (cachedRaw && cachedRaw.length > 0) {
+      setSeasonError(null);
       setEpisodes(applyExtraPadding(cachedRaw));
       setIsLoading(false);
       return;
@@ -153,17 +160,16 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
 
     let isMounted = true;
     setIsLoading(true);
+    setSeasonError(null);
 
     const qParams = new URLSearchParams();
-    const showImdb = tvShow?.imdb_id || tvDetails?.imdb_id;
-    const showTitle = tvShow?.name || tvShow?.title || tvDetails?.name || tvDetails?.title;
     if (showImdb) qParams.set("imdb_id", String(showImdb));
     if (showTitle) qParams.set("title", String(showTitle));
     const qStr = qParams.toString();
 
     fetch(`/api/tv/${showId}/season/${selectedSeason}${qStr ? `?${qStr}` : ""}`)
       .then((res) => {
-        if (!res.ok) throw new Error("Season fetch failed");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((data) => {
@@ -175,35 +181,28 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
 
         if (epList.length > 0) {
           seasonCacheRef.current[cacheKey] = epList;
+          setSeasonError(null);
+          setEpisodes(applyExtraPadding(epList));
+        } else if (extraEpisodesCount > 0) {
+          setSeasonError(null);
+          setEpisodes(applyExtraPadding([]));
+        } else {
+          setEpisodes([]);
+          setSeasonError(`No episode details were returned for Season ${selectedSeason} right now.`);
         }
-        const fallbackCount = Math.max(indexedEpisodeCount, Number(selectedEpisode) || 1);
-        const baseList = epList.length > 0 ? epList : Array.from({ length: fallbackCount }, (_, i) => ({
-          episode_number: i + 1,
-          name: `Episode ${i + 1}`,
-          overview: `Episode ${i + 1} of Season ${selectedSeason}. Ready to stream on Movie Arena high-speed servers.`,
-          runtime: 45
-        }));
-        setEpisodes(applyExtraPadding(baseList));
         setIsLoading(false);
       })
       .catch(() => {
         if (!isMounted) return;
-        // Fallback gracefully using real indexed count (without inflating miniseries to 12 dummy episodes)
-        const targetEpCount = Math.max(indexedEpisodeCount, Number(selectedEpisode) || 1) + extraEpisodesCount;
-        const dummyList: EpisodeData[] = Array.from({ length: targetEpCount }, (_, i) => ({
-          episode_number: i + 1,
-          name: `Episode ${i + 1}`,
-          overview: `Episode ${i + 1} of Season ${selectedSeason}. Tap play to launch stream immediately.`,
-          runtime: 45
-        }));
-        setEpisodes(dummyList);
+        setEpisodes([]);
+        setSeasonError(`Couldn't load Season ${selectedSeason} episodes. Check your connection and try again.`);
         setIsLoading(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [showId, selectedSeason, indexedEpisodeCount, selectedEpisode, extraEpisodesCount]);
+  }, [showId, selectedSeason, indexedEpisodeCount, selectedEpisode, extraEpisodesCount, showImdb, showTitle, retryNonce]);
 
   const toggleExpand = (epNum: number, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -399,6 +398,41 @@ export const NetflixEpisodeList: React.FC<NetflixEpisodeListProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+        ) : seasonError && episodes.length === 0 ? (
+          <div className="p-5 bg-red-950/30 border border-red-500/30 rounded-2xl text-center space-y-3">
+            <div className="flex items-center justify-center gap-2 text-red-300 font-bold text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Episode List Unavailable</span>
+            </div>
+            <p className="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
+              {seasonError}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  delete seasonCacheRef.current[`${showId}_s${selectedSeason}`];
+                  setSeasonError(null);
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Loading Episodes</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const count = Math.max(indexedEpisodeCount, Number(selectedEpisode) || 1);
+                  setSeasonError(null);
+                  setExtraEpisodesCount(Math.max(extraEpisodesCount, count));
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-100 font-semibold text-xs cursor-pointer transition-colors"
+              >
+                Show Numbered List ({Math.max(indexedEpisodeCount, Number(selectedEpisode) || 1)})
+              </button>
+            </div>
           </div>
         ) : (
           filteredEpisodes.map((ep) => {

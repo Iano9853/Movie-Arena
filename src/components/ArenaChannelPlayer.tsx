@@ -27,6 +27,7 @@ import {
 import { STREAMING_SERVERS, normalizeServerId, getServerMeta, buildCanonicalEmbedUrl } from "../lib/streamingServers";
 import { isInsideIframe } from "../lib/safeWeb";
 import { isSmartTvBrowser, isTvModeRequestedInUrl, isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen } from "../lib/smartTv";
+import { shouldAutoProxyStream } from "../lib/streamProxy";
 
 interface ArenaChannelPlayerProps {
   initialChannel?: "Arena TV" | "Arena Kids";
@@ -50,15 +51,7 @@ interface ResolvedEpisodeMeta {
   durationSeconds: number;
 }
 
-const shouldAutoProxyArenaFeed = (rawUrl: string): boolean => {
-  const trimmed = String(rawUrl || "").trim();
-  if (!trimmed) return false;
-  return (
-    typeof window !== "undefined" &&
-    window.location.protocol === "https:" &&
-    trimmed.startsWith("http://")
-  );
-};
+const shouldAutoProxyArenaFeed = (rawUrl: string): boolean => shouldAutoProxyStream(rawUrl);
 
 export default function ArenaChannelPlayer({
   initialChannel,

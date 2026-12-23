@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { ChevronDown, Check, Search, X } from "lucide-react";
+import { isSmartTvBrowser, isTvModeRequestedInUrl, isTvBackKeyEvent } from "../lib/smartTv";
 
 export interface DropdownOption {
   value: string;
@@ -40,14 +41,27 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const selectedOptionRef = useRef<HTMLButtonElement | null>(null);
+  const firstOptionRef = useRef<HTMLButtonElement | null>(null);
+
+  const isTvEnv =
+    typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
+
+  const closeDropdown = useCallback((restoreFocus = false) => {
+    setIsOpen(false);
+    setFilterQuery("");
+    if (restoreFocus) {
+      window.setTimeout(() => triggerRef.current?.focus(), 20);
+    }
+  }, []);
 
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setFilterQuery("");
+        closeDropdown(false);
       }
     };
     if (isOpen) {
@@ -58,16 +72,38 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("touchstart", handleClickOutside);
     };
-  }, [isOpen]);
+  }, [isOpen, closeDropdown]);
 
-  // Focus search when opened
+  // Close on Escape / TV Back key (Tizen 10009, webOS 461, BrowserBack, Backspace outside input)
   useEffect(() => {
-    if (isOpen && searchable) {
-      setTimeout(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Back" || isTvBackKeyEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDropdown(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [isOpen, closeDropdown]);
+
+  // On TV, focus the selected option instead of the search box so the on-screen keyboard does not cover options
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => {
+      if (isTvEnv) {
+        const optionTarget = selectedOptionRef.current || firstOptionRef.current;
+        if (optionTarget) {
+          optionTarget.focus();
+          optionTarget.scrollIntoView({ block: "nearest" });
+        }
+      } else if (searchable && window.innerWidth >= 640) {
         searchInputRef.current?.focus();
-      }, 50);
-    }
-  }, [isOpen, searchable]);
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, searchable, isTvEnv]);
 
   const selectedOption = options.find((opt) => opt.value === value) || {
     value,
@@ -82,12 +118,22 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
       (opt.description && opt.description.toLowerCase().includes(filterQuery.toLowerCase()))
   );
 
+  const desktopAlignClass =
+    align === "right"
+      ? "sm:left-auto sm:right-0 sm:translate-x-0"
+      : align === "center"
+        ? "sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
+        : "sm:left-0 sm:right-auto sm:translate-x-0";
+
   return (
-    <div ref={dropdownRef} className={`relative flex-1 min-w-[160px] sm:min-w-[200px] ${className}`} id={id}>
+    <div ref={dropdownRef} className={`relative flex-1 min-w-0 sm:min-w-[200px] ${className}`} id={id}>
       {/* Trigger Button with clean cinema aesthetic */}
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => (isOpen ? closeDropdown(false) : setIsOpen(true))}
         className="w-full flex items-center justify-between gap-2.5 bg-[#101826] hover:bg-[#152033] border border-white/10 hover:border-cyan-400/50 focus:border-cyan-400 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 text-left transition-colors duration-150 cursor-pointer"
       >
         <div className="flex items-center space-x-2.5 min-w-0 flex-1">
@@ -125,16 +171,38 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
         </div>
       </button>
 
-      {/* Floating Dropdown Panel */}
+      {/* Mobile Backdrop */}
       {isOpen && (
         <div
-          className={`absolute top-full mt-2 z-[9999] w-[calc(100vw-32px)] sm:w-[320px] max-w-[340px] bg-[#101826] border border-white/10 rounded-2xl p-2.5 shadow-2xl shadow-black/80 animate-fadeIn ${
-            align === "right" ? "right-0" : align === "center" ? "left-1/2 -translate-x-1/2" : "left-0"
-          }`}
+          className="fixed inset-0 bg-black/65 z-[100015] sm:hidden"
+          onClick={() => closeDropdown(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Floating Dropdown Panel: viewport-safe sheet on phones, anchored popover on sm+ */}
+      {isOpen && (
+        <div
+          role="listbox"
+          aria-label={label}
+          className={`fixed inset-x-3 bottom-20 max-h-[70vh] flex flex-col z-[100020] sm:absolute sm:inset-auto sm:bottom-auto sm:top-full sm:mt-2 sm:max-h-none sm:z-[9999] sm:w-[320px] sm:max-w-[340px] bg-[#101826] border border-white/15 rounded-2xl p-2.5 shadow-2xl shadow-black/80 animate-fadeIn ${desktopAlignClass}`}
         >
+          {/* Mobile header with close button */}
+          <div className="flex sm:hidden items-center justify-between gap-2 px-1.5 pb-2 mb-2 border-b border-white/10 shrink-0">
+            <span className="text-xs font-bold text-white truncate">{label}</span>
+            <button
+              type="button"
+              onClick={() => closeDropdown(true)}
+              aria-label={`Close ${label}`}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           {/* Header / Search bar */}
           {searchable && (
-            <div className="relative mb-2 pb-2 border-b border-white/10">
+            <div className="relative mb-2 pb-2 border-b border-white/10 shrink-0">
               <div className="relative flex items-center">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
                 <input
@@ -159,7 +227,7 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
           )}
 
           {/* Options List */}
-          <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1 custom-scrollbar">
+          <div className="overflow-y-auto flex-1 min-h-0 max-h-[52vh] sm:max-h-[300px] space-y-1 pr-1 custom-scrollbar">
             {filteredOptions.length === 0 ? (
               <div className="text-center py-5 text-slate-500 text-xs font-sans">
                 No options found
@@ -176,13 +244,19 @@ export const Modern3DDropdown: React.FC<Modern3DDropdownProps> = ({
                       </div>
                     )}
                     <button
+                      ref={(el) => {
+                        if (isSelected) selectedOptionRef.current = el;
+                        if (idx === 0) firstOptionRef.current = el;
+                      }}
                       type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      data-tv-autofocus={isSelected ? "true" : undefined}
                       onClick={() => {
                         onChange(opt.value);
-                        setIsOpen(false);
-                        setFilterQuery("");
+                        closeDropdown(true);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer select-none ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-cyan-400 ${
                         isSelected
                           ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40"
                           : "hover:bg-white/5 text-slate-300 hover:text-white border border-transparent"

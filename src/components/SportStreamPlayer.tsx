@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { sanitizeExternalUrl } from "../lib/safeWeb";
 import { isSmartTvBrowser, isTvModeRequestedInUrl } from "../lib/smartTv";
+import { shouldAutoProxyStream } from "../lib/streamProxy";
 
 export interface SportStreamPlayerProps {
   url: string;
@@ -36,16 +37,8 @@ export default function SportStreamPlayer({
   const isTvEnv =
     typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
   const isLowMemDevice = isMobileTouch || isTvEnv;
-  // Only force Cloud Relay for plain http:// feeds on https:// pages — all major HTTPS CDNs verified direct CORS OK for <1s startup!
-  const needsProxyByHost = (u: string) => {
-    const trimmed = String(u || "").trim();
-    if (!trimmed) return false;
-    return (
-      typeof window !== "undefined" &&
-      window.location.protocol === "https:" &&
-      trimmed.startsWith("http://")
-    );
-  };
+  // Force Cloud Relay for plain http:// feeds on https:// pages and verified no-CORS hosts
+  const needsProxyByHost = (u: string) => shouldAutoProxyStream(u);
   const unwrapOriginalUrl = (rawUrl: string): string => {
     const trimmed = String(rawUrl || "").trim();
     if (trimmed.startsWith("/api/proxy-m3u8?url=")) {

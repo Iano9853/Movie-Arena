@@ -93,7 +93,7 @@ export default function NotificationToastOverlay({ toasts, onDismiss }: Notifica
   if (visibleToasts.length === 0) return null;
 
   return (
-    <div className="fixed top-4 right-4 z-[9999] w-full max-w-sm sm:max-w-md pointer-events-none flex flex-col space-y-3 px-4">
+    <div className="fixed top-20 sm:top-4 left-3 right-3 sm:left-auto sm:right-4 z-[9980] sm:w-full sm:max-w-md pointer-events-none flex flex-col space-y-3">
       {visibleToasts.map((toast) => {
         // Unified Obsidian & Amber Gold + semantic status mapping
         const typeConfig = {

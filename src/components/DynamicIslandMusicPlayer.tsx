@@ -162,6 +162,48 @@ export default function DynamicIslandMusicPlayer({
   }, [activeLyricIndex, activeViewMode]);
 
   const [activeAudioSrc, setActiveAudioSrc] = useState<string>(() => currentTrack?.url || INITIAL_CINEMA_TRACKS[0].url);
+  const pendingSeekCleanupRef = useRef<(() => void) | null>(null);
+
+  const safeSeekAudio = (audio: HTMLAudioElement, targetTime: number) => {
+    if (pendingSeekCleanupRef.current) {
+      pendingSeekCleanupRef.current();
+      pendingSeekCleanupRef.current = null;
+    }
+    const desired = Number.isFinite(targetTime) && targetTime > 0 ? targetTime : 0;
+    const applySeek = () => {
+      try {
+        const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : desired;
+        audio.currentTime = Math.min(Math.max(0, desired), maxDur);
+      } catch {
+        // Ignore InvalidStateError on iOS Safari / Smart TV decoders before media is seekable
+      }
+    };
+    if (audio.readyState >= 1) {
+      applySeek();
+      return;
+    }
+    const onReady = () => {
+      audio.removeEventListener("loadedmetadata", onReady);
+      audio.removeEventListener("canplay", onReady);
+      pendingSeekCleanupRef.current = null;
+      applySeek();
+    };
+    audio.addEventListener("loadedmetadata", onReady, { once: true });
+    audio.addEventListener("canplay", onReady, { once: true });
+    pendingSeekCleanupRef.current = () => {
+      audio.removeEventListener("loadedmetadata", onReady);
+      audio.removeEventListener("canplay", onReady);
+    };
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingSeekCleanupRef.current) {
+        pendingSeekCleanupRef.current();
+        pendingSeekCleanupRef.current = null;
+      }
+    };
+  }, []);
 
   // Synchronous audio player helper that survives browser autoplay restrictions
   const playTrackSynchronously = (track: CinemaTrack, startTime: number = 0) => {
@@ -173,7 +215,7 @@ export default function DynamicIslandMusicPlayer({
     audio.src = streamUrl;
     audio.volume = isMuted ? 0 : volume;
     if (startTime > 0) {
-      audio.currentTime = startTime;
+      safeSeekAudio(audio, startTime);
     }
 
     setAutoplayBlocked(false);
@@ -271,7 +313,7 @@ export default function DynamicIslandMusicPlayer({
     setAutoplayBlocked(false);
 
     if (repeatMode === "one" && audioRef.current) {
-      audioRef.current.currentTime = 0;
+      safeSeekAudio(audioRef.current, 0);
       audioRef.current.play().catch(() => {});
       return;
     }
@@ -295,7 +337,7 @@ export default function DynamicIslandMusicPlayer({
     setAutoplayBlocked(false);
 
     if (currentTime > 3 && audioRef.current) {
-      audioRef.current.currentTime = 0;
+      safeSeekAudio(audioRef.current, 0);
       return;
     }
 
@@ -321,7 +363,7 @@ export default function DynamicIslandMusicPlayer({
     const seekTime = parseFloat(e.target.value);
     setCurrentTime(seekTime);
     if (audioRef.current) {
-      audioRef.current.currentTime = seekTime;
+      safeSeekAudio(audioRef.current, seekTime);
     }
   };
 
@@ -329,7 +371,7 @@ export default function DynamicIslandMusicPlayer({
     setCurrentTime(time);
     const audio = audioRef.current;
     if (audio) {
-      audio.currentTime = time;
+      safeSeekAudio(audio, time);
       if (!isPlaying) {
         audio.play().then(() => {
           setIsPlaying(true);
@@ -391,7 +433,7 @@ export default function DynamicIslandMusicPlayer({
       {!isLoggedIn && !isDiscDismissed && (
         <div 
           id="arena-dynamic-island"
-          className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-[9999] pointer-events-auto select-none"
+          className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-[9940] pointer-events-auto select-none"
         >
           <div
             onClick={() => {

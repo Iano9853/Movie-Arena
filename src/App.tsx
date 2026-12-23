@@ -546,12 +546,13 @@ export default function App() {
   const [isScrapingChannels, setIsScrapingChannels] = useState<boolean>(false);
   const [liveMatches, setLiveMatches] = useState<LiveMatch[]>([]);
 
-  // ⚽ Pull accurate live fixtures from ESPN scoreboards (polled only when Sports tab is active & visible)
+  // ⚽ Pull accurate live fixtures from ESPN scoreboards (only when Live Sports tab is active & visible)
   useEffect(() => {
+    if (activeTab !== "football_center") return;
     let isMounted = true;
     const fetchAccurateMatches = async () => {
       try {
-        const res = await fetch("/api/sports/scrape-live?category=football");
+        const res = await fetch("/api/sports/scrape-live?category=football&limit=120");
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.matches) && data.matches.length > 0 && isMounted) {
@@ -572,7 +573,7 @@ export default function App() {
               gameTime: m.gameTime || "Upcoming Fixture",
               tvChannel: m.tvChannel || "Official Broadcaster",
               servers: m.servers || {
-                paramount_aq: m.streamUrl || "https://jmp2.uk/plu-5e9f2c05172a0f0007db4786.m3u8",
+                paramount_aq: m.streamUrl || "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8",
                 server1: m.streamUrl || "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8"
               }
             }));
@@ -585,17 +586,8 @@ export default function App() {
         console.warn("Live matches refresh:", e);
       }
     };
-    const delayMs = activeTab === "football_center" ? 0 : 3800;
-    const initTimer = setTimeout(() => {
-      if (isMounted) fetchAccurateMatches();
-    }, delayMs);
-    if (activeTab !== "football_center") {
-      return () => {
-        isMounted = false;
-        clearTimeout(initTimer);
-      };
-    }
-    const pollMs = safeGetStorage("arena_data_saver") === "true" ? 180000 : 90000;
+    fetchAccurateMatches();
+    const pollMs = safeGetStorage("arena_data_saver") === "true" ? 180000 : 120000;
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         fetchAccurateMatches();
@@ -603,7 +595,6 @@ export default function App() {
     }, pollMs);
     return () => {
       isMounted = false;
-      clearTimeout(initTimer);
       clearInterval(interval);
     };
   }, [activeTab]);
@@ -3597,8 +3588,8 @@ export default function App() {
     return "default";
   });
   
-  const [appNotifications, setAppNotifications] = useState<any[]>(() =>
-    safeGetStorageJson<any[]>(
+  const [appNotifications, setAppNotifications] = useState<any[]>(() => {
+    const loaded = safeGetStorageJson<any[]>(
       "arena_app_notifications",
       [
         {
@@ -3620,8 +3611,15 @@ export default function App() {
         }
       ],
       (val): val is any[] => Array.isArray(val) && val.every((n) => n && typeof n === "object")
-    )
-  );
+    );
+    return loaded.map((n) => ({
+      ...n,
+      message: n.message ?? n.text ?? "",
+      timestamp: n.timestamp ?? n.time ?? "",
+      isRead: Boolean(n.isRead ?? n.read),
+      type: n.type || "info"
+    }));
+  });
 
   const [activeToasts, setActiveToasts] = useState<any[]>([]);
   const [isConfirmingClearOffline, setIsConfirmingClearOffline] = useState<boolean>(false);
@@ -5999,23 +5997,40 @@ export default function App() {
   const loadMoreCartoons = async () => {
     if (isMoreCartoonsLoading) return;
     setIsMoreCartoonsLoading(true);
-    const nextPage = cartoonsPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/cartoons/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/cartoons/popular?page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return (Array.isArray(data?.results) ? data.results : []).filter((item: any) => !isAsianOrAnime(item));
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/cartoons/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/cartoons/popular?page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
-        const cleanResults = data.results.filter((item: any) => !isAsianOrAnime(item));
+      let targetPage = cartoonsPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(cartoons.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setCartoons(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...cleanResults.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setCartoonsPage(nextPage);
+        setCartoonsPage(targetPage);
+        showToast(`Loaded ${fresh.length} more cartoons!`, "success");
+      } else {
+        setCartoonsPage(targetPage);
+        showToast("No more new cartoons found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more cartoons right now. Please tap again.", "warning");
     } finally {
       setIsMoreCartoonsLoading(false);
     }
@@ -6041,22 +6056,40 @@ export default function App() {
   const loadMoreAnime = async () => {
     if (isMoreAnimeLoading) return;
     setIsMoreAnimeLoading(true);
-    const nextPage = animePage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/anime/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/anime/popular?page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/anime/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/anime/popular?page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = animePage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(animeList.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setAnimeList(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setAnimePage(nextPage);
+        setAnimePage(targetPage);
+        showToast(`Loaded ${fresh.length} more anime titles!`, "success");
+      } else {
+        setAnimePage(targetPage);
+        showToast("No more new anime titles found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more anime right now. Please tap again.", "warning");
     } finally {
       setIsMoreAnimeLoading(false);
     }
@@ -6082,22 +6115,40 @@ export default function App() {
   const loadMoreKdrama = async () => {
     if (isMoreKdramaLoading) return;
     setIsMoreKdramaLoading(true);
-    const nextPage = kdramaPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/kdrama/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/kdrama/popular?category=${encodeURIComponent(kdramaCategoryFilter)}&page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/kdrama/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/kdrama/popular?category=${encodeURIComponent(kdramaCategoryFilter)}&page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = kdramaPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(kdramaList.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setKdramaList(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setKdramaPage(nextPage);
+        setKdramaPage(targetPage);
+        showToast(`Loaded ${fresh.length} more K-Drama series!`, "success");
+      } else {
+        setKdramaPage(targetPage);
+        showToast("No more new K-Drama titles found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more K-Drama right now. Please tap again.", "warning");
     } finally {
       setIsMoreKdramaLoading(false);
     }
@@ -6123,22 +6174,40 @@ export default function App() {
   const loadMoreReality = async () => {
     if (isMoreRealityLoading) return;
     setIsMoreRealityLoading(true);
-    const nextPage = realityPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/reality/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/reality/popular?page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/reality/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/reality/popular?page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = realityPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(realityList.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setRealityList(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setRealityPage(nextPage);
+        setRealityPage(targetPage);
+        showToast(`Loaded ${fresh.length} more reality shows!`, "success");
+      } else {
+        setRealityPage(targetPage);
+        showToast("No more new reality shows found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more reality shows right now. Please tap again.", "warning");
     } finally {
       setIsMoreRealityLoading(false);
     }
@@ -6164,22 +6233,40 @@ export default function App() {
   const loadMoreShortFilms = async () => {
     if (isMoreShortFilmsLoading) return;
     setIsMoreShortFilmsLoading(true);
-    const nextPage = shortFilmsPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/short_films/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/short_films/popular?page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/short_films/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/short_films/popular?page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = shortFilmsPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(shortFilmsList.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setShortFilmsList(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setShortFilmsPage(nextPage);
+        setShortFilmsPage(targetPage);
+        showToast(`Loaded ${fresh.length} more short films!`, "success");
+      } else {
+        setShortFilmsPage(targetPage);
+        showToast("No more new short films found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more short films right now. Please tap again.", "warning");
     } finally {
       setIsMoreShortFilmsLoading(false);
     }
@@ -6206,23 +6293,43 @@ export default function App() {
   const loadMoreHighSchool = async () => {
     if (isMoreHighSchoolLoading) return;
     setIsMoreHighSchoolLoading(true);
-    const nextPage = highSchoolPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const catParam = highSchoolCategoryFilter && highSchoolCategoryFilter !== "all"
+      ? `&category=${encodeURIComponent(highSchoolCategoryFilter)}`
+      : "";
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/highschool/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/highschool/popular?page=${pageNum}${catParam}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const catParam = highSchoolCategoryFilter && highSchoolCategoryFilter !== "all" ? `&category=${encodeURIComponent(highSchoolCategoryFilter)}` : "";
-      const endpoint = debouncedSearchQuery
-        ? `/api/highschool/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/highschool/popular?page=${nextPage}${catParam}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = highSchoolPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(highSchoolList.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setHighSchoolList(prev => {
           const ids = new Set(prev.map(m => String(m.id)));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(String(m.id)))];
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setHighSchoolPage(nextPage);
+        setHighSchoolPage(targetPage);
+        showToast(`Loaded ${fresh.length} more high school titles!`, "success");
+      } else {
+        setHighSchoolPage(targetPage);
+        showToast("No more new high school titles found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more high school titles right now. Please tap again.", "warning");
     } finally {
       setIsMoreHighSchoolLoading(false);
     }
@@ -6231,34 +6338,52 @@ export default function App() {
   const loadMoreAnimations = async () => {
     if (isMoreAnimationsLoading) return;
     setIsMoreAnimationsLoading(true);
-    const nextPage = animationsPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/animations/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/animations/popular?page=${pageNum}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/animations/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/animations/popular?page=${nextPage}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = animationsPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(animations.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setAnimations(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setAnimationsPage(nextPage);
+        setAnimationsPage(targetPage);
+        showToast(`Loaded ${fresh.length} more animations!`, "success");
 
         setAppNotifications(prev => [
           {
-            id: `load-more-animations-${nextPage}-${Date.now()}`,
-            title: `🧸 Cartoon List Expanded (Page ${nextPage})`,
-            message: `Loaded ${data.results.length} more animations and cartoons to stream in perfect synclink.`,
+            id: `load-more-animations-${targetPage}-${Date.now()}`,
+            title: `🧸 Cartoon List Expanded (Page ${targetPage})`,
+            message: `Loaded ${fresh.length} more animations and cartoons to stream in perfect synclink.`,
             type: "info",
             timestamp: "Just Now",
             isRead: false
           },
           ...prev
         ]);
+      } else {
+        setAnimationsPage(targetPage);
+        showToast("No more new animations found right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more animations right now. Please tap again.", "warning");
     } finally {
       setIsMoreAnimationsLoading(false);
     }
@@ -6282,7 +6407,7 @@ export default function App() {
 
       const endpoint = cleanQuery
         ? `/api/tv/search?query=${encodeURIComponent(cleanQuery)}&page=1`
-        : `/api/tv/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
+        : `/api/tv/popular?page=1&genre=${encodeURIComponent(genreFilter)}&sort=${encodeURIComponent(sortFilter)}`;
       const res = await fetchWithColdStartRetry(endpoint);
       const data = await safeReadJson(res, {} as any);
       if (reqSeq !== tvRequestSeqRef.current) return;
@@ -6306,34 +6431,54 @@ export default function App() {
   const loadMoreTvShows = async () => {
     if (isMoreTvLoading) return;
     setIsMoreTvLoading(true);
-    const nextPage = tvShowsPage + 1;
+    const q = debouncedSearchQuery.trim();
+    const activeGenre = activeTvGenre;
+    const activeSort = activeTvSort;
+    const fetchPage = async (pageNum: number) => {
+      const endpoint = q
+        ? `/api/tv/search?query=${encodeURIComponent(q)}&page=${pageNum}`
+        : `/api/tv/popular?page=${pageNum}&genre=${encodeURIComponent(activeGenre)}&sort=${encodeURIComponent(activeSort)}`;
+      const res = await fetchWithColdStartRetry(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await safeReadJson(res, {} as any);
+      return Array.isArray(data?.results) ? data.results : [];
+    };
     try {
-      const endpoint = debouncedSearchQuery
-        ? `/api/tv/search?query=${encodeURIComponent(debouncedSearchQuery)}&page=${nextPage}`
-        : `/api/tv/popular?page=${nextPage}&genre=${activeTvGenre}&sort=${activeTvSort}`;
-      const res = await fetch(endpoint);
-      const data = await safeReadJson(res, {});
-      if (data.results && data.results.length > 0) {
+      let targetPage = tvShowsPage + 1;
+      let batch = await fetchPage(targetPage);
+      const existingIds = new Set(tvShows.map(m => String(m.id)));
+      let fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      if (fresh.length === 0 && batch.length > 0) {
+        targetPage += 1;
+        batch = await fetchPage(targetPage);
+        fresh = batch.filter((m: any) => m?.id && !existingIds.has(String(m.id)));
+      }
+      if (fresh.length > 0) {
         setTvShows(prev => {
-          const ids = new Set(prev.map(m => m.id));
-          return [...prev, ...data.results.filter((m: any) => !ids.has(m.id))];
+          const ids = new Set(prev.map(m => String(m.id)));
+          return [...prev, ...fresh.filter((m: any) => !ids.has(String(m.id)))];
         });
-        setTvShowsPage(nextPage);
+        setTvShowsPage(targetPage);
+        showToast(`Loaded ${fresh.length} more ${activeGenre ? "genre " : ""}TV shows!`, "success");
 
         setAppNotifications(prev => [
           {
-            id: `load-more-tv-${nextPage}-${Date.now()}`,
-            title: `📺 TV Catalog Expanded (Page ${nextPage})`,
-            message: `Synched ${data.results.length} more popular TV show series. Pick any to extract streams!`,
+            id: `load-more-tv-${targetPage}-${Date.now()}`,
+            title: `📺 TV Catalog Expanded (Page ${targetPage})`,
+            message: `Synched ${fresh.length} more popular TV show series. Pick any to extract streams!`,
             type: "info",
             timestamp: "Just Now",
             isRead: false
           },
           ...prev
         ]);
+      } else {
+        setTvShowsPage(targetPage);
+        showToast("No more new TV shows found for this selection right now.", "info");
       }
     } catch (e) {
       console.error(e);
+      showToast("Couldn't load more TV shows right now. Please tap again.", "warning");
     } finally {
       setIsMoreTvLoading(false);
     }
@@ -7377,7 +7522,7 @@ export default function App() {
           useDailymotion: !(data.isFullFeature && data.youtubeId) && Boolean(data.dailymotionId),
           title: data.youtubeTitle || data.dailymotionTitle || cleanTitle,
           notice: !data.isFullFeature && !data.dailymotionId && data.trailerYoutubeId
-            ? "Only a short trailer was found on the backup mirror. Use Servers 1–9 for the full film."
+            ? "Only a short trailer was found on the backup mirror. Use Servers 1–13 for the full film."
             : null
         });
       }
@@ -8256,7 +8401,7 @@ export default function App() {
         return `Understood, Chief Ian. Super AI Executive Mode deactivated. Returning to standard public Customer Service Concierge. Have a wonderful day, Boss! 🌹`;
       }
       if (cleanLower.includes("status") || cleanLower.includes("system") || cleanLower.includes("health") || cleanLower.includes("telemetry") || cleanLower.includes("diagnostics")) {
-        return `Executive System Diagnostics for CEO Ian Mwangangi 👑:\n\n• Streaming Engine: 9 high-speed clusters online (VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, NontonGo, VidRock, VidSrc TO, MoviesAPI).\n• AdShield Cinema HUD: Active and blocking popups across all viewports.\n• Cloud Database: Firestore real-time sync operational.\n• PWA & Offline: Service Worker registered.\n• Platform Status: 100% operational with zero bottlenecks, Chief Ian!`;
+        return `Executive System Diagnostics for CEO Ian Mwangangi 👑:\n\n• Streaming Engine: ${STREAMING_SERVERS.length} high-speed clusters online (${STREAMING_SERVERS.map((s) => s.name.replace(/\s*⚡/g, "")).join(", ")}).\n• AdShield Cinema HUD: Active and blocking popups across all viewports.\n• Cloud Database: Firestore real-time sync operational.\n• PWA & Offline: Service Worker registered.\n• Platform Status: 100% operational with zero bottlenecks, Chief Ian!`;
       }
       if (cleanLower.includes("admin") || cleanLower.includes("ceo") || cleanLower === "dashboard") {
         return `Executive Admin Control Terminal unlocked for you, Boss Ian! 👑 You now have full executive clearance.`;
@@ -8266,7 +8411,7 @@ export default function App() {
         return `Right away, Boss Ian! Initializing cinema stage for "${title}". Stream nodes locked and ready. Enjoy your film, Chief! 🎬 [PLAY_MOVIE_ID: 823464]`;
       }
       if (cleanLower.includes("server")) {
-        return `Streaming server nodes verified, Chief! All 9 servers are operational with auto-failover active. Command me anytime to reroute.`;
+        return `Streaming server nodes verified, Chief! All ${STREAMING_SERVERS.length} servers are operational with auto-failover active. Command me anytime to reroute.`;
       }
       return `At your command, Chief Ian! 👑 Super AI Mode is fully active. Whatever you need executed across cinema streaming, room syncing, TV remote pairing, or system management, I am standing by to deliver with maximum efficiency, Boss!`;
     }
@@ -9374,7 +9519,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       {/* 📡 Live Network Health & Slow Internet Floating HUD (Bottom-Right Non-Intrusive) */}
       {(!isNetworkAlertDismissedByUser && (!isOnline || showNetworkAlert)) && (
         <div
-          className={`animate-slideUp fixed bottom-4 sm:bottom-6 right-4 sm:right-6 max-w-sm w-[calc(100vw-2rem)] sm:w-auto p-3.5 rounded-2xl border text-xs font-mono font-bold flex flex-col gap-2 z-[9995] shadow-2xl ${
+          className={`animate-slideUp fixed bottom-20 md:bottom-6 left-3 right-3 sm:right-auto sm:left-6 sm:w-[360px] max-w-sm p-3.5 rounded-2xl border text-xs font-mono font-bold flex flex-col gap-2 z-[9955] shadow-2xl ${
             !isOnline || networkQuality === "offline"
               ? "bg-red-950/95 text-red-200 border-red-500/50 shadow-[0_10px_30px_rgba(239,68,68,0.3)]"
               : "bg-zinc-950/95 text-sky-200 border-sky-500/50 shadow-[0_10px_30px_rgba(14, 165, 233,0.25)]"
@@ -9462,7 +9607,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
       
       {/* 🤖 BACKGROUND SYSTEMIC SELF-HEALING OPTIMIZATION CAPSULE (Only visible inside creator space to minimize disturbance) */}
       {autoUpdateStatus !== "idle" && activeTab === "creator" && (
-        <div id="self-heal-pill" className="fixed bottom-6 left-6 z-[9999] max-w-sm w-full bg-neutral-950/95 border-2 border-sky-500/50 rounded-2xl p-4 shadow-[0_0_25px_rgba(14, 165, 233,0.25)] backdrop-blur-md animate-slideUp font-sans text-left space-y-3">
+        <div id="self-heal-pill" className={`fixed ${(!isNetworkAlertDismissedByUser && (!isOnline || showNetworkAlert)) ? "bottom-56 md:bottom-48" : "bottom-20 md:bottom-6"} left-3 right-3 sm:right-auto sm:left-6 z-[9950] max-w-sm w-auto sm:w-full bg-neutral-950/95 border-2 border-sky-500/50 rounded-2xl p-4 shadow-[0_0_25px_rgba(14, 165, 233,0.25)] backdrop-blur-md animate-slideUp font-sans text-left space-y-3`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <span className="relative flex h-2 w-2">
@@ -10283,7 +10428,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                             }}
                             className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs cursor-pointer"
                           >
-                            Back to 9 Servers
+                            Back to 13 Servers
                           </button>
                           <button
                             type="button"
@@ -10303,7 +10448,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-5 sm:p-8 gap-4">
                       <div className="max-w-lg space-y-2">
                         <h4 className="text-base sm:text-lg font-bold text-white">
-                          Open in a Full Browser Tab to Play All 9 Servers
+                          Open in a Full Browser Tab to Play All 13 Servers
                         </h4>
                         <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
                           This preview window runs inside an embedded sandboxed frame, so external streaming servers block playback here. Open this exact title in a regular browser tab, or play our preview mirror below.
@@ -10326,7 +10471,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           className="min-h-[44px] px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all shadow-lg"
                         >
                           <ExternalLink className="w-4 h-4 shrink-0" />
-                          <span>Open Full Player (All 9 Servers)</span>
+                          <span>Open Full Player (All 13 Servers)</span>
                         </a>
                         <button
                           type="button"
@@ -11724,7 +11869,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               aria-label="Notifications"
             >
               <Bell className="w-4 h-4 text-slate-300" />
-              {appNotifications.some(n => !n.isRead) && (
+              {appNotifications.some(n => !(n.isRead ?? n.read)) && (
                 <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>
               )}
             </button>
@@ -12431,7 +12576,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0" },
+            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0" },
             { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
             { id: "90s_kids_pluto", name: "90s Kids Cartoons HD", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5f4d878d3d19b30007d2e782.m3u8" },
             { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
@@ -13341,7 +13486,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
             { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/7e7oWCy-U8U?autoplay=1&rel=0" },
+            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0" },
             { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
             { id: "nickelodeon_live_hd", name: "Nickelodeon USA (EN)", shortLabel: "Nickelodeon", badge: "NICKELODEON", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
             { id: "bbc_news_world", name: "BBC World News", shortLabel: "BBC World", badge: "BBC", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
@@ -17962,7 +18107,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   1. Start &amp; Links
                 </a>
                 <a href="#guide-servers" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-sky-500/10 border border-white/10 hover:border-sky-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-sky-300 transition-all">
-                  2. 9 Servers &amp; Sandbox Fix
+                  2. 13 Servers &amp; Sandbox Fix
                 </a>
                 <a href="#guide-social" className="min-h-[40px] flex items-center p-2.5 bg-white/[0.04] hover:bg-sky-500/10 border border-white/10 hover:border-sky-500/35 rounded-xl text-[11px] font-bold text-zinc-200 hover:text-sky-300 transition-all">
                   3. Watch Party &amp; TV
@@ -18009,8 +18154,8 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
                 <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 font-black text-sm shrink-0">02</div>
                 <div>
-                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">All 9 Streaming Servers &amp; Sandbox / Blank-Screen Fixes</h4>
-                  <p className="text-xs text-zinc-400">Live status of Servers 1–9 and how to fix sandbox or mobile frame blocks in one tap</p>
+                  <h4 className="text-base font-bold text-white uppercase tracking-wider font-display">All 13 Streaming Servers &amp; Sandbox / Blank-Screen Fixes</h4>
+                  <p className="text-xs text-zinc-400">Live status of Servers 1–13 and how to fix sandbox or mobile frame blocks in one tap</p>
                 </div>
               </div>
 
@@ -18038,15 +18183,15 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 <div className="p-4 rounded-xl bg-[#131826] border border-sky-500/25 space-y-2">
                   <h5 className="font-black text-sky-300 uppercase">⚠️ Embedded Preview vs. Full Browser Tab</h5>
                   <p className="text-zinc-200 leading-relaxed">
-                    When viewing Movie Arena inside an embedded preview container, strict browser sandbox policies block external hosts with <em>&ldquo;Playback blocked inside sandboxed frame&rdquo;</em>. Inside normal full-tab browsers (<strong className="text-white">Chrome, Safari, Edge</strong> or the <strong className="text-white">installed app</strong>), all 9 servers load without restrictions.
+                    When viewing Movie Arena inside an embedded preview container, strict browser sandbox policies block external hosts with <em>&ldquo;Playback blocked inside sandboxed frame&rdquo;</em>. Inside normal full-tab browsers (<strong className="text-white">Chrome, Safari, Edge</strong> or the <strong className="text-white">installed app</strong>), all 13 servers load without restrictions.
                   </p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#131826] border border-emerald-500/25 space-y-2">
                   <h5 className="font-black text-emerald-300 uppercase">⚡ Instant Fixes When a Player Looks Blank</h5>
                   <ol className="list-decimal list-inside space-y-1.5 text-zinc-200 leading-relaxed">
-                    <li>Tap <strong className="text-sky-300">Open Full Player (All 9 Servers)</strong> to launch Movie Arena in an unrestricted browser tab.</li>
+                    <li>Tap <strong className="text-sky-300">Open Full Player (All 13 Servers)</strong> to launch Movie Arena in an unrestricted browser tab.</li>
                     <li>Inside previews, tap <strong className="text-white">Play Preview Mirror Here</strong> to stream directly via YouTube / Dailymotion fallback.</li>
-                    <li>Switch across <strong className="text-white">Server 1 – Server 9</strong> or tap <strong className="text-sky-300">Next Fast Node</strong> above the player.</li>
+                    <li>Switch across <strong className="text-white">Server 1 – Server 13</strong> or tap <strong className="text-sky-300">Next Fast Node</strong> above the player.</li>
                   </ol>
                 </div>
               </div>
@@ -20190,7 +20335,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <button 
                 onClick={() => {
                   // Mark all notifications as read
-                  setAppNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+                  setAppNotifications(prev => prev.map(n => ({ ...n, isRead: true, read: true })));
                   setIsNotificationsOpen(false);
                 }}
                 className="p-1 hover:bg-white/10 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer"
@@ -20365,43 +20510,48 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                     <p className="text-xs text-zinc-500 font-mono">No notifications yet. Play on local registers!</p>
                   </div>
                 ) : (
-                  appNotifications.map((n) => (
+                  appNotifications.map((n) => {
+                    const notifIsRead = Boolean(n.isRead ?? n.read);
+                    const notifBody = n.message || n.text || "";
+                    const notifTime = n.timestamp || n.time || "";
+                    const notifType = n.type || "info";
+                    return (
                     <div 
                       key={n.id} 
                       className={`p-3.5 rounded-xl border transition-all text-xs flex flex-col justify-between space-y-2.5 relative group ${
-                        n.isRead 
+                        notifIsRead 
                           ? "bg-neutral-900/30 border-white/5 hover:border-white/10" 
                           : "bg-neutral-900 border-sky-500/20 shadow shadow-neutral-900/20"
                       }`}
                     >
-                      {!n.isRead && (
+                      {!notifIsRead && (
                         <span className="absolute top-3.5 right-3.5 w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping"></span>
                       )}
                       
                       <div className="space-y-1">
                         <div className="flex items-start justify-between">
                           <h6 className="font-bold text-white line-clamp-1 pr-4">{n.title}</h6>
-                          <span className="text-[9px] font-mono text-zinc-600 shrink-0">{n.timestamp}</span>
+                          <span className="text-[9px] font-mono text-zinc-600 shrink-0">{notifTime}</span>
                         </div>
-                        <p className="text-zinc-400 text-[11px] leading-relaxed">{n.message}</p>
+                        <p className="text-zinc-400 text-[11px] leading-relaxed">{notifBody}</p>
                       </div>
 
                       {/* Action buttons inside Notification */}
                       <div className="flex items-center justify-between border-t border-white/5 pt-2 mt-1">
                         <span className={`text-[8.5px] font-mono uppercase font-black px-2 py-0.2 rounded ${
-                          n.type === "update" ? "bg-sky-500/10 text-sky-400 border border-sky-500/10" :
-                          n.type === "premiere" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
-                          n.type === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
+                          notifType === "update" ? "bg-sky-500/10 text-sky-400 border border-sky-500/10" :
+                          notifType === "premiere" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
+                          notifType === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/10" :
                           "bg-sky-500/10 text-sky-400 border border-sky-500/10"
                         }`}>
-                          {n.type}
+                          {notifType}
                         </span>
 
                         <div className="flex space-x-1.5">
                           {n.actionType === "reload" ? (
                             <button
                               onClick={() => {
-                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true } : itemNotif));
+                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true, read: true } : itemNotif));
                                 showToast("Applying update configurations...", "info");
                                 setTimeout(() => window.location.reload(), 300);
                               }}
@@ -20410,10 +20560,10 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                               <RefreshCw className="w-2.5 h-2.5 shrink-0" />
                               <span>Reload Now</span>
                             </button>
-                          ) : n.type === "premiere" && n.item ? (
+                          ) : notifType === "premiere" && n.item ? (
                             <button
                               onClick={() => {
-                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true } : itemNotif));
+                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true, read: true } : itemNotif));
                                 setIsNotificationsOpen(false);
                                 showToast(`Launching "${n.item.title}" streams!`, "success");
                                 if (n.item.type === "series") {
@@ -20432,17 +20582,18 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                             <button
                               onClick={() => {
                                 // Simple mark read
-                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true } : itemNotif));
+                                setAppNotifications(prevNotifications => prevNotifications.map(itemNotif => itemNotif.id === n.id ? { ...itemNotif, isRead: true, read: true } : itemNotif));
                               }}
                               className="px-2 py-0.5 bg-neutral-800 hover:bg-neutral-700 text-zinc-400 hover:text-white text-[9.5px] rounded-lg transition-all cursor-pointer"
                             >
-                              {n.isRead ? "Dismiss" : "Mark Read"}
+                              {notifIsRead ? "Dismiss" : "Mark Read"}
                             </button>
                           )}
                         </div>
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
@@ -21851,7 +22002,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* FLOATING NETFLIX-STYLE CAST CONTROLLER BAR FOR SMART REMOTES */}
       {isTvConnected && tvPairCode && connectedTvRole === "remote" && (
-        <div className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[440px] bg-neutral-900/95 backdrop-blur-md border border-sky-500/40 rounded-2xl p-4 shadow-2xl shadow-neutral-900/40 z-[9999] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
+        <div className="fixed bottom-20 md:bottom-6 right-3 left-3 md:left-auto md:right-6 md:w-[440px] bg-neutral-900/95 backdrop-blur-md border border-sky-500/40 rounded-2xl p-4 shadow-2xl shadow-neutral-900/40 z-[9960] animate-[fadeIn_0.3s_ease] text-left flex flex-col space-y-3">
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
             <div className="flex items-center space-x-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -22734,7 +22885,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
 
       {/* Non-blocking Floating Toast Notifications */}
       {activeToasts.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
+        <div className={`fixed ${(isTvConnected && tvPairCode && connectedTvRole === "remote") ? "bottom-56 md:bottom-48" : (!isNetworkAlertDismissedByUser && (!isOnline || showNetworkAlert)) ? "bottom-56 md:bottom-20" : "bottom-36 md:bottom-20"} left-3 right-3 sm:left-auto sm:right-4 z-[9990] flex flex-col gap-2 sm:max-w-sm sm:w-[calc(100vw-2rem)] pointer-events-none`}>
           {activeToasts.map((toast) => (
             <div
               key={toast.id}
