@@ -2,6 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import legacy from '@vitejs/plugin-legacy';
 import react from '@vitejs/plugin-react';
 import { transform as lightningTransform } from 'lightningcss';
+import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -113,8 +115,66 @@ function smartTvCssCompatPlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+function collectSourceFiles(dir: string, rootDir: string, out: string[]): void {
+  if (!fs.existsSync(dir)) return;
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectSourceFiles(full, rootDir, out);
+    } else if (/\.(ts|tsx|js|mjs|css|json|html)$/i.test(entry.name)) {
+      out.push(path.relative(rootDir, full).replace(/\\/g, '/'));
+    }
+  }
+}
+
+function computeClientBuildMeta(): { buildHash: string; buildTime: string; version: string } {
+  const rootDir = __dirname;
+  const hash = crypto.createHash('sha1');
+  const fixedFiles = ['package.json', 'index.html', 'public/sw.js', 'public/manifest.json'];
+  const srcFiles: string[] = [];
+  collectSourceFiles(path.join(rootDir, 'src'), rootDir, srcFiles);
+  const allFiles = [...fixedFiles, ...srcFiles].sort();
+  for (const rel of allFiles) {
+    const abs = path.join(rootDir, rel);
+    if (fs.existsSync(abs)) {
+      hash.update(rel);
+      hash.update(':');
+      hash.update(fs.readFileSync(abs));
+      hash.update('|');
+    }
+  }
+  const buildHash = hash.digest('hex').slice(0, 12);
+  const semver = '2.8.0';
   return {
+    buildHash,
+    buildTime: new Date().toISOString(),
+    version: `${semver}-${buildHash.slice(0, 6)}`,
+  };
+}
+
+function arenaBuildMetaPlugin(meta: { buildHash: string; buildTime: string; version: string }): Plugin {
+  return {
+    name: 'arena-build-meta',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify(meta, null, 2),
+      });
+    },
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const buildMeta = computeClientBuildMeta();
+  const isBuild = command === 'build';
+  return {
+    define: {
+      __ARENA_CLIENT_BUILD_HASH__: JSON.stringify(isBuild ? buildMeta.buildHash : 'dev'),
+      __ARENA_CLIENT_BUILD_TIME__: JSON.stringify(buildMeta.buildTime),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -124,6 +184,7 @@ export default defineConfig(() => {
         modernPolyfills: true,
       }),
       smartTvCssCompatPlugin(),
+      arenaBuildMetaPlugin(buildMeta),
     ],
     resolve: {
       alias: {

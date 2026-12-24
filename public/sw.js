@@ -1,4 +1,4 @@
-const CACHE_NAME = 'movie-arena-pwa-v17-20261221';
+const CACHE_NAME = 'movie-arena-pwa-v18-20261223';
 const STATIC_ICONS = [
   '/manifest.json?v=5',
   '/movie_arena_icon.webp',
@@ -28,17 +28,30 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
+      .then((keys) => {
+        const hadOldCache = keys.some((key) => key !== CACHE_NAME && key.startsWith('movie-arena-pwa-'));
+        return Promise.all(
           keys.map((key) => {
             if (key !== CACHE_NAME) {
               return caches.delete(key);
             }
             return Promise.resolve(false);
           })
-        )
-      )
-      .then(() => self.clients.claim())
+        ).then(() => hadOldCache);
+      })
+      .then(async (hadOldCache) => {
+        await self.clients.claim();
+        if (hadOldCache) {
+          const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+          for (const client of clients) {
+            try {
+              client.postMessage({ type: 'SW_UPDATED', cacheVersion: CACHE_NAME });
+            } catch {
+              // Ignore disconnected client
+            }
+          }
+        }
+      })
   );
 });
 
@@ -67,10 +80,11 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept API calls, streams, Vite modules, or SW script itself
+  // Never intercept API calls, version checks, streams, Vite modules, or SW script itself
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname === '/sw.js' ||
+    url.pathname === '/version.json' ||
     url.pathname.startsWith('/@vite') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||

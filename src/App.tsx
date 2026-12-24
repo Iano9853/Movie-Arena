@@ -1128,15 +1128,14 @@ export default function App() {
     };
 
     const handleSwUpdateReady = () => {
-      try {
-        if (typeof sessionStorage !== "undefined" && sessionStorage.getItem("arena_dismissed_build_hash") === "sw-update") {
-          return;
-        }
-      } catch {
-        // Ignore sessionStorage restriction
-      }
       setIsAppUpdateAvailable(true);
       setUpdateToastDismissed(false);
+      void fetch(`/api/system/version?t=${Date.now()}`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.version) setAppVersionInfo(data);
+        })
+        .catch(() => {});
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforePrompt);
@@ -2360,8 +2359,9 @@ export default function App() {
   const [showJosephineAd, setShowJosephineAd] = useState<boolean>(true);
   const [josephineAdContext, setJosephineAdContext] = useState<"launch" | "signup" | "login">("launch");
   const initialBuildHashRef = useRef<string | null>(null);
+  const clientBuildHash = typeof __ARENA_CLIENT_BUILD_HASH__ !== "undefined" ? __ARENA_CLIENT_BUILD_HASH__ : "dev";
 
-  // Auto-check version endpoint on load & app resume to detect only genuine new server deployments
+  // Auto-check version endpoint on load, resume, reconnect & every 60s so stale PWAs / TVs / phones always detect updates
   useEffect(() => {
     const checkVersion = async () => {
       try {
@@ -2370,16 +2370,29 @@ export default function App() {
           const data = await res.json();
           setAppVersionInfo(data);
           const nextHash = data.buildHash || data.version;
+          const isProdBundle = !data.isDev && clientBuildHash && clientBuildHash !== "dev";
 
-          // On initial page load, online navigation already fetched the live bundle; establish baseline silently
+          if (isProdBundle && nextHash && nextHash !== clientBuildHash) {
+            let dismissedHash: string | null = null;
+            try {
+              dismissedHash = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("arena_dismissed_build_hash") : null;
+            } catch {}
+            initialBuildHashRef.current = clientBuildHash;
+            setIsAppUpdateAvailable(true);
+            if (dismissedHash !== nextHash) {
+              setUpdateToastDismissed(false);
+            }
+            return;
+          }
+
           if (initialBuildHashRef.current === null) {
-            initialBuildHashRef.current = nextHash;
+            initialBuildHashRef.current = isProdBundle ? clientBuildHash : nextHash;
             safeSetStorage("arena_app_installed_version", data.version);
             safeSetStorage("arena_app_build_hash", nextHash);
             return;
           }
 
-          // Only prompt when a genuine new build deploys while this tab was already running
+          // Detect a genuine new build deployed while this tab was already running
           if (nextHash && nextHash !== initialBuildHashRef.current) {
             let dismissedHash: string | null = null;
             try {
@@ -2398,20 +2411,33 @@ export default function App() {
 
     const bootVersionTimer = setTimeout(() => {
       checkVersion();
-    }, 1800);
+    }, 1500);
     const handleVisible = () => {
       if (document.visibilityState === "visible") {
         checkVersion();
       }
     };
+    const handleWake = () => {
+      checkVersion();
+    };
     document.addEventListener("visibilitychange", handleVisible);
-    const interval = setInterval(checkVersion, 300000); // Re-check every 5m
+    window.addEventListener("focus", handleWake);
+    window.addEventListener("online", handleWake);
+    window.addEventListener("pageshow", handleWake);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        checkVersion();
+      }
+    }, 60000); // Check every 60s while active
     return () => {
       clearTimeout(bootVersionTimer);
       document.removeEventListener("visibilitychange", handleVisible);
+      window.removeEventListener("focus", handleWake);
+      window.removeEventListener("online", handleWake);
+      window.removeEventListener("pageshow", handleWake);
       clearInterval(interval);
     };
-  }, []);
+  }, [clientBuildHash]);
 
   const handleCheckAppUpdates = async () => {
     try {
@@ -2424,8 +2450,16 @@ export default function App() {
         const data = await res.json();
         setAppVersionInfo(data);
         const nextHash = data.buildHash || data.version;
-        const baselineHash = initialBuildHashRef.current || safeGetStorage("arena_app_build_hash") || nextHash;
+        const isProdBundle = !data.isDev && clientBuildHash && clientBuildHash !== "dev";
+        const baselineHash = isProdBundle
+          ? clientBuildHash
+          : (initialBuildHashRef.current || safeGetStorage("arena_app_build_hash") || nextHash);
         if (nextHash !== baselineHash) {
+          try {
+            if (typeof sessionStorage !== "undefined") {
+              sessionStorage.removeItem("arena_dismissed_build_hash");
+            }
+          } catch {}
           setIsAppUpdateAvailable(true);
           setUpdateToastDismissed(false);
           setUpdateStatusNotice(null);
@@ -2447,6 +2481,11 @@ export default function App() {
     if (typeof window !== "undefined") {
       (window as any).__ARENA_USER_APPLIED_UPDATE__ = true;
     }
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.removeItem("arena_dismissed_build_hash");
+      }
+    } catch {}
     if (appVersionInfo?.version) {
       safeSetStorage("arena_app_installed_version", appVersionInfo.version);
       safeSetStorage("arena_app_build_hash", appVersionInfo.buildHash || appVersionInfo.version);
@@ -2470,8 +2509,14 @@ export default function App() {
       // Proceed to reload even if cache cleanup throws in restricted mode
     }
     setTimeout(() => {
-      window.location.reload();
-    }, 600);
+      try {
+        const reloadUrl = new URL(window.location.href);
+        reloadUrl.searchParams.set("_arena_v", appVersionInfo?.buildHash || String(Date.now()));
+        window.location.replace(reloadUrl.toString());
+      } catch {
+        window.location.reload();
+      }
+    }, 500);
   };
   
   // Dynamic Watch History state representation (saved persistently in local storage / user-profile namespace partition & cloud)
@@ -9665,7 +9710,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
       {/* 🚀 IN-APP SYSTEM UPDATE NOTIFICATION BANNER */}
       {isAppUpdateAvailable && !updateToastDismissed && (
-        <div id="system-update-banner" className="w-full bg-gradient-to-r from-[#0d1018] via-[#0d1018] to-[#0d1018] border-b border-sky-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs z-[100] shadow-xl backdrop-blur-md sticky top-0 animate-fadeIn">
+        <div id="system-update-banner" className="w-full bg-gradient-to-r from-[#0d1018] via-[#0d1018] to-[#0d1018] border-b border-sky-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs z-[120] shadow-xl backdrop-blur-md sticky top-0 animate-fadeIn">
           <div className="flex items-center space-x-3 min-w-0 flex-1">
             <div className="p-2 bg-sky-500/20 border border-sky-400/40 rounded-xl text-sky-300 shrink-0 animate-pulse">
               <Sparkles className="w-4 h-4 text-sky-300" />

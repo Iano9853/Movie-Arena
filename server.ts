@@ -464,6 +464,7 @@ app.get("/manifest.json", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("CDN-Cache-Control", "no-store");
   res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+  res.setHeader("Surrogate-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
@@ -474,6 +475,16 @@ app.get("/sw.js", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("CDN-Cache-Control", "no-store");
   res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+  res.setHeader("Surrogate-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
+app.get("/version.json", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+  res.setHeader("Surrogate-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
@@ -488,6 +499,7 @@ app.use((req, res, next) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
     res.setHeader("CDN-Cache-Control", "no-store");
     res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+    res.setHeader("Surrogate-Control", "no-store");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
   }
@@ -8097,13 +8109,34 @@ app.get("/api/music/download", async (req, res) => {
   }
 });
 
-function computeDeterministicBuildHash(): string {
+const APP_SEMVER = "2.8.0";
+const SERVER_BOOT_TIME = new Date().toISOString();
+
+function loadBuildMeta(): { buildHash: string; buildTime: string; version: string; isDev: boolean } {
+  const isProd = process.env.NODE_ENV === "production";
+  const distVersionFile = path.join(process.cwd(), "dist", "version.json");
+  if (isProd && fs.existsSync(distVersionFile)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(distVersionFile, "utf8"));
+      if (parsed && typeof parsed.buildHash === "string" && parsed.buildHash.length > 0) {
+        return {
+          buildHash: parsed.buildHash,
+          buildTime: typeof parsed.buildTime === "string" ? parsed.buildTime : SERVER_BOOT_TIME,
+          version: typeof parsed.version === "string" ? parsed.version : `${APP_SEMVER}-${parsed.buildHash.slice(0, 6)}`,
+          isDev: false
+        };
+      }
+    } catch {
+      // Fall through to deterministic file hash
+    }
+  }
+
   try {
     const hash = crypto.createHash("sha1");
     const distHtml = path.join(process.cwd(), "dist", "index.html");
     const rootHtml = path.join(process.cwd(), "index.html");
     const candidates = [
-      fs.existsSync(distHtml) ? distHtml : rootHtml,
+      isProd && fs.existsSync(distHtml) ? distHtml : rootHtml,
       path.join(process.cwd(), "public", "sw.js"),
       path.join(process.cwd(), "public", "manifest.json"),
       path.join(process.cwd(), "package.json")
@@ -8116,31 +8149,45 @@ function computeDeterministicBuildHash(): string {
         hash.update("|");
       }
     }
-    return hash.digest("hex").slice(0, 10);
+    const buildHash = hash.digest("hex").slice(0, 12);
+    return {
+      buildHash,
+      buildTime: SERVER_BOOT_TIME,
+      version: `${APP_SEMVER}-${buildHash.slice(0, 6)}`,
+      isDev: !isProd
+    };
   } catch {
-    return "20261125";
+    return {
+      buildHash: "20261223",
+      buildTime: SERVER_BOOT_TIME,
+      version: `${APP_SEMVER}-202612`,
+      isDev: !isProd
+    };
   }
 }
 
-const APP_BUILD_HASH = computeDeterministicBuildHash();
-const APP_SEMVER = "2.8.0";
-const APP_BUILD_TIME = new Date().toISOString();
+const APP_BUILD_META = loadBuildMeta();
 
 // System Version Endpoint for In-App Live Updates
 app.get("/api/system/version", (_req, res) => {
+  const meta = process.env.NODE_ENV === "production" ? loadBuildMeta() : APP_BUILD_META;
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+  res.setHeader("Surrogate-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.json({
     success: true,
-    version: `${APP_SEMVER}-${APP_BUILD_HASH.slice(0, 6)}`,
-    buildHash: APP_BUILD_HASH,
-    buildTime: APP_BUILD_TIME,
+    version: meta.version,
+    buildHash: meta.buildHash,
+    buildTime: meta.buildTime,
+    isDev: meta.isDev,
     changelog: [
-      "🚀 Fixed blank white screen on boot & Service Worker navigation handling",
-      "📱 1-Tap Native PWA Install & clean Movie Arena branding across all devices",
-      "⚽ Real-time ESPN football & multi-sport fixtures + upgraded HTTPS sports servers",
-      "🎬 Upgraded Film & TV streaming servers, Wildlife documentaries & Seasons/Episodes"
+      "🚀 All 13 streaming servers active in player, dropdowns & auto-failover",
+      "🎄 Festive Christmas & New Year greeting from Josephine Technologies",
+      "📺 Fixed Smart TV remote Back button & focus trapping across popups",
+      "🔄 Faster cross-device live update detection & cache-busting refresh"
     ],
     msg: "Application is running latest system build"
   });
@@ -15729,11 +15776,13 @@ const startServer = async () => {
         if (
           targetFile.endsWith(".html") ||
           targetFile.endsWith("sw.js") ||
-          targetFile.endsWith("manifest.json")
+          targetFile.endsWith("manifest.json") ||
+          targetFile.endsWith("version.json")
         ) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
           res.setHeader("CDN-Cache-Control", "no-store");
           res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+          res.setHeader("Surrogate-Control", "no-store");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
         } else if (targetFile.includes(`${path.sep}assets${path.sep}`)) {
@@ -15755,11 +15804,13 @@ const startServer = async () => {
         if (
           filePath.endsWith(".html") ||
           filePath.endsWith("sw.js") ||
-          filePath.endsWith("manifest.json")
+          filePath.endsWith("manifest.json") ||
+          filePath.endsWith("version.json")
         ) {
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
           res.setHeader("CDN-Cache-Control", "no-store");
           res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+          res.setHeader("Surrogate-Control", "no-store");
           res.setHeader("Pragma", "no-cache");
           res.setHeader("Expires", "0");
         } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
@@ -15778,6 +15829,7 @@ const startServer = async () => {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       res.setHeader("CDN-Cache-Control", "no-store");
       res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+      res.setHeader("Surrogate-Control", "no-store");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
       res.sendFile(path.join(distPath, 'index.html'));

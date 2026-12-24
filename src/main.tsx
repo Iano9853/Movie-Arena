@@ -5,6 +5,19 @@ import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import './index.css';
 
+// Clean up temporary cache-bust query param left by forced update reloads
+if (typeof window !== 'undefined') {
+  try {
+    const cleanUrl = new URL(window.location.href);
+    if (cleanUrl.searchParams.has('_arena_v')) {
+      cleanUrl.searchParams.delete('_arena_v');
+      window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    }
+  } catch {
+    // Ignore restricted history API
+  }
+}
+
 // Manage Service Worker for PWA Installability & Safe Cross-Device Updates (register immediately without waiting for window.load)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -24,11 +37,17 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   const regPromise =
     existingPromise && typeof existingPromise.then === 'function'
       ? existingPromise
-      : navigator.serviceWorker.register('/sw.js?v=17', { scope: '/', updateViaCache: 'none' });
+      : navigator.serviceWorker.register('/sw.js?v=18', { scope: '/', updateViaCache: 'none' });
 
   (window as any).__arenaSwRegPromise = regPromise
     .then((reg) => {
       if (!reg) return null;
+
+      // Notify immediately if a newer service worker is already waiting from a previous session
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        window.dispatchEvent(new CustomEvent('arena-sw-update-ready', { detail: { cacheVersion: 'sw-waiting' } }));
+      }
+
       reg.addEventListener('updatefound', () => {
         const installing = reg.installing;
         if (!installing) return;
@@ -39,11 +58,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         });
       });
 
-      reg.update().catch(() => {});
+      const triggerUpdateCheck = () => {
+        reg.update().catch(() => {});
+      };
 
+      triggerUpdateCheck();
+      window.setInterval(triggerUpdateCheck, 300000);
+      window.addEventListener('online', triggerUpdateCheck);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          reg.update().catch(() => {});
+          triggerUpdateCheck();
         }
       });
       return reg;
