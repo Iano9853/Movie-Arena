@@ -17,7 +17,8 @@ const NO_CORS_STREAM_HOSTS: readonly string[] = [
   "amg00170-amg00170c4-samsung-gb-4232.playouts.now.amagi.tv", // Curiosity NOW alternate
   "bamusa-naturetime-emea-eng-rakuten.amagi.tv", // Serengeti & Savannah Kingdoms
   "jmp2.uk", // Pluto TV redirector (redirects to ipv4.pluto.tv with restricted CORS)
-  "pluto.tv"
+  "pluto.tv",
+  "sportsgrid-tribal.amagi.tv" // SportsGrid Live 1080p (omits CORS header)
 ];
 
 const NO_CORS_HOST_SET = new Set(NO_CORS_STREAM_HOSTS);

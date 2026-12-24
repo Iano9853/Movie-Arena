@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X, Heart, Sparkles } from 'lucide-react';
 import { BirthdayCake3D } from './BirthdayCake3D';
+import { isTvBackKeyEvent } from '../lib/smartTv';
 
 interface BirthdayTributeModalProps {
   isOpen: boolean;
@@ -11,12 +12,14 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Back' || isTvBackKeyEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -30,7 +33,7 @@ export const BirthdayTributeModal: React.FC<BirthdayTributeModalProps> = ({ isOp
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-6xl max-h-[92dvh] my-auto overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-sky-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
+        className="relative w-full max-w-6xl max-h-[92vh] max-h-[92dvh] my-auto overflow-y-auto lg:overflow-hidden rounded-3xl bg-[#0e0a16] border border-sky-400/25 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top-Right Close Button */}

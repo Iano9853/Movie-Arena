@@ -22,6 +22,7 @@ import {
   Square,
   Server
 } from "lucide-react";
+import { isTvBackKeyEvent } from "../lib/smartTv";
 
 interface TvMethodStep {
   title: string;
@@ -533,12 +534,14 @@ export default function SmartTvSetupGuide({
   useEffect(() => {
     if (!selectedGuideId) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Back" || isTvBackKeyEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
         setSelectedGuideId(null);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [selectedGuideId]);
 
   const handleCopyInsideModal = () => {

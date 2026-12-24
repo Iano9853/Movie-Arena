@@ -41,9 +41,11 @@ export default function SportStreamPlayer({
   const needsProxyByHost = (u: string) => shouldAutoProxyStream(u);
   const unwrapOriginalUrl = (rawUrl: string): string => {
     const trimmed = String(rawUrl || "").trim();
-    if (trimmed.startsWith("/api/proxy-m3u8?url=")) {
+    if (trimmed.startsWith("/api/proxy-m3u8?")) {
       try {
-        return decodeURIComponent(trimmed.slice("/api/proxy-m3u8?url=".length));
+        const parsed = new URL(trimmed, "http://localhost");
+        const inner = parsed.searchParams.get("url");
+        if (inner) return inner;
       } catch {
         return trimmed;
       }

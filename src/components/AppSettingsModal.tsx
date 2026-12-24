@@ -8,6 +8,7 @@ import {
 import { SUPPORTED_LANGUAGES, LanguageOption, getTranslation } from "../translations";
 import { STREAMING_SERVERS, normalizeServerId } from "../lib/streamingServers";
 import { safeSetStorage } from "../lib/safeWeb";
+import { isTvBackKeyEvent } from "../lib/smartTv";
 
 export interface AppSettingsModalProps {
   onOpenAcquisitionModal?: () => void;
@@ -93,13 +94,16 @@ export default function AppSettingsModal({
   }, [currentLanguage]);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
+      if (e.key === "Back" || isTvBackKeyEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [isOpen, onClose]);
 
   const t = (key: string, fallback?: string) => getTranslation(selectedLang, key) || fallback || key;
@@ -148,7 +152,7 @@ export default function AppSettingsModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 10 }}
             transition={{ type: "spring", stiffness: 450, damping: 32 }}
-            className="relative w-full max-w-3xl bg-neutral-950 border border-white/15 rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.95)] overflow-hidden z-10 flex flex-col max-h-[92dvh] my-auto"
+            className="relative w-full max-w-3xl bg-neutral-950 border border-white/15 rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.95)] overflow-hidden z-10 flex flex-col max-h-[92vh] max-h-[92dvh] my-auto"
           >
             {/* Header */}
             <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900">

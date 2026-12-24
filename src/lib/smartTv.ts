@@ -158,6 +158,26 @@ export function focusPreferredTvElement(root?: HTMLElement | null): boolean {
   return false;
 }
 
+export function getTopmostOpenDialog(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'));
+  let best: HTMLElement | null = null;
+  let bestZ = -Infinity;
+  for (const el of dialogs) {
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const parsedZ = parseInt(style.zIndex || "0", 10);
+    const z = Number.isFinite(parsedZ) ? parsedZ : 0;
+    if (z >= bestZ) {
+      bestZ = z;
+      best = el;
+    }
+  }
+  return best;
+}
+
 export function runSpatialDpadStep(
   direction: DpadDirection,
   container?: HTMLElement | null

@@ -617,3 +617,125 @@ button, a, [role="button"] {
   }
 }
 
+/* Lightweight compositor-only Christmas & Happy New Year motion design */
+@keyframes holidayCardEnter {
+  0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.985); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes holidayFadeUp {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes holidayRuleDraw {
+  0% { transform: scaleX(0); opacity: 0.25; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes holidayHeroKenBurns {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  50% { transform: scale(1.045) translate3d(-0.6%, -0.4%, 0); }
+  100% { transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes holidayGoldSweep {
+  0% { transform: translate3d(-120%, 0, 0); opacity: 0; }
+  20% { opacity: 0.65; }
+  80% { opacity: 0.65; }
+  100% { transform: translate3d(220%, 0, 0); opacity: 0; }
+}
+
+@keyframes holidaySnowDrift {
+  0% { transform: translate3d(0, -10px, 0); opacity: 0; }
+  12% { opacity: 0.72; }
+  85% { opacity: 0.55; }
+  100% { transform: translate3d(18px, 260px, 0); opacity: 0; }
+}
+
+@keyframes holidayStarBreath {
+  0%, 100% { opacity: 0.85; transform: scale(1) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.08) rotate(8deg); }
+}
+
+.holiday-card-enter {
+  animation: holidayCardEnter 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.holiday-fade-up-1 { animation: holidayFadeUp 480ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both; }
+.holiday-fade-up-2 { animation: holidayFadeUp 500ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both; }
+.holiday-fade-up-3 { animation: holidayFadeUp 520ms cubic-bezier(0.16, 1, 0.3, 1) 210ms both; }
+.holiday-fade-up-4 { animation: holidayFadeUp 520ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both; }
+.holiday-fade-up-5 { animation: holidayFadeUp 520ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both; }
+
+.holiday-rule-draw {
+  transform-origin: left center;
+  animation: holidayRuleDraw 650ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.holiday-hero-drift {
+  animation: holidayHeroKenBurns 24s ease-in-out infinite;
+  will-change: transform;
+}
+
+.holiday-gold-sweep {
+  animation: holidayGoldSweep 5.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.holiday-snow-mote {
+  animation-name: holidaySnowDrift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.holiday-star-breath {
+  animation: holidayStarBreath 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.tv-mode-active .holiday-card-enter,
+.tv-mode-active .holiday-fade-up-1,
+.tv-mode-active .holiday-fade-up-2,
+.tv-mode-active .holiday-fade-up-3,
+.tv-mode-active .holiday-fade-up-4,
+.tv-mode-active .holiday-fade-up-5,
+.tv-mode-active .holiday-rule-draw,
+.tv-mode-active .holiday-hero-drift,
+.tv-mode-active .holiday-gold-sweep,
+.tv-mode-active .holiday-snow-mote,
+.tv-mode-active .holiday-star-breath {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+.tv-mode-active .holiday-snow-mote,
+.tv-mode-active .holiday-gold-sweep {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holiday-card-enter,
+  .holiday-fade-up-1,
+  .holiday-fade-up-2,
+  .holiday-fade-up-3,
+  .holiday-fade-up-4,
+  .holiday-fade-up-5,
+  .holiday-rule-draw,
+  .holiday-hero-drift,
+  .holiday-gold-sweep,
+  .holiday-snow-mote,
+  .holiday-star-breath {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .holiday-snow-mote,
+  .holiday-gold-sweep {
+    display: none !important;
+  }
+}
+
+

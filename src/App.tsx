@@ -86,7 +86,7 @@ import TvFriendlySelect from "./components/TvFriendlySelect";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getLivePairingOrigin, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
-import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, hasTvForceMode, setTvForceMode, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement, isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen, onFullscreenChange } from "./lib/smartTv";
+import { isSmartTvBrowser, isTvModeRequestedInUrl, hasTvOptOut, setTvOptOut, hasTvForceMode, setTvForceMode, isTvBackKeyEvent, runSpatialDpadStep, focusPreferredTvElement, getTopmostOpenDialog, isAnyFullscreen, requestAnyFullscreen, exitAnyFullscreen, onFullscreenChange } from "./lib/smartTv";
 import {
   saveOfflineMediaBlob,
   getOfflineMediaBlob,
@@ -3362,16 +3362,16 @@ export default function App() {
 
   // Auto-focus primary interactive element when Smart TV view / modal transitions inside the unified app
   useEffect(() => {
-    if (connectedTvRole !== "tv" && !tvShowPairingModal) return;
+    if (connectedTvRole !== "tv" && !tvShowPairingModal && !isSmartTvBrowser()) return;
     const t = setTimeout(() => {
       const scope =
+        getTopmostOpenDialog() ||
         document.getElementById("tv-pairing-modal") ||
-        (document.querySelector('[role="dialog"]') as HTMLElement | null) ||
         document.getElementById("arena-hub-container");
       focusPreferredTvElement(scope);
     }, 90);
     return () => clearTimeout(t);
-  }, [connectedTvRole, tvShowPairingModal, selectedMovie?.id, selectedTvShow?.id, playerType, activeTab]);
+  }, [connectedTvRole, tvShowPairingModal, showJosephineAd, isAppInitialLoading, selectedMovie?.id, selectedTvShow?.id, playerType, activeTab]);
 
   // Global Media Player & Smart TV Remote D-Pad / Back Keyboard Shortcuts
   useEffect(() => {
@@ -3409,8 +3409,16 @@ export default function App() {
       if (connectedTvRole === "tv" || isSmartTvBrowser()) {
         if (isTvBackKeyEvent(e)) {
           e.preventDefault();
+          if (showJosephineAd) {
+            setShowJosephineAd(false);
+            return;
+          }
           if (tvShowPairingModal) {
             setTvShowPairingModal(false);
+            return;
+          }
+          const openDialog = getTopmostOpenDialog();
+          if (openDialog && openDialog.id !== "tv-pairing-modal") {
             return;
           }
           if (selectedMovie) {
@@ -3446,8 +3454,8 @@ export default function App() {
             return;
           }
           const scope =
+            getTopmostOpenDialog() ||
             document.getElementById("tv-pairing-modal") ||
-            (document.querySelector('[role="dialog"]') as HTMLElement | null) ||
             document.getElementById("arena-hub-container");
           const dir =
             e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right";
@@ -9736,7 +9744,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </Suspense>
       )}
 
-      {/* Josephine Technologies Launch Ad (Appears on app open, signup, and login until closed with X) */}
+      {/* Josephine Technologies Christmas & Happy New Year Motion Greeting (Appears on app open, signup, and login until closed) */}
       {showJosephineAd && !isAppInitialLoading && (
         <Suspense fallback={null}>
           <JosephineTechAdModal

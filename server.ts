@@ -1872,9 +1872,13 @@ async function probeAllStreamServers() {
     STREAM_HEALTH_TARGETS.map(async (target): Promise<StreamNodeStatus> => {
       const started = Date.now();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2800);
+      const timer = setTimeout(() => controller.abort(), 4500);
       try {
-        const upstream = await fetch(target.url, {
+        let probeUrl = target.url;
+        try {
+          probeUrl = new URL(target.url).origin + "/";
+        } catch {}
+        const upstream = await fetch(probeUrl, {
           method: "GET",
           redirect: "follow",
           signal: controller.signal,
@@ -8135,7 +8139,7 @@ app.get("/api/system/version", (_req, res) => {
     changelog: [
       "🚀 Fixed blank white screen on boot & Service Worker navigation handling",
       "📱 1-Tap Native PWA Install & clean Movie Arena branding across all devices",
-      "⚽ Real-time ESPN football & multi-sport fixtures + 9 live verified sports servers",
+      "⚽ Real-time ESPN football & multi-sport fixtures + upgraded HTTPS sports servers",
       "🎬 Upgraded Film & TV streaming servers, Wildlife documentaries & Seasons/Episodes"
     ],
     msg: "Application is running latest system build"
@@ -15244,8 +15248,13 @@ app.get("/api/proxy-m3u8", async (req, res) => {
         const rewrittenLine = line.replace(/URI="([^"]+)"/g, (fullMatch, originalUri) => {
           const absoluteUri = resolveUrl(originalUri);
           if (!absoluteUri) return fullMatch;
-          const isKey = line.includes("#EXT-X-KEY") || /\.key(\?|$)/i.test(absoluteUri);
-          const proxiedUri = isKey
+          const isBinaryAsset =
+            line.includes("#EXT-X-KEY") ||
+            line.includes("#EXT-X-MAP") ||
+            line.includes("#EXT-X-PART") ||
+            line.includes("#EXT-X-PRELOAD-HINT") ||
+            /\.(key|mp4|m4s|m4a|m4v|cmfv|cmfa|ts)(\?|$)/i.test(absoluteUri);
+          const proxiedUri = isBinaryAsset
             ? makeProxyRef("/api/proxy-segment", absoluteUri, reqOrigin)
             : `${makeProxyRef("/api/proxy-m3u8", absoluteUri, reqOrigin)}${tvSuffix}`;
           return `URI="${proxiedUri}"`;
