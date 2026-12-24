@@ -1451,7 +1451,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   <div className="min-w-0">
                     <p className="font-bold text-sky-300">Sandboxed Preview Detected</p>
                     <p className="text-zinc-300 text-[11px]">
-                      Open this Watch Party in a full browser tab to unlock all 9 video servers, or use the sandbox-free mirror.
+                      Open this Watch Party in a full browser tab to unlock all {STREAMING_SERVERS.length} video servers, or use the sandbox-free mirror.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1527,7 +1527,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                           Full Servers Need a Regular Browser Tab
                         </h4>
                         <p className="text-xs text-zinc-400 leading-relaxed">
-                          This preview pane runs inside a sandboxed frame, which causes external film servers to block playback. Open the room in a full tab to unlock all 9 servers, or watch the preview mirror here.
+                          This preview pane runs inside a sandboxed frame, which causes external film servers to block playback. Open the room in a full tab to unlock all {STREAMING_SERVERS.length} servers, or watch the preview mirror here.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1538,7 +1538,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                           className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-bold text-xs inline-flex items-center gap-1.5 transition-all"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Open Full Tab (9 Servers)</span>
+                          <span>Open Full Tab ({STREAMING_SERVERS.length} Servers)</span>
                         </a>
                         <button
                           type="button"
@@ -1964,7 +1964,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   <div className="max-w-md space-y-1.5">
                     <h4 className="text-base font-bold text-white">TV Receiver Requires a Full Browser Tab</h4>
                     <p className="text-xs text-zinc-400">
-                      Open TV Receiver in a normal browser tab to stream all 9 servers without sandbox restrictions, or play the preview mirror here.
+                      Open TV Receiver in a normal browser tab to stream all {STREAMING_SERVERS.length} servers without sandbox restrictions, or play the preview mirror here.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">

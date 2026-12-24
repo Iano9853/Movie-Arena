@@ -677,7 +677,7 @@ export default function AdShieldCinemaHUD({
                     <span>To Start &amp; Control a Movie:</span>
                   </p>
                   <p>
-                    Keep Ad-Shield <strong className="text-white">OFF (🔓 Choose Settings)</strong>, then tap the Play button directly inside the video screen. If a server still looks blank on a phone or private browser, tap <strong className="text-sky-300">Open Stream Direct ↗</strong> or try another server (1–9).
+                    Keep Ad-Shield <strong className="text-white">OFF (🔓 Choose Settings)</strong>, then tap the Play button directly inside the video screen. If a server still looks blank on a phone or private browser, tap <strong className="text-sky-300">Open Stream Direct ↗</strong> or try another server (1–13).
                   </p>
                 </div>
 

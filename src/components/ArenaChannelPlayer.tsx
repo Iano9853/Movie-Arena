@@ -1242,7 +1242,7 @@ export default function ArenaChannelPlayer({
                       ? "Plays cleanly inside embedded previews with zero 'Disable sandbox' errors and automatic end-of-episode detection."
                       : insideSandboxedHost
                         ? "Third-party embed servers may require opening in a standalone browser tab to clear preview frame restrictions."
-                        : "Streaming exact TMDB full episodes across all 9 servers."}
+                        : `Streaming exact TMDB full episodes across all ${STREAMING_SERVERS.length} servers.`}
                   </p>
                 </div>
 
@@ -1267,7 +1267,7 @@ export default function ArenaChannelPlayer({
                         : "bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10"
                     }`}
                   >
-                    9-Server TMDB Full Ep
+                    {STREAMING_SERVERS.length}-Server TMDB Full Ep
                   </button>
                   {tmdbIframeUrl && (
                     <a
@@ -1464,7 +1464,7 @@ export default function ArenaChannelPlayer({
                 </div>
               </div>
 
-              {/* SERVER ROUTE SELECTOR BAR (Shown when Direct 9-Server TMDB Mode is selected) */}
+              {/* SERVER ROUTE SELECTOR BAR (Shown when Direct Multi-Server TMDB Mode is selected) */}
               {scheduleSourceMode === "tmdb_embed" && tmdbId && updateEmbedServer && (
                 <div className="p-3.5 bg-neutral-900/80 border border-white/10 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center space-x-2">

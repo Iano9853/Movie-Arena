@@ -431,8 +431,8 @@ export default function SuperAiVoiceModal({
         if (onDebugServers) {
           onDebugServers();
         }
-        localMasterReply = "Running diagnostic pings across all nine verified streaming servers right now, Chief Ian! Server 1 and Server 2 are primary 1080p nodes, and all failover clusters are responsive.";
-        setDiagnosticStatus("Diagnostics executed: 9 servers tested. Live failover active.");
+        localMasterReply = "Running diagnostic pings across all 13 verified streaming servers right now, Chief Ian! Server 1 and Server 2 are primary 1080p nodes, and all failover clusters are responsive.";
+        setDiagnosticStatus("Diagnostics executed: 13 servers tested. Live failover active.");
       } else if ((isSuperAiMode || isCeo) && (lower.includes("fix stream") || lower.includes("auto fix") || lower.includes("repair stream") || lower.includes("fix player") || lower.includes("not working") || lower.includes("server error"))) {
         playAudioTone("action");
         if (onFixStream) {
@@ -774,8 +774,8 @@ export default function SuperAiVoiceModal({
               <button
                 onClick={() => {
                   if (onDebugServers) onDebugServers();
-                  setDiagnosticStatus("Pinged all 9 servers. Real-time failover verified.");
-                  speakText("Diagnostics complete, Chief! All nine servers are live.");
+                  setDiagnosticStatus("Pinged all 13 servers. Real-time failover verified.");
+                  speakText("Diagnostics complete, Chief! All 13 servers are live.");
                 }}
                 className="p-2 bg-black/60 hover:bg-sky-500/20 border border-sky-500/30 rounded-xl text-sky-200 font-bold flex items-center space-x-1.5 transition-all cursor-pointer"
               >

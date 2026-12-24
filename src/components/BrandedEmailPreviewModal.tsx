@@ -104,7 +104,7 @@ export default function BrandedEmailPreviewModal({
           <div className="bg-[#0c0d16] px-6 py-2.5 border-b border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center space-x-2 text-zinc-400">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Contains responsive layout, 11 server guide & direct verification link</span>
+              <span>Contains responsive layout, 13 server guide & direct verification link</span>
             </div>
 
             <div className="flex items-center space-x-2">

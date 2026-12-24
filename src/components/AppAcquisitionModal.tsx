@@ -38,12 +38,12 @@ export default function AppAcquisitionModal({
   // Valuation Calculation
   const calculateValuation = () => {
     if (monetizationModel === "turnkey_asset") {
-      // Base IP & Architecture value of 9-server failover, ESPN scraper, Wildlife hub, PWA, Firebase auth
+      // Base IP & Architecture value of 13-server failover, ESPN scraper, Wildlife hub, PWA, Firebase auth
       return {
         low: 4500,
         expected: 8500,
         high: 15000,
-        explanation: "Based on turnkey IP, 9-server CDN infrastructure, Football API scraper, and full-stack PWA architecture."
+        explanation: "Based on turnkey IP, 13-server CDN infrastructure, Football API scraper, and full-stack PWA architecture."
       };
     }
     const annualRev = monthlyRevenue * 12;
@@ -212,9 +212,9 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                   <div className="w-8 h-8 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-400">
                     <Layers className="w-4 h-4" />
                   </div>
-                  <h5 className="text-xs font-bold text-white uppercase font-sans">9 Resilient Video Nodes</h5>
+                  <h5 className="text-xs font-bold text-white uppercase font-sans">13 Resilient Video Nodes</h5>
                   <p className="text-[11px] text-zinc-400 leading-relaxed">
-                    Integrated with VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, and AdShield. Zero-downtime automatic failover.
+                    Integrated with VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, VidNest, PrimeSrc, CineSrc, and AdShield. Zero-downtime automatic failover.
                   </p>
                 </div>
 
@@ -455,7 +455,7 @@ Asking Price: $6,500 - $12,000 USD (Negotiable / Escrow.com protected)`;
                   { step: "Step 3", title: "Firebase Project Ownership Transfer", desc: "In Firebase Console (Project Settings > Users and permissions), add the buyer as 'Owner', then remove yourself." },
                   { step: "Step 4", title: "Domain & Hosting DNS Transfer", desc: "Transfer domain registrar auth code (EPP code) or point DNS records (A/CNAME) to the buyer's server." },
                   { step: "Step 5", title: "PWA & Branding Assets Handover", desc: "Deliver full-resolution SVG and PNG app icons, apple-touch-icon, and Web App Manifest credentials." },
-                  { step: "Step 6", title: "Inspection Period & Funds Release", desc: "Buyer gets 3–5 days inspection to verify that all 9 streaming servers and sports scraper work. Buyer approves, and escrow releases payment to your bank!" }
+                  { step: "Step 6", title: "Inspection Period & Funds Release", desc: "Buyer gets 3–5 days inspection to verify that all 13 streaming servers and sports scraper work. Buyer approves, and escrow releases payment to your bank!" }
                 ].map((item, idx) => (
                   <div key={idx} className="p-3.5 rounded-xl bg-neutral-900 border border-white/5 flex items-start space-x-3">
                     <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-400 font-mono font-bold text-[10px] shrink-0 mt-0.5">

@@ -184,8 +184,8 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
                       <tr>
                         <td width="34" valign="top" style="font-size: 20px;">⚡</td>
                         <td style="padding-left: 10px;">
-                          <strong style="color: #38bdf8; font-size: 14px; display: block; margin-bottom: 2px;">9 Failover Edge Streaming Servers</strong>
-                          <span style="color: #94a3b8; font-size: 12.5px; line-height: 1.4;">Zero buffering streaming across VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, MoviesAPI, and more. Instant 1-click server switching during playback.</span>
+                          <strong style="color: #38bdf8; font-size: 14px; display: block; margin-bottom: 2px;">13 Failover Edge Streaming Servers</strong>
+                          <span style="color: #94a3b8; font-size: 12.5px; line-height: 1.4;">Zero buffering streaming across VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, MoviesAPI, VidNest, PrimeSrc, CineSrc, and more. Instant 1-click server switching during playback.</span>
                         </td>
                       </tr>
                     </table>
@@ -276,7 +276,7 @@ export function generateBrandedVerificationEmailHtml(options: BrandedEmailOption
                       <tr>
                         <td width="24" valign="top" style="color: #06b6d4; font-weight: 900; font-size: 13px; font-family: monospace;">2.</td>
                         <td style="padding-bottom: 10px; font-size: 13px; color: #cbd5e1; line-height: 1.4;">
-                          <strong>Watch with 1-Click:</strong> Click "Watch Now" on any poster. If a stream buffers, click the <em>"Switch Server"</em> pill to toggle through 11 edge nodes.
+                          <strong>Watch with 1-Click:</strong> Click "Watch Now" on any poster. If a stream buffers, click the <em>"Switch Server"</em> pill to toggle through 13 edge nodes.
                         </td>
                       </tr>
                       <tr>

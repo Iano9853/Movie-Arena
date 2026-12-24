@@ -1830,7 +1830,7 @@ app.get("/api/health", (_req, res) => {
   return res.json({ status: "ok", service: "movie-arena", timestamp: new Date().toISOString() });
 });
 
-// Real server-side probe for the 9 embed streaming nodes (cached 3 minutes)
+// Real server-side probe for all 13 embed streaming nodes (cached 3 minutes)
 const STREAM_HEALTH_TARGETS = [
   { id: "vidlink", host: "vidlink.pro", url: "https://vidlink.pro/movie/533535" },
   { id: "vidsrc_fast", host: "vidsrc.sh", url: "https://vidsrc.sh/embed/movie/533535/" },
@@ -10644,13 +10644,13 @@ Example recommendation response:
 
     if (isSuperAi) {
       if (msgLower.includes("status") || msgLower.includes("system") || msgLower.includes("telemetry") || msgLower.includes("diagnostics")) {
-        reply = `Executive System Diagnostics for CEO Ian Mwangangi 👑:\n\n• Streaming Engine: 9 high-speed clusters online (VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, NontonGo, VidRock, VidSrc TO, MoviesAPI).\n• AdShield HUD: Active and blocking popups across all viewports.\n• Cloud Database: Firestore real-time sync operational.\n• PWA & Offline: Offline caching and Service Worker online.\n• Platform Status: 100% operational with zero bottlenecks, Chief Ian!`;
+        reply = `Executive System Diagnostics for CEO Ian Mwangangi 👑:\n\n• Streaming Engine: 13 high-speed clusters online (VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, NontonGo, VidRock, VidSrc TO, MoviesAPI, VidNest 4K, AnyEmbed PRO, PrimeSrc HD, CineSrc Fast).\n• AdShield HUD: Active and blocking popups across all viewports.\n• Cloud Database: Firestore real-time sync operational.\n• PWA & Offline: Offline caching and Service Worker online.\n• Platform Status: 100% operational with zero bottlenecks, Chief Ian!`;
       } else if (msgLower.includes("play") || msgLower.includes("watch") || msgLower.includes("stream")) {
         // Extract possible movie name
         const cleanTitle = cleanPrompt.replace(/^(play|watch|stream)\s+/i, "").trim() || "Dune: Part Two";
         reply = `Right away, Boss Ian! Initializing cinema stage for "${cleanTitle}". Stream nodes locked and ready. Enjoy your watch, Chief! 🎬 [PLAY_MOVIE_ID: 823464]`;
       } else if (msgLower.includes("server")) {
-        reply = `Streaming server nodes verified, Chief! All 9 servers are operational with auto-failover active. Command me anytime to reroute.`;
+        reply = `Streaming server nodes verified, Chief! All 13 servers are operational with auto-failover active. Command me anytime to reroute.`;
       } else {
         reply = `At your command, Chief Ian! 👑 Super AI Mode is fully active. Whatever you need executed across cinema streaming, room syncing, TV remote pairing, or system management, I am standing by to deliver with maximum efficiency, Boss!`;
       }
@@ -10664,7 +10664,7 @@ Example recommendation response:
       reply = processRecommendationRequest(msgLower);
     } else if (msgLower.includes("play") || msgLower.includes("watch") || msgLower.includes("don't play") || msgLower.includes("not playing") || msgLower.includes("freez") || msgLower.includes("black")) {
       reply = `Thank you for reaching out! If a server appears blank on your phone or browser (common in Safari, Private/Incognito tabs, or WhatsApp/Instagram in-app browsers due to third-party storage blocks), follow these steps:
-1. Tap **Server 2 (VidSrc Fast)**, **Server 3 (AutoEmbed)**, or try any of **Servers 1 through 9**.
+1. Tap **Server 2 (VidSrc Fast)**, **Server 3 (AutoEmbed)**, or try any of **Servers 1 through 13**.
 2. Tap **Open Stream Direct ↗** above or below the player to open the stream in a standalone tab, bypassing mobile browser cross-site embed blocks.
 3. If you opened a shared link inside WhatsApp, Instagram, or Telegram, switch to your main Chrome or Safari browser, or contact CEO Ian Mwangangi on **WhatsApp (+254713020146)** or **mutinditechnologies@gmail.com**!`;
     } else if (msgLower.includes("lang") || msgLower.includes("speak") || msgLower.includes("translate") || msgLower.includes("swahili") || msgLower.includes("english") || msgLower.includes("french") || msgLower.includes("spanish")) {
@@ -10834,7 +10834,7 @@ CRITICAL VOICE SPOKEN DIRECTIVES:
   } else if (lowerMsg.includes("debug server") || lowerMsg.includes("test server") || lowerMsg.includes("diagnos") || lowerMsg.includes("health check")) {
     action = { type: "debug_servers" };
     if (!spokenText || spokenText.length < 5) {
-      spokenText = "Running complete diagnostic ping test across all nine streaming servers right now, Chief Ian!";
+      spokenText = "Running complete diagnostic ping test across all 13 streaming servers right now, Chief Ian!";
     }
   } else if (lowerMsg.includes("fix stream") || lowerMsg.includes("repair stream") || lowerMsg.includes("auto fix") || lowerMsg.includes("fix player") || lowerMsg.includes("not working") || lowerMsg.includes("server error")) {
     action = { type: "fix_stream" };
@@ -11079,7 +11079,7 @@ function buildBrandedHtmlEmail(options: {
 </head>
 <body style="margin: 0; padding: 0; background-color: #07070c; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #e2e8f0;">
   <div style="display: none; font-size: 1px; color: #07070c; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden;">
-    🎬 Welcome to Movie Arena! Verify your email to activate 9 fast streaming servers, Asian Dramas, DJ Afro & direct video downloads!
+    🎬 Welcome to Movie Arena! Verify your email to activate 13 fast streaming servers, Asian Dramas, DJ Afro & direct video downloads!
   </div>
 
   <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #07070c;">
@@ -11167,8 +11167,8 @@ function buildBrandedHtmlEmail(options: {
                 <tr>
                   <td style="padding-bottom: 10px;">
                     <div style="background-color: #0e101c; border: 1px solid #1c2136; border-radius: 10px; padding: 12px 14px;">
-                      <strong style="color: #38bdf8; font-size: 13.5px;">⚡ 11 Edge Streaming Nodes:</strong>
-                      <span style="color: #94a3b8; font-size: 12px; display: block; margin-top: 2px;">Zero-buffering streams from VidLink, VidSrc, AutoEmbed, Embed.su & SuperEmbed with 1-click server switching.</span>
+                      <strong style="color: #38bdf8; font-size: 13.5px;">⚡ 13 Edge Streaming Nodes:</strong>
+                      <span style="color: #94a3b8; font-size: 12px; display: block; margin-top: 2px;">Zero-buffering streams from VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, VidNest, PrimeSrc, CineSrc & more with 1-click server switching.</span>
                     </div>
                   </td>
                 </tr>

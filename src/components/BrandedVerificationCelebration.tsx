@@ -67,10 +67,10 @@ export default function BrandedVerificationCelebration({
     {
       id: "servers",
       icon: Zap,
-      title: "9 Edge Streaming Nodes",
+      title: "13 Edge Streaming Nodes",
       color: "from-sky-500 to-sky-500",
       badge: "Zero Buffering",
-      desc: "Instant multi-server switching across VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, NontonGo, VidRock, VidSrc TO & MoviesAPI."
+      desc: "Instant multi-server switching across VidLink PRO, VidSrc Fast, AutoEmbed, VidFast 4K, 2Embed VIP, NontonGo, VidRock, VidSrc TO, MoviesAPI, VidNest, AnyEmbed, PrimeSrc & CineSrc."
     },
     {
       id: "asian",
@@ -125,7 +125,7 @@ export default function BrandedVerificationCelebration({
     {
       step: "02",
       title: "Buffer-Free Server Switching",
-      desc: "Hit 'Watch Now' on any movie or TV series. If a server is slow or blank on your browser, tap 'Next Fast Node' (Servers 1 through 9) or 'Open Stream Direct' for instant playback.",
+      desc: "Hit 'Watch Now' on any movie or TV series. If a server is slow or blank on your browser, tap 'Next Fast Node' (Servers 1 through 13) or 'Open Stream Direct' for instant playback.",
       icon: Layers,
       badgeColor: "text-sky-400 border-sky-500/30 bg-sky-500/10"
     },
@@ -219,7 +219,7 @@ export default function BrandedVerificationCelebration({
               </div>
               <div className="bg-black/40 border border-white/5 rounded-xl p-2.5 text-center">
                 <span className="text-[10px] font-mono text-sky-400 font-bold block">⚡ STREAM SPEED</span>
-                <span className="text-xs font-black text-white">9 Edge Nodes</span>
+                <span className="text-xs font-black text-white">13 Edge Nodes</span>
               </div>
               <div className="bg-black/40 border border-white/5 rounded-xl p-2.5 text-center">
                 <span className="text-[10px] font-mono text-emerald-400 font-bold block">📥 OFFLINE DOWNLOADS</span>

@@ -81,14 +81,14 @@ export default function ServerSelectorModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-extrabold text-slate-50 truncate">
-                {isRemoteMode ? "Switch TV Server" : "Select Streaming Server"}
+                {isRemoteMode ? `Switch TV Server (${servers.length})` : `Select Streaming Server (${servers.length})`}
               </h3>
               <p className="text-xs text-slate-300 truncate">
                 {title
-                  ? `Playing: ${title}`
+                  ? `Playing: ${title} · ${servers.length} Servers`
                   : isRemoteMode
-                    ? "Changes the server immediately on your paired TV"
-                    : "If a server buffers or shows a blank screen, pick the next one"}
+                    ? `Changes the server immediately on your paired TV (${servers.length} available)`
+                    : `All ${servers.length} servers available — if one buffers or shows blank, pick the next`}
               </p>
             </div>
           </div>

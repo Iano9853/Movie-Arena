@@ -1856,7 +1856,7 @@ export default function App() {
   });
   const [isCheckingServerHealth, setIsCheckingServerHealth] = useState<boolean>(false);
   const [catalogWakeMessage, setCatalogWakeMessage] = useState<string | null>(null);
-  const SERVER_FAILOVER_PRIORITY = ["autoembed", "vidsrc_fast", "nontongo", "vidrock", "vidlink", "vidsrc_to", "vidfast", "twoembed", "moviesapi"];
+  const SERVER_FAILOVER_PRIORITY = ["autoembed", "vidsrc_fast", "nontongo", "vidrock", "vidlink", "vidsrc_to", "vidfast", "twoembed", "moviesapi", "vidnest", "primesrc", "cinesrc", "anyembed"];
 
   const getServerStatusInfo = (serverId: string) => streamServerHealth[normalizeServerId(serverId)] || null;
 
@@ -8455,7 +8455,7 @@ Select the **✨ Black Movies & Stars** filter in the Movies or TV tabs to strea
 
     // 1. Play / Stream issues
     if (input.includes("play") || input.includes("watch") || input.includes("not playing") || input.includes("error") || input.includes("video not available") || input.includes("stream") || input.includes("stop") || input.includes("freez") || input.includes("black screen")) {
-      return `Dear valued client, the stream player is running! If a server appears blank on your phone or browser (common in Safari, Private/Incognito tabs, or WhatsApp/Instagram in-app browsers due to third-party storage blocks), switch between **Servers 1 through 9** (**Server 1 VidLink PRO**, **Server 2 VidSrc Fast**, **Server 3 AutoEmbed**, **Server 4 VidFast 4K**, **Server 5 2Embed VIP**, etc.) or tap **Open Stream Direct ↗** above or below the player to open the video cleanly in a direct browser tab. If you opened a shared link inside WhatsApp or Telegram, tap **Open in Chrome / Safari** first! For direct help, reach CEO Ian Mwangangi via WhatsApp: +254713020146. 🍿`;
+      return `Dear valued client, the stream player is running! If a server appears blank on your phone or browser (common in Safari, Private/Incognito tabs, or WhatsApp/Instagram in-app browsers due to third-party storage blocks), switch between **Servers 1 through ${STREAMING_SERVERS.length}** (**Server 1 VidLink PRO**, **Server 2 VidSrc Fast**, **Server 3 AutoEmbed**, **Server 4 VidFast 4K**, **Server 5 2Embed VIP**, etc.) or tap **Open Stream Direct ↗** above or below the player to open the video cleanly in a direct browser tab. If you opened a shared link inside WhatsApp or Telegram, tap **Open in Chrome / Safari** first! For direct help, reach CEO Ian Mwangangi via WhatsApp: +254713020146. 🍿`;
     }
     
     // 2. M-Pesa / VIP / Premium / Pay
@@ -9000,7 +9000,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         badgeText: "ACTION · SCI-FI",
         badgeClass: "bg-cyan-500 text-slate-950",
         title: actionSciFiFilm.title || actionSciFiFilm.name,
-        subtitle: actionSciFiFilm.overview || "High-octane action, sci-fi epics, and futuristic thrillers streaming seamlessly across 9 HD servers.",
+        subtitle: actionSciFiFilm.overview || `High-octane action, sci-fi epics, and futuristic thrillers streaming seamlessly across ${STREAMING_SERVERS.length} HD servers.`,
         meta: [
           { text: `★ ${actionSciFiFilm.vote_average ? actionSciFiFilm.vote_average.toFixed(1) : "8.4"}`, tone: "gold" },
           { text: (actionSciFiFilm.release_date || actionSciFiFilm.first_air_date || "2026").slice(0, 4), tone: "slate" },
@@ -9097,7 +9097,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         meta: [
           { text: `★ ${thrillerHorrorFilm.vote_average ? thrillerHorrorFilm.vote_average.toFixed(1) : "8.2"}`, tone: "gold" },
           { text: (thrillerHorrorFilm.release_date || thrillerHorrorFilm.first_air_date || "2026").slice(0, 4), tone: "slate" },
-          { text: "9 HD Servers", tone: "cyan" }
+          { text: `${STREAMING_SERVERS.length} HD Servers`, tone: "cyan" }
         ],
         imageUrl: resolveSlideArtwork(thrillerHorrorFilm, isTv ? "tv" : "movie"),
         mediaItem: thrillerHorrorFilm,
@@ -10424,7 +10424,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-6 gap-3">
                         <p className="text-sm font-bold text-white">No full-film backup mirror found for this title.</p>
                         <p className="text-xs text-zinc-400 max-w-md">
-                          {sandboxMirrorState.notice || "Switch to one of the 9 Streaming Servers below to watch the full feature."}
+                          {sandboxMirrorState.notice || `Switch to one of the ${STREAMING_SERVERS.length} Streaming Servers below to watch the full feature.`}
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2.5">
                           <button
@@ -10921,7 +10921,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   }`}
                 >
                   <Wifi className="w-4 h-4" />
-                  <span>{playerType === "movie" || playerType === "tv" ? "Servers (9)" : "Servers"}</span>
+                  <span>{playerType === "movie" || playerType === "tv" ? `Servers (${STREAMING_SERVERS.length})` : "Servers"}</span>
                 </button>
 
                 <button
@@ -18079,7 +18079,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                       </span>
                     </div>
                     <p className="text-xs text-zinc-300 mt-1">
-                      Step-by-step instructions for all 9 streaming servers, sandbox &amp; mobile playback fixes, Watch Party, Live TV &amp; Football, downloads, and Smart TV casting.
+                      Step-by-step instructions for all {STREAMING_SERVERS.length} streaming servers, sandbox &amp; mobile playback fixes, Watch Party, Live TV &amp; Football, downloads, and Smart TV casting.
                     </p>
                   </div>
                 </div>
@@ -18157,7 +18157,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               </div>
             </div>
 
-            {/* SECTION 2: ALL 9 STREAMING SERVERS & SANDBOX / MOBILE FIXES */}
+            {/* SECTION 2: ALL 13 STREAMING SERVERS & SANDBOX / MOBILE FIXES */}
             <div id="guide-servers" className="bg-[#0d1018] border border-sky-500/25 rounded-2xl p-6 space-y-5 shadow-xl">
               <div className="flex items-center space-x-3 border-b border-white/10 pb-3">
                 <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 font-black text-sm shrink-0">02</div>
@@ -18221,7 +18221,7 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                 </div>
                 <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
                   <h5 className="font-bold text-white">💬 Synced Playback, Chat &amp; Voice Notes</h5>
-                  <p className="leading-relaxed">Host controls the movie, season, episode, and Server (1–9) for everyone in real time, alongside live <strong className="text-white">Chat, Quick Reactions</strong>, and <strong className="text-white">Voice Notes</strong> (or Mirror Mode if embedded).</p>
+                  <p className="leading-relaxed">Host controls the movie, season, episode, and Server (1–{STREAMING_SERVERS.length}) for everyone in real time, alongside live <strong className="text-white">Chat, Quick Reactions</strong>, and <strong className="text-white">Voice Notes</strong> (or Mirror Mode if embedded).</p>
                 </div>
                 <div className="p-4 bg-[#131826] border border-white/10 rounded-xl space-y-1.5">
                   <h5 className="font-bold text-white">📺 Smart TV Remote &amp; Cast</h5>
