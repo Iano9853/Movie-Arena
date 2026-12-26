@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { Movie } from "../types";
 import HomeMediaCard from "./HomeMediaCard";
 
@@ -13,6 +13,9 @@ interface NetflixMediaRowProps {
   forceMediaType?: "movie" | "tv";
   actionLabel?: string;
   onAction?: () => void;
+  clearAllLabel?: string;
+  onClearAll?: () => void;
+  onRemoveItem?: (movie: Movie) => void;
   onSelect: (movie: Movie) => void;
   onToggleTrack: (item: {
     id: number | string;
@@ -52,6 +55,9 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
   forceMediaType,
   actionLabel,
   onAction,
+  clearAllLabel,
+  onClearAll,
+  onRemoveItem,
   onSelect,
   onToggleTrack,
   onOpenDownload
@@ -98,6 +104,17 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
               <ChevronRight className="w-5 h-5" />
             </button>
           </div>
+          {onClearAll && (
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="min-h-[36px] md:min-h-[40px] px-3 py-1.5 rounded-lg bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-red-200 border border-red-500/30 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              title="Clear all watch history"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{clearAllLabel || "Clear History"}</span>
+            </button>
+          )}
           {actionLabel && onAction && (
             <button
               type="button"
@@ -122,8 +139,22 @@ const NetflixMediaRow = React.memo(function NetflixMediaRow({
           return (
             <div
               key={`${title}-${tvFlag ? "tv" : "mv"}-${item.id}-${idx}`}
-              className="netflix-row-card shrink-0 snap-start"
+              className="netflix-row-card relative shrink-0 snap-start"
             >
+              {onRemoveItem && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemoveItem(item);
+                  }}
+                  aria-label={`Remove ${item.title || item.name || "item"} from watch history`}
+                  title="Remove from watch history"
+                  className="absolute top-2 left-2 z-30 min-w-[34px] min-h-[34px] p-1.5 rounded-full bg-red-600/90 hover:bg-red-500 text-white border border-white/25 shadow-lg cursor-pointer transition-transform active:scale-90 flex items-center justify-center touch-manipulation"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
               <HomeMediaCard
                 movie={itemWithType}
                 isTvItem={tvFlag}

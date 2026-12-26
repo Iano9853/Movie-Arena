@@ -84,6 +84,7 @@ import HomeMediaCard from "./components/HomeMediaCard";
 import NetflixMediaRow from "./components/NetflixMediaRow";
 import TvFriendlySelect from "./components/TvFriendlySelect";
 import CatalogFilterModal, { MOVIE_FILTER_OPTIONS, TV_FILTER_OPTIONS, getActiveFilterLabel } from "./components/CatalogFilterModal";
+import DedicatedSectionHub from "./components/DedicatedSectionHub";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getLivePairingOrigin, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
@@ -399,7 +400,7 @@ export default function App() {
     }
   };
   
-  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "channels" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "highschool" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife">(() => {
+  const [activeTab, setActiveTab] = useState<"movies" | "swahili" | "tv" | "channels" | "music" | "concierge" | "creator" | "sync" | "animations" | "cartoons" | "anime" | "kdrama" | "highschool" | "reality" | "short_films" | "guide" | "coming_soon" | "cast" | "history" | "arena_tv" | "j_kids" | "downloads" | "football_center" | "wildlife" | "nollywood" | "horror" | "black_cinema">(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
@@ -12527,6 +12528,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
 
         {!isEmbeddedMode && activeTab === "movies" && (() => {
           const watchQuickItems = [
+            { id: "nollywood", label: "Nollywood" },
+            { id: "horror", label: "Horror" },
+            { id: "black_cinema", label: "Blacks" },
             { id: "swahili", label: "Swahili Dubs" },
             { id: "anime", label: "Anime" },
             { id: "kdrama", label: "K-Drama" },
@@ -12855,6 +12859,14 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {(activeTab === "channels" || activeTab === "football_center" || activeTab === "wildlife") && (
           <div className="bg-[#101826] border border-white/10 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-white/15 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Home</span>
+              </button>
               {[
                 { id: "channels", label: "Live TV Channels", icon: "📡" },
                 { id: "football_center", label: "Football & Sports", icon: "⚽" },
@@ -13521,6 +13533,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 </div>
               )}
 
+              {/* Back to Home bar */}
+              <div className="flex items-center justify-between gap-2 bg-[#101826] border border-sky-500/25 rounded-2xl px-4 py-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={handleGoHome}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-sky-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Home</span>
+                </button>
+                <span className="text-sky-300 font-bold truncate">Swahili DJ Dubs</span>
+              </div>
+
               {/* Swahili Hub Header Banner */}
               <div className="bg-gradient-to-r from-red-950/80 via-sky-950/50 to-neutral-900 border border-sky-500/30 rounded-2xl p-6 relative overflow-hidden shadow-2xl space-y-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -13871,6 +13896,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             .map((h) => ({
               ...(h.mediaDetails || {}),
               id: h.mediaDetails?.id || h.mediaId,
+              historyItemId: h.id,
               title: h.mediaDetails?.title || h.mediaDetails?.name || h.title,
               name: h.mediaDetails?.name || h.title,
               poster_path: h.mediaDetails?.poster_path || h.posterPath || null,
@@ -14280,6 +14306,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     tmdbPosterSize={tmdbPosterSize}
                     trackedIdsSet={trackedIdsSet}
                     isTvMode={isTvModeLayout}
+                    clearAllLabel="Clear History"
+                    onClearAll={handleClearAllHistory}
+                    onRemoveItem={(item: any) => handleDeleteFromHistory(String(item?.historyItemId || item?.id || ""))}
                     onSelect={stableSelectMovie}
                     onToggleTrack={stableToggleTrack}
                     onOpenDownload={stableOpenDownload}
@@ -15059,6 +15088,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 🥷 DEDICATED ANIME UNIVERSE SECTION */}
         {activeTab === "anime" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-pink-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-pink-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-pink-300 font-bold truncate">Anime Universe</span>
+            </div>
             {/* 3D THEMATIC SEARCH BAR & HERO */}
             <Section3DSearchBar
               sectionId="anime"
@@ -15319,6 +15359,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 🇰🇷🇨🇳 ASIAN DRAMA VAULT (K-DRAMA & C-DRAMA) */}
         {activeTab === "kdrama" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-rose-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-rose-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-rose-300 font-bold truncate">K-Drama &amp; C-Drama</span>
+            </div>
             {/* 3D Animated Asian Drama Search Console */}
             <Section3DSearchBar
               sectionId="kdrama"
@@ -15539,6 +15590,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 📺 REALITY SHOWS SECTION */}
         {activeTab === "reality" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-amber-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-amber-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-amber-300 font-bold truncate">Reality TV</span>
+            </div>
             {/* 3D Animated Reality TV Search Console */}
             <Section3DSearchBar
               sectionId="reality"
@@ -15713,6 +15775,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 🎬 SHORT FILMS SECTION */}
         {activeTab === "short_films" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-purple-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-purple-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-purple-300 font-bold truncate">Short Films</span>
+            </div>
             {/* 3D Animated Short Films Search Console */}
             <Section3DSearchBar
               sectionId="short_films"
@@ -15898,6 +15971,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 🎒 HIGH SCHOOL & TEEN SECTION (Never Have I Ever, Ginny & Georgia, To All The Boys, Blood & Water...) */}
         {activeTab === "highschool" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-violet-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-violet-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-violet-300 font-bold truncate">High School &amp; Teen</span>
+            </div>
             {/* 3D Animated High School Search Console */}
             <Section3DSearchBar
               sectionId="highschool"
@@ -16131,6 +16215,19 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         )}
 
         {/* TV SHOWS TAB */}
+        {/* DEDICATED NOLLYWOOD, HORROR & BLACK CINEMA SECTIONS */}
+        {(activeTab === "nollywood" || activeTab === "horror" || activeTab === "black_cinema") && (
+          <DedicatedSectionHub
+            mode={activeTab}
+            isTvMode={isTvModeLayout}
+            posterSize={tmdbPosterSize}
+            resolvePosterUrl={resolvePosterUrl}
+            onBackHome={handleGoHome}
+            onSelectItem={stableSelectMovie}
+            onOpenNollywood={() => switchTabWithAnimation("nollywood")}
+          />
+        )}
+
         {activeTab === "tv" && (
           <div className="space-y-8 animate-fadeIn">
             <div className="flex items-center justify-between gap-2 bg-[#101826] border border-sky-500/25 rounded-2xl px-4 py-2.5 text-xs">
@@ -22062,6 +22159,9 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
                   items: [
                     { id: "movies", label: "Full Movies", icon: "🎬" },
                     { id: "tv", label: "TV Shows & Series", icon: "📺" },
+                    { id: "nollywood", label: "Nollywood Cinema", icon: "🇳🇬" },
+                    { id: "horror", label: "Horror Vault", icon: "👻" },
+                    { id: "black_cinema", label: "Black Cinema", icon: "🖤" },
                     { id: "swahili", label: "Swahili DJ Dubs", icon: "🇰🇪" },
                     { id: "anime", label: "Anime Universe", icon: "🥷" },
                     { id: "kdrama", label: "K-Drama & C-Drama", icon: "🫰" },

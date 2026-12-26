@@ -1349,6 +1349,45 @@ function sortByDateDesc(list: any[]): any[] {
   );
 }
 
+// Live keyless Cinemeta search expansion queries for custom themes/universes
+// that don't have native /genre=... pages on Cinemeta (keeps Render rich even without TMDB_API_KEY)
+const KEYLESS_THEME_SEARCH_QUERIES: Record<string, string[]> = {
+  nollywood: ["lagos", "nigerian", "nollywood", "yoruba", "anikulapo", "king of boys"],
+  black_movies: ["tyler perry", "black panther", "creed", "bad boys", "equalizer"],
+  black_shows: ["tyler perry", "power book", "atlanta", "bel-air", "snowfall"],
+  marvel: ["avengers", "spider-man", "x-men", "iron man", "marvel"],
+  dc: ["batman", "superman", "justice league", "flash", "joker"],
+  warner: ["hbo", "gotham", "dune", "harry potter", "matrix"],
+  zombie: ["zombie", "dead", "walking dead", "resident evil", "undead"],
+  kingdom: ["kingdom", "gladiator", "throne", "viking", "medieval"],
+  highschool: ["high school", "teen", "academy", "prom", "college"],
+  erotic: ["fifty shades", "365 days", "desire", "passion", "temptation"],
+};
+
+async function fetchKeylessThemeExpansion(
+  type: "movie" | "series",
+  tag: string,
+  page: number
+): Promise<any[]> {
+  const queries = KEYLESS_THEME_SEARCH_QUERIES[tag];
+  if (!queries || queries.length === 0) return [];
+  // Rotate/pick up to 2 queries per page so requests stay fast on mobile/TV & Render
+  const startIdx = ((Math.max(1, page) - 1) * 2) % queries.length;
+  const batch = queries.slice(startIdx, startIdx + 2);
+  if (batch.length === 0) return [];
+
+  const results = await Promise.all(
+    batch.map((q) => fetchCinemetaCatalog(type, { search: q }))
+  );
+  const flat = results.flat();
+  if (tag === "nollywood") {
+    // Guard against obvious unrelated titles & news/documentary clips from broad searches
+    const blocklist = /\b(dune|star wars|avengers|batman|spider-man|superman|dexter|matrix|waec|universities|schools|landmarks|entrepreneurs|scrutiny|podcast|interview|bbc news|cnn)\b/i;
+    return flat.filter((it) => !blocklist.test(String(it?.title || it?.name || "")));
+  }
+  return flat;
+}
+
 export async function getFallbackMoviesPopular(opts: { page?: number; genre?: string; year?: string; sort?: string }): Promise<any[]> {
   const page = Math.max(1, Number(opts.page) || 1);
   const tag = normalizeFallbackGenre(opts.genre || "", "movie");
@@ -1382,6 +1421,9 @@ export async function getFallbackMoviesPopular(opts: { page?: number; genre?: st
         return gNames.length === 0 || gNames.includes("action") || gNames.includes("thriller") || gNames.includes("crime");
       });
     }
+  } else if (tag && KEYLESS_THEME_SEARCH_QUERIES[tag]) {
+    // Expand custom theme filters with live keyless Cinemeta search (keeps curated hits first!)
+    live = await fetchKeylessThemeExpansion("movie", tag, page);
   }
 
   const curatedSlice = paginateList(curatedPool, page, 24);
@@ -1424,15 +1466,18 @@ export async function getFallbackTvPopular(opts: { page?: number; genre?: string
   const allowCinemeta = !tag || !NO_CINEMETA_THEMED_GENRES.has(tag);
   const cinemetaGenre = tag === "action_thriller" ? "action" : tag;
 
-  const [cinemetaSeries, tvMazeSeries] = await Promise.all([
+  const [cinemetaSeries, tvMazeSeries, themedSeries] = await Promise.all([
     allowCinemeta
       ? fetchCinemetaCatalog("series", { page, genre: cinemetaGenre || undefined })
       : Promise.resolve([]),
     page <= 2 && !tag ? fetchTvMazeCatalog({ page }) : Promise.resolve([]),
+    !allowCinemeta && KEYLESS_THEME_SEARCH_QUERIES[tag]
+      ? fetchKeylessThemeExpansion("series", tag, page)
+      : Promise.resolve([]),
   ]);
 
   const curatedSlice = paginateList(curatedPool, page, 24);
-  const combined = mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries).map((it) => (it ? { ...it } : it));
+  const combined = mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries, themedSeries).map((it) => (it ? { ...it } : it));
   const merged = await enrichCatalogWithTmdbIds(combined);
 
   let output = merged;
@@ -1443,6 +1488,133 @@ export async function getFallbackTvPopular(opts: { page?: number; genre?: string
     output = sortByDateDesc(output);
   }
   return output;
+}
+
+// ============================================================================
+// DEDICATED NOLLYWOOD HUB (Curated Vault + Live Keyless Search + 8 Sub-Filters)
+// ============================================================================
+
+const NOLLYWOOD_SUBCATEGORY_KEYWORDS: Record<string, string[]> = {
+  all: ["nollywood", "lagos", "nigerian", "yoruba", "abuja", "igbo"],
+  comedy: ["nollywood comedy", "lagos wedding", "owo", "alakada", "chief daddy", "jenifa"],
+  village: ["african village", "nigerian village", "royal village", "igbo", "yoruba village", "epic"],
+  romance: ["lagos love", "nigerian romance", "wedding party", "love in lagos", "african romance"],
+  witchcraft: ["juju", "witchcraft", "occult", "living in bondage", "evil forest", "mami wata", "ritual"],
+  action_crime: ["gangs of lagos", "black book", "brotherhood", "shanty town", "blood sisters", "lagos crime"],
+  royal: ["anikulapo", "jagun jagun", "lisabi", "seven doors", "kingdom", "yoruba king"],
+  drama: ["breath of life", "citation", "elevator baby", "flawsome", "wura", "nigerian drama"],
+  latest: ["to kill a monkey", "seven doors", "lisabi", "tokunbo", "oloture", "nollywood"],
+};
+
+const NOLLYWOOD_EXTRA_TAG_MAP: Record<string, string[]> = {
+  tt21432050: ["village", "royal", "witchcraft"], // Anikulapo
+  tt28546464: ["village", "royal", "witchcraft"], // Jagun Jagun
+  tt33255000: ["village", "royal"], // Lisabi: The Uprising
+  tt35048672: ["village", "royal", "romance"], // Seven Doors
+  tt31078762: ["village", "royal", "witchcraft"], // Anikulapo: Rise of the Spectre
+  tt12539758: ["witchcraft", "drama", "action_crime"], // Living in Bondage: Breaking Free
+  tt6315898: ["village", "witchcraft", "drama"], // Mami Wata
+  tt23728818: ["witchcraft", "drama", "romance"], // Ijakumo
+  tt23635786: ["village", "comedy", "drama"], // Battle on Buka Street
+  tt13275228: ["comedy"], // Alakada Reloaded
+  tt29769154: ["comedy", "action_crime"], // A Tribe Called Judah
+  tt14099462: ["comedy", "action_crime"], // Omo Ghetto
+  tt11430264: ["comedy", "action_crime"], // Sugar Rush
+  tt9837502: ["comedy", "action_crime", "romance"], // Merry Men
+  tt9652322: ["comedy", "drama"], // Chief Daddy
+  tt5978822: ["comedy", "romance"], // The Wedding Party
+  tt19704612: ["action_crime"], // Gangs of Lagos
+  tt24083908: ["action_crime", "drama"], // The Black Book
+  tt8329618: ["action_crime", "drama"], // King of Boys
+  tt19704920: ["action_crime"], // Brotherhood
+  tt30096240: ["action_crime", "drama"], // Blood Vessel
+  tt9725830: ["action_crime", "drama"], // Oloture
+  tt32324146: ["action_crime"], // Tòkunbò
+  tt20604466: ["romance", "drama"], // Glamour Girls
+  tt21094306: ["drama", "romance"], // Breath of Life
+  tt11005162: ["drama", "romance"], // Elevator Baby
+  tt11481312: ["drama"], // Citation
+  tt31158597: ["action_crime", "drama", "latest"], // To Kill a Monkey
+  tt31691317: ["action_crime", "drama", "latest"], // Oloture: The Journey
+  tt22099034: ["action_crime", "drama"], // Shanty Town
+  tt19398068: ["action_crime", "drama"], // Blood Sisters
+  tt23747008: ["romance", "drama"], // Far from Home
+  tt15192042: ["action_crime", "drama"], // King of Boys: Return of the King
+  tt26450673: ["romance", "drama"], // Flawsome
+  tt29278939: ["action_crime", "drama"], // Slum King
+  tt26689336: ["romance", "drama"], // Wura
+};
+
+export async function getFallbackNollywood(page = 1, category = "all", query = ""): Promise<any[]> {
+  const safePage = Math.max(1, Number(page) || 1);
+  const cat = String(category || "all").toLowerCase().trim() || "all";
+  const q = String(query || "").trim();
+
+  const allNollywoodCurated = mergeUniqueResults(
+    CURATED_MOVIES_VAULT.filter((m) => m.categoryTags?.includes("nollywood")),
+    CURATED_TV_VAULT.filter((t) => t.categoryTags?.includes("nollywood"))
+  ).map((item) => {
+    const extraTags = NOLLYWOOD_EXTRA_TAG_MAP[String(item.imdb_id || item.id)] || [];
+    return {
+      ...item,
+      origin_label: "🇳🇬 Nollywood",
+      categoryTags: Array.from(new Set([...(item.categoryTags || []), ...extraTags])),
+    };
+  });
+
+  if (q) {
+    const localHits = matchCuratedByQuery(allNollywoodCurated, q);
+    const [cmM, cmS] = await Promise.all([
+      fetchCinemetaCatalog("movie", { search: q }),
+      fetchCinemetaCatalog("series", { search: q }),
+    ]);
+    return await enrichCatalogWithTmdbIds(
+      mergeUniqueResults(localHits, cmM, cmS).map((it) => (it ? { ...it } : it))
+    );
+  }
+
+  let curatedPool = allNollywoodCurated;
+  if (cat !== "all" && cat !== "latest") {
+    curatedPool = allNollywoodCurated.filter((it) => {
+      const tags: string[] = it.categoryTags || [];
+      if (cat === "action_crime") return tags.includes("action_crime") || tags.includes("action") || tags.includes("crime");
+      if (cat === "royal") return tags.includes("royal") || tags.includes("kingdom") || tags.includes("history");
+      return tags.includes(cat);
+    });
+  } else if (cat === "latest") {
+    curatedPool = sortByDateDesc(allNollywoodCurated);
+  }
+
+  // Pull live keyless Cinemeta search expansion matching the active Nollywood sub-category
+  const kwList = NOLLYWOOD_SUBCATEGORY_KEYWORDS[cat] || NOLLYWOOD_SUBCATEGORY_KEYWORDS.all;
+  const startIdx = ((safePage - 1) * 2) % kwList.length;
+  const picked = kwList.slice(startIdx, startIdx + 2);
+  const blocklist = /\b(dune|star wars|avengers|batman|spider-man|superman|dexter|matrix|lord of the rings|harry potter|waec|universities|schools|landmarks|entrepreneurs|scrutiny|podcast|interview|bbc news|cnn|tutorial|vlog)\b/i;
+
+  const liveBatches = await Promise.all(
+    picked.flatMap((kw) => [
+      fetchCinemetaCatalog("movie", { search: kw }),
+      safePage <= 2 ? fetchCinemetaCatalog("series", { search: kw }) : Promise.resolve([]),
+    ])
+  );
+  const liveFiltered = liveBatches
+    .flat()
+    .filter((it) => {
+      if (!it) return false;
+      const t = String(it.title || it.name || "");
+      return t.length > 0 && !blocklist.test(t) && !t.includes("?");
+    });
+
+  const curatedSlice = paginateList(curatedPool, safePage, 24);
+  const combined = mergeUniqueResults(curatedSlice, liveFiltered).map((it) => (it ? { ...it } : it));
+  const enriched = await enrichCatalogWithTmdbIds(combined);
+
+  if (cat === "latest") {
+    const curatedFirst = enriched.filter((it) => it?.origin_label === "🇳🇬 Nollywood");
+    const liveRest = enriched.filter((it) => it?.origin_label !== "🇳🇬 Nollywood");
+    return mergeUniqueResults(sortByDateDesc(curatedFirst), sortByDateDesc(liveRest));
+  }
+  return enriched;
 }
 
 export async function getFallbackAnimations(page = 1, query = ""): Promise<any[]> {

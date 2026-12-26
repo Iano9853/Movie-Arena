@@ -19,6 +19,7 @@ import {
   getFallbackReality,
   getFallbackShortFilms,
   getFallbackHighSchool,
+  getFallbackNollywood,
   getFallbackSearch,
   getFallbackDetails,
   getFallbackSeasonEpisodes,
@@ -1443,21 +1444,62 @@ const LOCAL_COMMENTARY_MOVIES = [
   }
 ];
 
-// Read TMDB keys exclusively from server-side environment variables (never hardcode keys in source)
+// Read TMDB keys & v4 Read Access Token exclusively from server-side environment variables
+// (never hardcode secrets in source or expose them in frontend UI)
 const TMDB_BACKUP_KEYS = [
   process.env.TMDB_API_KEY,
   process.env.TMDB_BACKUP_KEY,
   process.env.TMDB_BACKUP_API_KEY
 ].filter((k): k is string => !!k && k.trim().length > 0);
 
+const TMDB_READ_ACCESS_TOKEN = (
+  process.env.TMDB_READ_ACCESS_TOKEN ||
+  process.env.TMDB_ACCESS_TOKEN ||
+  process.env.TMDB_BEARER_TOKEN ||
+  ""
+).trim();
+
+type TmdbCredential =
+  | { kind: "v3"; value: string }
+  | { kind: "bearer"; value: string };
+
+const TMDB_CREDENTIALS: TmdbCredential[] = [
+  ...TMDB_BACKUP_KEYS.map((value) => ({ kind: "v3" as const, value })),
+  ...(TMDB_READ_ACCESS_TOKEN ? [{ kind: "bearer" as const, value: TMDB_READ_ACCESS_TOKEN }] : [])
+];
+
 let currentTmdbKeyIndex = 0;
-let TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[0] || "";
+let TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[0] || (TMDB_READ_ACCESS_TOKEN ? "BEARER_AUTH" : "");
 
 const rotateTmdbKey = () => {
-  if (TMDB_BACKUP_KEYS.length <= 1) return;
-  currentTmdbKeyIndex = (currentTmdbKeyIndex + 1) % TMDB_BACKUP_KEYS.length;
-  TMDB_API_KEY_RESOLVED = TMDB_BACKUP_KEYS[currentTmdbKeyIndex];
+  if (TMDB_CREDENTIALS.length <= 1) return;
+  currentTmdbKeyIndex = (currentTmdbKeyIndex + 1) % TMDB_CREDENTIALS.length;
+  const active = TMDB_CREDENTIALS[currentTmdbKeyIndex];
+  TMDB_API_KEY_RESOLVED = active.kind === "v3" ? active.value : "BEARER_AUTH";
 };
+
+function buildTmdbRequest(urlPattern: string, cred: TmdbCredential): { url: string; init?: RequestInit } {
+  if (cred.kind === "bearer") {
+    const cleaned = urlPattern
+      .replace(/([?&])api_key=[^&]*&?/g, "$1")
+      .replace(/[?&]$/, "");
+    return {
+      url: cleaned,
+      init: {
+        headers: {
+          Authorization: `Bearer ${cred.value}`,
+          Accept: "application/json"
+        }
+      }
+    };
+  }
+  const hasApiKey = /api_key=[^&]*/.test(urlPattern);
+  const sep = urlPattern.includes("?") ? "&" : "?";
+  const url = hasApiKey
+    ? urlPattern.replace(/api_key=[^&]*/g, `api_key=${encodeURIComponent(cred.value)}`)
+    : `${urlPattern}${sep}api_key=${encodeURIComponent(cred.value)}`;
+  return { url };
+}
 
 // High-speed in-memory cache for TMDB responses (5-minute TTL)
 interface TmdbCachedResponse {
@@ -1481,7 +1523,7 @@ setInterval(() => {
 const originalFetch = globalThis.fetch;
 
 async function fetchTMDB(urlPattern: string): Promise<Response> {
-  if (!TMDB_API_KEY_RESOLVED) {
+  if (TMDB_CREDENTIALS.length === 0) {
     return new Response(JSON.stringify({
       results: [],
       seasons: [],
@@ -1497,8 +1539,8 @@ async function fetchTMDB(urlPattern: string): Promise<Response> {
     });
   }
 
-  // Normalize cache key by stripping the api_key value so cached results share across key rotations
-  const normalizedKey = urlPattern.replace(/api_key=[^&]+/g, "api_key=CACHE");
+  // Normalize cache key by stripping the api_key value so cached results share across credential rotations
+  const normalizedKey = urlPattern.replace(/api_key=[^&]*/g, "api_key=CACHE");
   const cached = tmdbApiCache.get(normalizedKey);
   const now = Date.now();
 
@@ -1511,13 +1553,14 @@ async function fetchTMDB(urlPattern: string): Promise<Response> {
   }
 
   let attempts = 0;
-  const maxAttempts = Math.max(1, TMDB_BACKUP_KEYS.length);
+  const maxAttempts = Math.max(1, TMDB_CREDENTIALS.length);
   while (attempts < maxAttempts) {
-    const targetUrl = urlPattern.replace(/api_key=[^&]+/g, `api_key=${encodeURIComponent(TMDB_API_KEY_RESOLVED)}`);
+    const activeCred = TMDB_CREDENTIALS[currentTmdbKeyIndex % TMDB_CREDENTIALS.length];
+    const reqSpec = buildTmdbRequest(urlPattern, activeCred);
     try {
-      const response = await originalFetch(targetUrl);
+      const response = await originalFetch(reqSpec.url, reqSpec.init);
       if (response.status === 401 || response.status === 403 || response.status === 429) {
-        console.warn(`[TMDB Key Failed] Status ${response.status}. Rotating configured key...`);
+        console.warn(`[TMDB Auth Failed] Status ${response.status} (${activeCred.kind}). Rotating configured credential...`);
         rotateTmdbKey();
         attempts++;
         continue;
@@ -1541,7 +1584,7 @@ async function fetchTMDB(urlPattern: string): Promise<Response> {
 
       return response;
     } catch (err) {
-      console.error(`[TMDB Fetch Error] Key attempt failed.`, err);
+      console.error(`[TMDB Fetch Error] Credential attempt failed (${activeCred.kind}).`, err);
       rotateTmdbKey();
       attempts++;
     }
@@ -1568,7 +1611,7 @@ globalThis.fetch = function (input: any, init?: any): any {
   return originalFetch(input, init);
 } as any;
 
-const isTMDBConfigured = () => TMDB_BACKUP_KEYS.length > 0;
+const isTMDBConfigured = () => TMDB_CREDENTIALS.length > 0;
 
 const quotaExceededKeys = new Set<string>();
 
@@ -2811,6 +2854,140 @@ app.get("/api/highschool/popular", async (req, res) => {
   } catch (error: any) {
     console.error("[API Error]:", error?.message || error);
     const fb = await getFallbackHighSchool(page, category);
+    return res.json({ configured: true, fallback: true, results: fb });
+  }
+});
+
+app.get("/api/nollywood/popular", async (req, res) => {
+  const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+  const category = String(req.query.category || "all").toLowerCase().trim() || "all";
+
+  try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackNollywood(page, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+
+    const baseMovie = `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&with_origin_country=NG&page=${page}`;
+    const baseTv = `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&with_origin_country=NG&page=${page}`;
+    const todayStr = new Date().toISOString().split("T")[0];
+
+    const subUrls: Array<{ url: string; type: "movie" | "tv" }> = [];
+    if (category === "comedy") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=35`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=popularity.desc&with_genres=35`, type: "tv" });
+    } else if (category === "romance") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=10749`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=popularity.desc&with_genres=10749|18`, type: "tv" });
+    } else if (category === "action_crime") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=28|80|53`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=popularity.desc&with_genres=10759|80`, type: "tv" });
+    } else if (category === "royal") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=36|14`, type: "movie" });
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("yoruba king")}&page=${page}`, type: "movie" });
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("anikulapo")}&page=${page}`, type: "tv" });
+    } else if (category === "village") {
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("nigerian village")}&page=${page}`, type: "movie" });
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("african village")}&page=${page}`, type: "movie" });
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=18|36`, type: "movie" });
+    } else if (category === "witchcraft") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=27|14|9648`, type: "movie" });
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("juju")}&page=${page}`, type: "movie" });
+      subUrls.push({ url: `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent("witchcraft")}&page=${page}`, type: "movie" });
+    } else if (category === "drama") {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc&with_genres=18`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=popularity.desc&with_genres=18`, type: "tv" });
+    } else if (category === "latest") {
+      subUrls.push({ url: `${baseMovie}&sort_by=primary_release_date.desc&primary_release_date.gte=2024-01-01&primary_release_date.lte=${todayStr}`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=first_air_date.desc&first_air_date.gte=2024-01-01&first_air_date.lte=${todayStr}`, type: "tv" });
+    } else {
+      subUrls.push({ url: `${baseMovie}&sort_by=popularity.desc`, type: "movie" });
+      subUrls.push({ url: `${baseTv}&sort_by=popularity.desc`, type: "tv" });
+    }
+
+    const fetched = await Promise.all(
+      subUrls.map(async (entry) => {
+        try {
+          const r = await fetch(entry.url);
+          if (!r.ok) return [];
+          const d = await r.json();
+          return (Array.isArray(d?.results) ? d.results : []).map((it: any) => ({
+            ...it,
+            media_type: entry.type,
+            title: entry.type === "tv" ? (it.name || it.title) : (it.title || it.name),
+            origin_label: "🇳🇬 Nollywood",
+          }));
+        } catch {
+          return [];
+        }
+      })
+    );
+
+    const seen = new Map<string, any>();
+    // Prepend curated Nigerian flagships on page 1 for rich poster coverage
+    if (page === 1) {
+      const fbSeed = await getFallbackNollywood(1, category);
+      for (const item of fbSeed.slice(0, 14)) {
+        if (item && item.id) {
+          seen.set(`${item.media_type || "movie"}_${String(item.title || "").toLowerCase()}`, item);
+        }
+      }
+    }
+    for (const list of fetched) {
+      for (const item of list) {
+        if (!item || !item.id) continue;
+        const key = `${item.media_type}_${String(item.title || "").toLowerCase()}`;
+        if (!seen.has(key)) seen.set(key, item);
+      }
+    }
+
+    let finalResults = Array.from(seen.values());
+    if (category === "latest") {
+      finalResults = finalResults.sort((a, b) =>
+        String(b.release_date || b.first_air_date || "").localeCompare(String(a.release_date || a.first_air_date || ""))
+      );
+    }
+
+    if (finalResults.length === 0) {
+      const fb = await getFallbackNollywood(page, category);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    return res.json({ configured: true, results: finalResults });
+  } catch (error: any) {
+    console.error("[Nollywood API Error]:", error?.message || error);
+    const fb = await getFallbackNollywood(page, category);
+    return res.json({ configured: true, fallback: true, results: fb });
+  }
+});
+
+app.get("/api/nollywood/search", async (req, res) => {
+  const rawQuery = req.query.query || "";
+  const query = normalizeSearchQuery(rawQuery);
+  const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+  if (!query) return res.json({ results: [] });
+
+  try {
+    if (!isTMDBConfigured()) {
+      const fb = await getFallbackNollywood(page, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    const [mRes, tRes] = await Promise.all([
+      fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
+      fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(query)}&language=en-US&page=${page}&include_adult=false`),
+    ]);
+    const [mData, tData] = await Promise.all([mRes.json(), tRes.json()]);
+    const combined = [
+      ...(Array.isArray(mData?.results) ? mData.results.map((m: any) => ({ ...m, media_type: "movie", origin_label: "🇳🇬 Nollywood" })) : []),
+      ...(Array.isArray(tData?.results) ? tData.results.map((t: any) => ({ ...t, media_type: "tv", title: t.name, origin_label: "🇳🇬 Nollywood" })) : []),
+    ];
+    if (combined.length === 0) {
+      const fb = await getFallbackNollywood(page, "all", query);
+      return res.json({ configured: true, fallback: true, results: fb });
+    }
+    return res.json({ configured: true, results: combined });
+  } catch (error: any) {
+    console.error("[Nollywood Search API Error]:", error?.message || error);
+    const fb = await getFallbackNollywood(page, "all", query);
     return res.json({ configured: true, fallback: true, results: fb });
   }
 });
