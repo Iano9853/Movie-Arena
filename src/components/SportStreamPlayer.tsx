@@ -59,7 +59,8 @@ export default function SportStreamPlayer({
       resolvedSourceUrl.startsWith("http://") ||
       needsProxyByHost(resolvedSourceUrl)
   );
-  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
+  // Prefer HLS.js first when supported (including Smart TVs) because Pluto/Amagi channels (Nick, Nick Jr., etc.) use demuxed v5 audio/subtitle tracks that choke native <video> on TV browsers
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(false);
   const autoFallbackTriedRef = useRef<boolean>(false);
   const decoderFlipTriedRef = useRef<boolean>(false);
 
@@ -85,7 +86,7 @@ export default function SportStreamPlayer({
   useEffect(() => {
     autoFallbackTriedRef.current = false;
     decoderFlipTriedRef.current = false;
-    setPreferNativeHls(isTvEnv);
+    setPreferNativeHls(false);
     setUseProxy(
       activeUrl.trim().startsWith("/api/proxy-m3u8") ||
         resolvedSourceUrl.startsWith("http://") ||
@@ -188,7 +189,7 @@ export default function SportStreamPlayer({
           clearStartupTimer();
           startupTimer = setTimeout(() => {
             void triggerStartupFallback();
-          }, 6000);
+          }, useProxy || mustProxyHttp ? 9000 : 6500);
         };
 
         const attachNativeHls = () => {

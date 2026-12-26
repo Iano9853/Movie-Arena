@@ -41,6 +41,8 @@ interface WildlifeDocumentariesHubProps {
   isDataSaver?: boolean;
   bufferStrategy?: string;
   onPlaybackStateChange?: (isPlaying: boolean) => void;
+  onCastToTv?: (doc: { id: string; title: string; url: string }) => void;
+  remoteDocRequest?: { id?: string; url?: string; title?: string; seq: number } | null;
 }
 
 export default function WildlifeDocumentariesHub({
@@ -48,7 +50,9 @@ export default function WildlifeDocumentariesHub({
   standalone = false,
   isDataSaver = false,
   bufferStrategy = "balanced",
-  onPlaybackStateChange
+  onPlaybackStateChange,
+  onCastToTv,
+  remoteDocRequest
 }: WildlifeDocumentariesHubProps) {
   const isMobileTouch = typeof window !== "undefined" && (window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
   const [documentaries, setDocumentaries] = useState<WildlifeDoc[]>([]);
@@ -72,7 +76,8 @@ export default function WildlifeDocumentariesHub({
   const docsAbortRef = useRef<AbortController | null>(null);
 
   const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
-  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
+  // Prefer HLS.js first on Smart TVs for consistent playback across demuxed streams
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(false);
   const decoderFlipTriedRef = useRef<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const failedServersRef = useRef<Set<string>>(new Set());
@@ -507,18 +512,59 @@ export default function WildlifeDocumentariesHub({
     }
   }, [isMuted]);
 
-  const handleSelectDoc = (doc: WildlifeDoc) => {
+  const handleSelectDoc = (doc: WildlifeDoc, skipCast = false) => {
     failedServersRef.current.clear();
     triedProxyFlipRef.current = false;
+    decoderFlipTriedRef.current = false;
     setUseProxyFallback(false);
+    setPreferNativeHls(false);
     setStreamError(null);
     setShouldAutoPlay(true);
     setActiveDoc(doc);
     setActiveServer("server1");
+    if (!skipCast) {
+      const targetUrl = String(doc.servers?.server1 || doc.streamUrl || "");
+      if (targetUrl) {
+        onCastToTv?.({ id: doc.id, title: doc.title, url: targetUrl });
+      }
+    }
     if (playerStageRef.current) {
       playerStageRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
+
+  // Apply remote phone-to-TV documentary selection
+  useEffect(() => {
+    if (!remoteDocRequest || (!remoteDocRequest.id && !remoteDocRequest.url)) return;
+    const match = documentaries.find(
+      (d) =>
+        (remoteDocRequest.id && d.id === remoteDocRequest.id) ||
+        (remoteDocRequest.url && (d.streamUrl === remoteDocRequest.url || d.servers?.server1 === remoteDocRequest.url))
+    );
+    if (match) {
+      handleSelectDoc(match, true);
+      return;
+    }
+    if (remoteDocRequest.url) {
+      handleSelectDoc(
+        {
+          id: remoteDocRequest.id || `remote_wild_${remoteDocRequest.seq}`,
+          title: remoteDocRequest.title || "Wildlife Live Stream",
+          studio: "Live Broadcast",
+          category: "Wildlife",
+          year: new Date().getFullYear(),
+          duration: "LIVE",
+          badge: "TV CAST",
+          rating: 5,
+          thumbnail: "/movie_arena_icon.webp",
+          description: "Sent from your paired phone remote.",
+          streamUrl: remoteDocRequest.url,
+          servers: { server1: remoteDocRequest.url }
+        },
+        true
+      );
+    }
+  }, [remoteDocRequest?.seq, documentaries.length]);
 
   const handleVideoEnded = () => {
     if (!documentaries.length || !activeDoc) return;

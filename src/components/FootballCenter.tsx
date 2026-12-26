@@ -527,6 +527,8 @@ interface FootballCenterProps {
   isDataSaver?: boolean;
   bufferStrategy?: string;
   onPlaybackStateChange?: (isPlaying: boolean) => void;
+  onCastToTv?: (payload: { id: string; title: string; url?: string; server?: string; subtype: "match" | "channel" }) => void;
+  remoteSportsRequest?: { id?: string; url?: string; title?: string; server?: string; seq: number } | null;
 }
 
 export default function FootballCenter({
@@ -534,7 +536,9 @@ export default function FootballCenter({
   onOpenWildlife,
   isDataSaver = false,
   bufferStrategy = "balanced",
-  onPlaybackStateChange
+  onPlaybackStateChange,
+  onCastToTv,
+  remoteSportsRequest
 }: FootballCenterProps) {
   const [selectedSport, setSelectedSport] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -572,7 +576,8 @@ export default function FootballCenter({
   const [isAutoplayMuted, setIsAutoplayMuted] = useState<boolean>(false);
 
   const isTvEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
-  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvEnv);
+  // Prefer HLS.js first on Smart TVs for consistent playback across demuxed sports streams
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(false);
   const decoderFlipTriedRef = useRef<boolean>(false);
 
   // DOM Refs
@@ -1127,38 +1132,88 @@ export default function FootballCenter({
   }, [matches, selectedSport, horizonFilter, monthFilter, leagueFilter, searchQuery]);
 
   // Handle inspecting a match alongside TV channels
-  const handleInspectMatch = (match: FootballMatch, preferredServer?: string) => {
+  const handleInspectMatch = (match: FootballMatch, preferredServer?: string, skipCast = false) => {
     failedServersRef.current.clear();
     triedProxyFlipRef.current.clear();
+    decoderFlipTriedRef.current = false;
     autoFailoverHopsRef.current = 0;
     setIsPlayerArmed(true);
+    setPreferNativeHls(false);
     setCustomEmbedOverride(null);
     setActiveBroadcaster(null);
     setActiveMatch(match);
     // Keep UEFA fixtures ready on Sport 5 HD / Setanta+ or user's chosen server if specified
+    const chosenSrv = preferredServer || activeServer;
     if (preferredServer) {
       setActiveServer(preferredServer);
     }
     setStreamError(null);
+    if (!skipCast) {
+      const matchedBroadcaster = broadcasters.find((b) => b.serverKey === chosenSrv);
+      onCastToTv?.({
+        id: match.id,
+        title: `${match.homeTeam} vs ${match.awayTeam}`,
+        url: matchedBroadcaster?.streamUrl,
+        server: chosenSrv,
+        subtype: "match"
+      });
+    }
     setTimeout(() => {
       playerStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 80);
   };
 
-  const handleWatchBroadcaster = (channel: SportsTvBroadcaster) => {
+  const handleWatchBroadcaster = (channel: SportsTvBroadcaster, skipCast = false) => {
     failedServersRef.current.clear();
     triedProxyFlipRef.current.clear();
+    decoderFlipTriedRef.current = false;
     autoFailoverHopsRef.current = 0;
     setIsPlayerArmed(true);
+    setPreferNativeHls(false);
     setCustomEmbedOverride(null);
     setActiveMatch(null);
     setActiveBroadcaster(channel);
-    setActiveServer(channel.serverKey || "paramount_aq");
+    const chosenSrv = channel.serverKey || "paramount_aq";
+    setActiveServer(chosenSrv);
     setStreamError(null);
+    if (!skipCast) {
+      onCastToTv?.({
+        id: channel.id,
+        title: channel.name,
+        url: channel.streamUrl,
+        server: chosenSrv,
+        subtype: "channel"
+      });
+    }
     setTimeout(() => {
       playerStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 80);
   };
+
+  // Apply remote phone-to-TV match or broadcaster selection
+  useEffect(() => {
+    if (!remoteSportsRequest || (!remoteSportsRequest.id && !remoteSportsRequest.url && !remoteSportsRequest.server)) return;
+    const match = remoteSportsRequest.id ? matches.find((m) => m.id === remoteSportsRequest.id) : undefined;
+    if (match) {
+      handleInspectMatch(match, remoteSportsRequest.server, true);
+      return;
+    }
+    const broadcaster = broadcasters.find(
+      (b) =>
+        (remoteSportsRequest.id && b.id === remoteSportsRequest.id) ||
+        (remoteSportsRequest.server && b.serverKey === remoteSportsRequest.server) ||
+        (remoteSportsRequest.url && b.streamUrl === remoteSportsRequest.url)
+    );
+    if (broadcaster) {
+      handleWatchBroadcaster(broadcaster, true);
+      return;
+    }
+    if (remoteSportsRequest.server) {
+      setActiveServer(remoteSportsRequest.server);
+      setIsPlayerArmed(true);
+      setStreamError(null);
+    }
+  }, [remoteSportsRequest?.seq]);
 
   // Handle copying direct match link
   const handleShareMatch = async (match: FootballMatch) => {

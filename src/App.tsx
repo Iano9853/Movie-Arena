@@ -52,8 +52,8 @@ import {
   User,
   Settings,
   Briefcase,
-  Cake,
   Maximize2,
+  Minimize2,
   Shield,
   Subtitles,
   RotateCcw,
@@ -83,6 +83,7 @@ import HeroShowcaseCarousel, { HeroSlide } from "./components/HeroShowcaseCarous
 import HomeMediaCard from "./components/HomeMediaCard";
 import NetflixMediaRow from "./components/NetflixMediaRow";
 import TvFriendlySelect from "./components/TvFriendlySelect";
+import CatalogFilterModal, { MOVIE_FILTER_OPTIONS, TV_FILTER_OPTIONS, getActiveFilterLabel } from "./components/CatalogFilterModal";
 import { setMasterAudioGain, setDialogueClarifier, maximizeMovieVolume } from "./utils/audioBooster";
 import { resolvePosterUrl, resolveBackdropUrl, getPosterFallbackGradient, buildProxyMediaImageUrl, handleMediaImageError } from "./lib/mediaImage";
 import { safeCopyText, safeRemoveStorage, safeGetStorageJson, safeGetStorageArray, safeGetStorageObject, resolveGoogleRedirectResult, isIosDevice, isAndroidDevice, isMobileDevice, isInAppSocialBrowser, isInsideIframe as detectInsideIframe, getShareUrl, getLivePairingOrigin, getChromeIntentUrl, getValidIdToken, sanitizeExternalUrl } from "./lib/safeWeb";
@@ -112,8 +113,9 @@ const SuperAiVoiceModal = lazyWithRetry(() => import("./components/SuperAiVoiceM
 const FootballCenter = lazyWithRetry(() => import("./components/FootballCenter"));
 const WildlifeDocumentariesHub = lazyWithRetry(() => import("./components/WildlifeDocumentariesHub"));
 const AppAcquisitionModal = lazyWithRetry(() => import("./components/AppAcquisitionModal"));
-const BirthdayTributeModal = lazyWithRetry(() => import("./components/BirthdayTributeModal").then(m => ({ default: m.BirthdayTributeModal })));
 const JosephineTechAdModal = lazyWithRetry(() => import("./components/JosephineTechAdModal"));
+import LaunchCountdownBanner from "./components/LaunchCountdownBanner";
+import { checkPaywallAccess } from "./lib/paywall";
 const SportStreamPlayer = lazyWithRetry(() => import("./components/SportStreamPlayer"));
 const ArenaTvShowsCatalog = lazyWithRetry(() => import("./components/ArenaTvShowsCatalog"));
 const JKidsShowsCatalog = lazyWithRetry(() => import("./components/JKidsShowsCatalog"));
@@ -543,6 +545,10 @@ export default function App() {
   const [selectedIptvCountry, setSelectedIptvCountry] = useState<string>("ALL");
   const [selectedIptvCategory, setSelectedIptvCategory] = useState<string>("ALL");
   const [iptvChannels, setIptvChannels] = useState<any[]>([]);
+  const iptvChannelsRef = useRef<any[]>([]);
+  useEffect(() => {
+    iptvChannelsRef.current = iptvChannels;
+  }, [iptvChannels]);
   const [isScrapingChannels, setIsScrapingChannels] = useState<boolean>(false);
   const [liveMatches, setLiveMatches] = useState<LiveMatch[]>([]);
 
@@ -1722,6 +1728,16 @@ export default function App() {
 
   const isCeo = Boolean(isVerifiedAdminEmail || executiveToken);
 
+  const paywallStatus = useMemo(
+    () =>
+      checkPaywallAccess({
+        profile: appProfile,
+        isVerifiedAdmin: isVerifiedAdminEmail,
+        isCeo
+      }),
+    [appProfile, isVerifiedAdminEmail, isCeo]
+  );
+
   const requestExecutiveUnlock = async (passcode?: string): Promise<{ authorized: boolean; executiveToken?: string; error?: string }> => {
     try {
       const idToken = await getValidIdToken(auth);
@@ -2355,7 +2371,6 @@ export default function App() {
   const [isRestartingApp, setIsRestartingApp] = useState(false);
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false);
   const [updateStatusNotice, setUpdateStatusNotice] = useState<string | null>(null);
-  const [isBirthdayModalOpen, setIsBirthdayModalOpen] = useState(false);
   const [showJosephineAd, setShowJosephineAd] = useState<boolean>(true);
   const [josephineAdContext, setJosephineAdContext] = useState<"launch" | "signup" | "login">("launch");
   const initialBuildHashRef = useRef<string | null>(null);
@@ -3404,6 +3419,19 @@ export default function App() {
 
   // Mobile Web Fullscreen state
   const [isWebFullscreen, setIsWebFullscreen] = useState(false);
+
+  // TV Safe Mode: sandboxes cross-origin movie embeds to stop popups/redirects that trigger Chrome TV "blocked some actions" crashes
+  const [tvSafeMode, setTvSafeMode] = useState<boolean>(() => {
+    const saved = safeGetStorage("arena_tv_safe_mode");
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+    return typeof window !== "undefined" && isSmartTvBrowser();
+  });
+  const [remoteArenaFeedReq, setRemoteArenaFeedReq] = useState<{ id?: string; url?: string; name?: string; seq: number } | null>(null);
+  const [remoteWildlifeReq, setRemoteWildlifeReq] = useState<{ id?: string; url?: string; title?: string; seq: number } | null>(null);
+  const [remoteSportsReq, setRemoteSportsReq] = useState<{ id?: string; url?: string; title?: string; server?: string; seq: number } | null>(null);
+  const [remotePartyRequest, setRemotePartyRequest] = useState<{ code: string; seq: number } | null>(null);
+  const [remoteChatMessage, setRemoteChatMessage] = useState<{ id: string; sender: string; message: string; ts: number } | null>(null);
 
   // Auto-focus primary interactive element when Smart TV view / modal transitions inside the unified app
   useEffect(() => {
@@ -5049,19 +5077,113 @@ export default function App() {
         const data = await res.json();
         if (data.success && data.state && !cancelled) {
           setIsTvRemoteConnected(Boolean(data.state.remoteConnected));
-          const { activeMedia, playbackState, currentTime, command, commandSeq } = data.state;
+          const { activeMedia, playbackState, currentTime, command, commandSeq, targetTab, watchPartyCode, chatMessage } = data.state;
           const seqNum = Number(commandSeq || 0);
           const isNewCommand = seqNum > 0 && seqNum !== lastProcessedCommandSeqRef.current;
           if (seqNum > 0) {
             lastProcessedCommandSeqRef.current = seqNum;
           }
 
-          if (isNewCommand && (command === "stop" || !activeMedia)) {
-            setLastSyncedMediaId("");
-            setPlayerType(null);
-            setActivePlayerUrl("");
-            setIsStreamSuspended(false);
-            return;
+          // Remote fullscreen, hub tab switch, and channel surfing work even without activeMedia
+          if (isNewCommand) {
+            if (command === "fullscreen_enter") {
+              setIsWebFullscreen(true);
+              const stage =
+                document.getElementById("media-iframe-container") ||
+                document.getElementById("theatre-stage-content-wrapper") ||
+                liveTvPlayerRef.current ||
+                document.documentElement;
+              if (stage) void requestAnyFullscreen(stage);
+              showToast("Entered Full Screen via Phone Remote", "info");
+              return;
+            }
+            if (command === "fullscreen_exit") {
+              setIsWebFullscreen(false);
+              void exitAnyFullscreen();
+              showToast("Exited Full Screen", "info");
+              return;
+            }
+            if (command === "watch_party" && (watchPartyCode || activeMedia?.id)) {
+              const code = String(watchPartyCode || activeMedia?.id || "").trim().toUpperCase();
+              if (code) {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                switchTabWithAnimation("sync");
+                setRemotePartyRequest({ code, seq: Date.now() });
+                showToast(`Opened Watch Party #${code} from Phone Remote`, "info");
+              }
+              return;
+            }
+            if (command === "room_chat" && chatMessage?.message) {
+              setRemoteChatMessage({
+                id: String(chatMessage.id || `rc_${Date.now()}`),
+                sender: String(chatMessage.sender || "Phone Remote"),
+                message: String(chatMessage.message),
+                ts: Number(chatMessage.ts || Date.now())
+              });
+              return;
+            }
+            if (command === "tab" && typeof targetTab === "string" && targetTab.trim()) {
+              const allowedTabs = new Set([
+                "movies",
+                "swahili",
+                "tv",
+                "channels",
+                "music",
+                "animations",
+                "cartoons",
+                "anime",
+                "kdrama",
+                "highschool",
+                "reality",
+                "short_films",
+                "arena_tv",
+                "j_kids",
+                "football_center",
+                "wildlife",
+                "sync",
+                "cast"
+              ]);
+              if (allowedTabs.has(targetTab)) {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                switchTabWithAnimation(targetTab);
+                showToast(`Switched TV to ${targetTab.replace(/_/g, " ")}`, "info");
+              }
+              return;
+            }
+            if (command === "ch_next" || command === "ch_prev") {
+              const list = iptvChannelsRef.current;
+              if (Array.isArray(list) && list.length > 0) {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setActiveTab("channels");
+                setActiveChannel((prev: any) => {
+                  const idx = prev ? list.findIndex((c: any) => c.id === prev.id) : -1;
+                  const nextIdx =
+                    command === "ch_next"
+                      ? (idx + 1) % list.length
+                      : idx <= 0
+                        ? list.length - 1
+                        : idx - 1;
+                  const chosen = list[nextIdx] || list[0];
+                  explicitLiveSelectionRef.current = String(chosen?.id || "");
+                  return chosen;
+                });
+                setActiveChannelServer("server1");
+                setTimeout(() => liveTvPlayerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+              }
+              return;
+            }
+            if (command === "stop" || !activeMedia) {
+              setLastSyncedMediaId("");
+              setPlayerType(null);
+              setActivePlayerUrl("");
+              setIsStreamSuspended(false);
+              setIsWebFullscreen(false);
+              void exitAnyFullscreen();
+              return;
+            }
           }
 
           if (activeMedia) {
@@ -5220,7 +5342,9 @@ export default function App() {
                 setIsPlaying(playbackState !== "paused");
               } else if (activeMedia.type === "live" && activeMedia.url) {
                 setPlayerType(null);
+                setActivePlayerUrl("");
                 setActiveTab("channels");
+                explicitLiveSelectionRef.current = String(activeMedia.id || "remote_live");
                 setActiveChannel({
                   id: String(activeMedia.id || "remote_live"),
                   name: activeMedia.title || "Live TV",
@@ -5228,6 +5352,42 @@ export default function App() {
                   servers: { server1: activeMedia.url }
                 });
                 setActiveChannelServer("server1");
+                setActivePlayerTitle(activeMedia.title || "Live TV");
+                setTimeout(() => liveTvPlayerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+              } else if (activeMedia.type === "arena_tv" || activeMedia.type === "arena_kids") {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setActiveTab(activeMedia.type === "arena_kids" ? "j_kids" : "arena_tv");
+                setActivePlayerTitle(activeMedia.title || "Arena Live TV");
+                setRemoteArenaFeedReq({
+                  id: activeMedia.id ? String(activeMedia.id) : undefined,
+                  url: activeMedia.url,
+                  name: activeMedia.title,
+                  seq: Date.now()
+                });
+              } else if (activeMedia.type === "wildlife") {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setActiveTab("wildlife");
+                setActivePlayerTitle(activeMedia.title || "Wildlife Live");
+                setRemoteWildlifeReq({
+                  id: activeMedia.id ? String(activeMedia.id) : undefined,
+                  url: activeMedia.url,
+                  title: activeMedia.title,
+                  seq: Date.now()
+                });
+              } else if (activeMedia.type === "football") {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setActiveTab("football_center");
+                setActivePlayerTitle(activeMedia.title || "Football Center");
+                setRemoteSportsReq({
+                  id: activeMedia.id ? String(activeMedia.id) : undefined,
+                  url: activeMedia.url,
+                  title: activeMedia.title,
+                  server: activeMedia.server,
+                  seq: Date.now()
+                });
               }
             } else if (isNewCommand) {
               // Handle explicit remote control actions on the currently loaded title
@@ -8020,7 +8180,10 @@ export default function App() {
     pair?: boolean;
     deviceName?: string;
     server?: string;
-    command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media";
+    targetTab?: string;
+    watchPartyCode?: string;
+    chatMessage?: { sender: string; message: string };
+    command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media" | "fullscreen_enter" | "fullscreen_exit" | "tab" | "ch_prev" | "ch_next" | "watch_party" | "room_chat";
   }) => {
     if (!tvPairCode) return;
     try {
@@ -8505,7 +8668,7 @@ Select the **✨ Black Movies & Stars** filter in the Movies or TV tabs to strea
     
     // 2. M-Pesa / VIP / Premium / Pay
     if (input.includes("pay") || input.includes("m-pesa") || input.includes("mpesa") || input.includes("subscribe") || input.includes("vip") || input.includes("premium") || input.includes("price") || input.includes("money")) {
-      return `Good news! Movie Arena is 100% free with no subscription or payment required. Full-length movie streaming, Swahili commentary blockbusters, app embedding, and background music playback are completely unlocked for all users! If you need support or have questions, contact CEO Ian Mwangangi on **WhatsApp: +254713020146** or email **mutinditechnologies@gmail.com**! 🎉`;
+      return `Movie Arena is **free until January 14, 2027**. Starting **January 15, 2027**, full access (movies, series, Swahili DJs, Live TV, Football Center, Wildlife 4K & Smart TV Remote) will be **KSh 250/month**. Tap **View Plans** on the banner or check your Account tab for details. For support, reach CEO Ian Mwangangi on **WhatsApp: +254713020146** or **mutinditechnologies@gmail.com**!`;
     }
     
     // 3. DJ Afro / DJ Smith / Swahili / DJ
@@ -9779,16 +9942,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         </div>
       )}
 
-      {/* 🎂 Alphonsa Nthenya 3D Interactive Birthday Celebration Modal */}
-      {isBirthdayModalOpen && (
-        <Suspense fallback={null}>
-          <BirthdayTributeModal
-            isOpen={isBirthdayModalOpen}
-            onClose={() => setIsBirthdayModalOpen(false)}
-          />
-        </Suspense>
-      )}
-
       {/* Josephine Technologies Christmas & Happy New Year Motion Greeting (Appears on app open, signup, and login until closed) */}
       {showJosephineAd && !isAppInitialLoading && (
         <Suspense fallback={null}>
@@ -9816,7 +9969,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             }}
             onInstallApp={handleInstallApp}
             isPwaStandalone={isPwaStandalone}
-            onOpenBirthdayTribute={() => setIsBirthdayModalOpen(true)}
             onEnterTvMode={() => {
               setTvOptOut(false);
               setConnectedTvRole("tv");
@@ -10546,7 +10698,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <div className="absolute inset-0 w-full h-full bg-[#090c14]" />
                   ) : (
                     <iframe 
-                      key={`theatre-frame-${playerType}-${playingMovie?.id || playingTvShow?.id || selectedLocalMovie?.id || currentSong?.id || 'media'}-${currentEmbedServer}-${activePlayerUrl}`}
+                      key={`theatre-frame-${playerType}-${playingMovie?.id || playingTvShow?.id || selectedLocalMovie?.id || currentSong?.id || 'media'}-${currentEmbedServer}-${activePlayerUrl}-${tvSafeMode ? "safe" : "std"}`}
                       id="media-iframe"
                       src={activePlayerUrl} 
                       onLoad={(e) => {
@@ -10556,7 +10708,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       }}
                       className="absolute inset-0 w-full h-full border-0"
                       allowFullScreen
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                      sandbox={
+                        tvSafeMode && (playerType === "movie" || playerType === "tv") && !/youtube(-nocookie)?\.com\/embed/i.test(activePlayerUrl)
+                          ? "allow-scripts allow-same-origin allow-forms allow-presentation"
+                          : undefined
+                      }
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                       title={activePlayerTitle}
                       referrerPolicy={/youtube(-nocookie)?\.com\/embed/i.test(activePlayerUrl) ? "strict-origin-when-cross-origin" : "no-referrer-when-downgrade"}
                       loading="eager"
@@ -10721,6 +10878,33 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     <Maximize2 className="w-4 h-4" />
                     <span>Fullscreen</span>
                   </button>
+
+                  {(playerType === "movie" || playerType === "tv") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !tvSafeMode;
+                        setTvSafeMode(next);
+                        safeSetStorage("arena_tv_safe_mode", next ? "1" : "0");
+                        showToast(
+                          next
+                            ? "TV Safe Shield ON — blocks popups & redirects that crash Chrome on TV."
+                            : "TV Safe Shield OFF — use only if a server asks to disable sandbox.",
+                          "info",
+                          next ? "Popup Shield ON" : "Popup Shield OFF"
+                        );
+                      }}
+                      className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        tvSafeMode
+                          ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+                          : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-300"
+                      }`}
+                      title="Block popups and forced redirects inside embedded movie servers (recommended for Smart TVs)"
+                    >
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>{tvSafeMode ? "TV Safe: ON" : "TV Safe: OFF"}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Quick Series Controls (Prev / Season / Episode / Next / Auto-Play) — Upfront Right Under Video! */}
@@ -11899,20 +12083,6 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </span>
             </button>
 
-            {/* Small Birthday Celebration Icon Button next to Install App */}
-            {!isTvModeLayout && (
-              <button
-                id="header-birthday-tribute-btn"
-                type="button"
-                onClick={() => setIsBirthdayModalOpen(true)}
-                className="min-h-[40px] min-w-[40px] bg-[#101826] hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/40 text-sky-400 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                title="Happy Birthday Alphonsa Nthenya (Nov 25)"
-                aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
-              >
-                <Cake className="w-4 h-4" />
-              </button>
-            )}
-
             {/* Notification Bell */}
             <button 
               type="button"
@@ -12169,6 +12339,47 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           </div>
         )}
       </header>
+
+      {/* Free until Jan 14 — Paid from Jan 15 Countdown Banner */}
+      {!playerType && (
+        <LaunchCountdownBanner
+          paywallStatus={paywallStatus}
+          onOpenPlans={() => setShowUserAccountModal(true)}
+        />
+      )}
+
+      {/* Single Paywall Gate (enforced automatically starting Jan 15, 2027 EAT) */}
+      {!paywallStatus.allowed && !showUserAccountModal && (
+        <div className="fixed inset-0 z-[9990] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#0f172a] border border-amber-400/35 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center mx-auto">
+              <Crown className="w-6 h-6 text-amber-400" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-black text-white">Subscription Required</h2>
+              <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                Movie Arena&apos;s free launch window ended on January 14. Activate the <strong className="text-amber-300">KSh 250/month</strong> plan to keep watching movies, TV shows, Live TV, and sports on your phone and Smart TV.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowUserAccountModal(true)}
+                className="flex-1 min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm cursor-pointer transition-colors"
+              >
+                Activate / Renew Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowUserAccountModal(true); }}
+                className="min-h-[44px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-zinc-200 font-semibold text-xs cursor-pointer"
+              >
+                Sign In / Account
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* In-App Mini-Browser Warning (WhatsApp / Instagram / Facebook / TikTok) */}
       {isInAppMiniBrowser && (
@@ -12543,6 +12754,41 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 setIsRemoteServerSelector(true);
                 setIsServerSelectorOpen(true);
               }}
+              onEnterFullscreen={() => {
+                sendRemoteAction({ command: "fullscreen_enter" });
+                setCastActiveNotification("Sent Full Screen command to TV");
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onExitFullscreen={() => {
+                sendRemoteAction({ command: "fullscreen_exit" });
+                setCastActiveNotification("Sent Exit Full Screen command to TV");
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onPrevChannel={() => {
+                sendRemoteAction({ command: "ch_prev" });
+                setCastActiveNotification("Switched TV to previous channel");
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onNextChannel={() => {
+                sendRemoteAction({ command: "ch_next" });
+                setCastActiveNotification("Switched TV to next channel");
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onSendTab={(tab) => {
+                sendRemoteAction({ command: "tab", targetTab: tab });
+                setCastActiveNotification(`Opened ${tab.replace(/_/g, " ")} on Smart TV`);
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }}
+              onOpenAiVoice={() => setIsVoiceCallOpen(true)}
+              onTriggerInstall={async () => {
+                const promptEvent =
+                  deferredPrompt || (typeof window !== "undefined" ? (window as any).deferredPWAInstallPrompt : null);
+                if (promptEvent && typeof promptEvent.prompt === "function") {
+                  const outcome = await triggerNativePromptEvent(promptEvent);
+                  return outcome === "accepted" || outcome === "dismissed";
+                }
+                return false;
+              }}
             />
           </Suspense>
         )}
@@ -12589,6 +12835,26 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               isDataSaver={isDataSaver}
               bufferStrategy={bufferStrategy}
               onPlaybackStateChange={setIsFootballWatching}
+              remoteSportsRequest={remoteSportsReq}
+              onCastToTv={(payload) => {
+                if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+                  setActivePlayerTitle(payload.title);
+                  sendRemoteAction({
+                    media: {
+                      id: payload.id,
+                      type: "football",
+                      title: payload.title,
+                      url: payload.url,
+                      server: payload.server
+                    },
+                    playbackState: "playing",
+                    currentTime: 0,
+                    command: "media"
+                  });
+                  setCastActiveNotification(`Sent "${payload.title}" to Smart TV`);
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }
+              }}
             />
 
             <div className="bg-[#0e111a] border border-emerald-500/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -12620,20 +12886,39 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             bufferStrategy={bufferStrategy}
             onBackToFootball={() => switchTabWithAnimation("football_center")}
             onPlaybackStateChange={setIsWildlifeWatching}
+            remoteDocRequest={remoteWildlifeReq}
+            onCastToTv={(doc) => {
+              if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+                setActivePlayerTitle(doc.title);
+                sendRemoteAction({
+                  media: {
+                    id: doc.id,
+                    type: "wildlife",
+                    title: doc.title,
+                    url: doc.url
+                  },
+                  playbackState: "playing",
+                  currentTime: 0,
+                  command: "media"
+                });
+                setCastActiveNotification(`Sent "${doc.title}" to Smart TV`);
+                setTimeout(() => setCastActiveNotification(""), 3000);
+              }
+            }}
           />
         )}
 
         {/* DEDICATED LIVE TV CHANNELS TAB */}
         {activeTab === "channels" && (() => {
           const fallbackChannels = [
-            { id: "citizen_tv_ke", name: "Citizen TV Kenya (Official Live Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
-            { id: "inooro_tv_ke", name: "Inooro TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
-            { id: "k24_tv_kenya", name: "K24 TV Kenya (24/7 Direct HD)", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya (Official Broadcast)", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0" },
-            { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
-            { id: "90s_kids_pluto", name: "90s Kids Cartoons HD", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5f4d878d3d19b30007d2e782.m3u8" },
-            { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
-            { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
+            { id: "inooro_tv_ke", name: "Inooro TV Kenya (Direct HD)", group: "Kenyan Live TV", category: "News", country: "KE", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
+            { id: "k24_tv_kenya", name: "K24 TV Kenya (Direct 1080p)", group: "Kenyan Live TV", category: "News", country: "KE", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "kameme_tv_ke", name: "Kameme TV Kenya (Direct 1080p)", group: "Kenyan Live TV", category: "News", country: "KE", logo: "https://i.imgur.com/z0yttDX.png", streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8" },
+            { id: "akili_kids_ke", name: "Akili Kids! TV Kenya (Direct 720p)", group: "Kenyan Live TV", category: "Kids", country: "KE", logo: "https://i.imgur.com/xFm2co6.png", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
+            { id: "ppp_tv_ke", name: "PPP TV Kenya (Direct 1080p)", group: "Kenyan Live TV", category: "Entertainment", country: "KE", logo: "https://i.imgur.com/m0Qdisc.png", streamUrl: "https://video.pppfan.com/hls/master.m3u8" },
+            { id: "nickelodeon_live_hd", name: "Nickelodeon USA Live (English HD)", group: "Kids & Cartoons", category: "Kids", country: "US", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
+            { id: "bbc_news_world", name: "BBC News World HD", group: "Global News", category: "News", country: "UK", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
+            { id: "fifa_plus_live", name: "FIFA+ Global Football HD", group: "Sports Network", category: "Sports", country: "INT", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
           ];
           const sourceList = iptvChannels.length > 0 ? iptvChannels : (premiumVipChannels.length > 0 ? premiumVipChannels : fallbackChannels);
           const filteredChannels = sourceList.filter((c: any) => {
@@ -12666,7 +12951,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     Live TV Channels
                   </h3>
                   <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                    1. Pick a country or genre on the right &middot; 2. Tap any channel to watch &middot; 3. Switch Server 1/2/3 or Direct/Cloud mode if needed.
+                    Tap a category, pick a channel, and watch live &middot; switch Server 1/2/3 anytime.
                   </p>
                 </div>
                 <span className="text-xs font-mono text-zinc-400 shrink-0">
@@ -12828,65 +13113,35 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     )}
                   </div>
 
-                  {/* Country Filter */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs whitespace-nowrap">
+                  {/* Simplified One-Tap Category Filter Bar */}
+                  <div className="flex flex-wrap items-center gap-1.5 pb-2.5 border-b border-white/10 text-xs">
                     {[
-                      { id: "ALL", label: "All Regions" },
-                      { id: "KE", label: "Kenya" },
-                      { id: "US", label: "USA" },
-                      { id: "UK", label: "UK" },
-                      { id: "CA", label: "Canada" },
-                      { id: "AU", label: "Australia" },
-                      { id: "NG", label: "Nigeria" },
-                      { id: "ZA", label: "South Africa" },
-                      { id: "FR", label: "France" },
-                      { id: "DE", label: "Germany" },
-                      { id: "IN", label: "India" },
-                      { id: "KR", label: "Korea" },
-                      { id: "TR", label: "Turkey" },
-                      { id: "AE", label: "Middle East" },
-                      { id: "INT", label: "Global" }
+                      { id: "ALL", label: "All", country: "ALL", category: "ALL" },
+                      { id: "KENYA", label: "Kenya", country: "KE", category: "ALL" },
+                      { id: "INTERNATIONAL", label: "International", country: "INT", category: "ALL" },
+                      { id: "KIDS", label: "Kids", country: "ALL", category: "KIDS" },
+                      { id: "MOVIES", label: "Movies", country: "ALL", category: "MOVIES" },
+                      { id: "NEWS", label: "News", country: "ALL", category: "NEWS" },
+                      { id: "SPORTS", label: "Sports", country: "ALL", category: "SPORTS" },
+                      { id: "WILDLIFE", label: "Wildlife & Docs", country: "ALL", category: "DOCUMENTARY" },
+                      { id: "MUSIC", label: "Music", country: "ALL", category: "MUSIC" },
+                      { id: "ENTERTAINMENT", label: "Entertainment", country: "ALL", category: "ENTERTAINMENT" }
                     ].map((item) => {
-                      const active = selectedIptvCountry === item.id;
+                      const active =
+                        selectedIptvCountry === item.country && selectedIptvCategory === item.category;
                       return (
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => setSelectedIptvCountry(item.id)}
-                          className={`min-h-[34px] px-3 py-1 rounded-lg border transition-colors cursor-pointer font-semibold shrink-0 ${
+                          onClick={() => {
+                            setSelectedIptvCountry(item.country);
+                            setSelectedIptvCategory(item.category);
+                            setChannelsVisibleLimit(isMobileDevice() ? 24 : 80);
+                          }}
+                          className={`min-h-[34px] px-3 py-1 rounded-lg border transition-colors cursor-pointer font-semibold whitespace-nowrap ${
                             active
                               ? "bg-sky-500 border-sky-500 text-black font-bold"
                               : "bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10"
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Genre Filter */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs whitespace-nowrap border-b border-white/10 pb-2.5">
-                    {[
-                      { id: "ALL", label: "All" },
-                      { id: "NEWS", label: "News" },
-                      { id: "KIDS", label: "Kids" },
-                      { id: "MOVIES", label: "Movies" },
-                      { id: "ENTERTAINMENT", label: "Entertainment" },
-                      { id: "DOCUMENTARY", label: "Documentary" },
-                      { id: "MUSIC", label: "Music" },
-                      { id: "SPORTS", label: "Sports" }
-                    ].map((item) => {
-                      const active = selectedIptvCategory === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setSelectedIptvCategory(item.id)}
-                          className={`min-h-[32px] px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-semibold shrink-0 ${
-                            active
-                              ? "bg-white/15 text-sky-400 font-bold"
-                              : "text-zinc-400 hover:text-white hover:bg-white/5"
                           }`}
                         >
                           {item.label}
@@ -13035,6 +13290,13 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             onPlayMovie={handlePlayMovie} 
             moviesList={movies} 
             initialRoomId={typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("room") || undefined) : undefined}
+            isTvMode={isTvModeLayout}
+            isTvRemoteActive={Boolean(isTvConnected && tvPairCode && connectedTvRole === "remote")}
+            tvPairCode={tvPairCode}
+            liveChannels={iptvChannels}
+            remotePartyRequest={remotePartyRequest}
+            remoteChatMessage={remoteChatMessage}
+            onSendTvPartyCommand={(payload) => sendRemoteAction(payload)}
             onConnectTvCode={(code) => {
               setTvPairCode(code);
               setTvRemotePinInput(code);
@@ -13537,10 +13799,10 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
           const topMatch = orderedMatches[0];
           const isDefaultHome = !searchQuery.trim() && !activeMovieGenre && activeMovieSort === "";
           const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
-            { id: "citizen_tv_ke", name: "Citizen TV Kenya", shortLabel: "Citizen TV", badge: "CITIZEN", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g" },
             { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
-            { id: "ntv_kenya", name: "NTV Kenya", shortLabel: "NTV Kenya", badge: "NTV", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0" },
-            { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
+            { id: "kameme_tv_ke", name: "Kameme TV HD", shortLabel: "Kameme TV", badge: "KAMEME", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/z0yttDX.png", streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8" },
+            { id: "akili_kids_ke", name: "Akili Kids! TV", shortLabel: "Akili Kids", badge: "AKILI", group: "Kenyan Live TV", category: "Kids", logo: "https://i.imgur.com/xFm2co6.png", streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8" },
             { id: "nickelodeon_live_hd", name: "Nickelodeon USA (EN)", shortLabel: "Nickelodeon", badge: "NICKELODEON", group: "Kids & Cartoons", category: "Kids", logo: "/movie_arena_icon.webp", streamUrl: "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8" },
             { id: "bbc_news_world", name: "BBC World News", shortLabel: "BBC World", badge: "BBC", group: "Global News", category: "News", logo: "/movie_arena_icon.webp", streamUrl: "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn%3abbc%3apips%3aservice%3abbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8" },
             { id: "fifa_plus_live", name: "FIFA+ Global Football", shortLabel: "FIFA+ HD", badge: "FIFA+", group: "Sports", category: "Sports", logo: "/movie_arena_icon.webp", streamUrl: "https://95cedebd.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRklGQVBsdXNFbmdsaXNoX0hMUw/playlist.m3u8" }
@@ -13677,29 +13939,40 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               badgeLabel="4K Cinema"
             />
 
-            {/* Quick Movie Category & Genre Filter Chips */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+            {/* Modern Movie Filters: Filter Popup + Top Quick Picks */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <CatalogFilterModal
+                title="Filter Full Movies"
+                options={MOVIE_FILTER_OPTIONS}
+                activeGenre={activeMovieGenre}
+                activeSort={activeMovieSort}
+                isTvMode={isTvModeLayout}
+                accent="cyan"
+                onSelect={(genreId, sortVal) => {
+                  setActiveMovieGenre(genreId);
+                  setActiveMovieSort(sortVal);
+                  setShowAllHomeMovies(true);
+                }}
+                onReset={() => {
+                  setActiveMovieGenre("");
+                  setActiveMovieSort("");
+                }}
+              />
               {[
-                { id: "", label: "All Movies", sort: "" },
-                { id: "black_movies", label: "Black Cinema", sort: "" },
-                { id: "zombie", label: "Zombie & Undead", sort: "" },
-                { id: "", label: "Latest 2025/2026", sort: "latest" },
-                { id: "highschool", label: "High School & Teen", sort: "" },
-                { id: "marvel", label: "Marvel MCU", sort: "" },
-                { id: "dc", label: "DC Universe", sort: "" },
-                { id: "28|878", label: "Sci-Fi & Future", sort: "" },
-                { id: "adventure", label: "Action & Adventure", sort: "" },
-                { id: "27", label: "Horror & Thriller", sort: "" },
-                { id: "35", label: "Comedy", sort: "" },
-                { id: "10749", label: "Romance", sort: "" },
-                { id: "erotic", label: "Mature & Indie", sort: "" },
-                { id: "kingdom", label: "Medieval & Kingdom", sort: "" }
+                { id: "", label: "All Movies", sort: "" as const },
+                { id: "nollywood", label: "Nollywood", sort: "" as const },
+                { id: "black_movies", label: "Black Cinema", sort: "" as const },
+                { id: "", label: "Latest 2025/2026", sort: "latest" as const },
+                { id: "zombie", label: "Zombie", sort: "" as const },
+                { id: "marvel", label: "Marvel", sort: "" as const },
+                { id: "dc", label: "DC", sort: "" as const }
               ].map((pill) => {
                 const isActive = (pill.sort === "latest" && activeMovieSort === "latest") ||
                                  (pill.sort === "" && pill.id === activeMovieGenre && activeMovieSort !== "latest");
                 return (
                   <button
                     key={pill.label}
+                    type="button"
                     onClick={() => {
                       if (pill.sort === "latest") {
                         setActiveMovieSort("latest");
@@ -13708,8 +13981,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                         setActiveMovieGenre(pill.id);
                         setActiveMovieSort("");
                       }
+                      setShowAllHomeMovies(true);
                     }}
-                    className={`px-3.5 py-1.5 rounded-xl font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
+                    className={`min-h-[42px] px-3.5 py-1.5 rounded-xl font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
                       isActive
                         ? "bg-cyan-500 text-slate-950 font-bold"
                         : "bg-[#101826] hover:bg-[#152033] text-slate-300 hover:text-white border border-white/10"
@@ -13927,7 +14201,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 <div className="flex items-center space-x-2">
                   <Filter className="w-4 h-4 text-cyan-400" />
                   <span className="text-xs text-slate-300 font-mono font-bold">
-                    Active Filter: <strong className="text-white uppercase">{activeMovieSort === "latest" ? "Latest 2025/2026 Hits" : activeMovieGenre === "black_movies" ? "Black Movies & Stars" : `Genre (${activeMovieGenre})`}</strong>
+                    Active Filter: <strong className="text-white uppercase">{getActiveFilterLabel(MOVIE_FILTER_OPTIONS, activeMovieGenre, activeMovieSort)}</strong>
                   </span>
                 </div>
                 <button
@@ -13970,8 +14244,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     forceMediaType="movie"
                     actionLabel="View More Movies"
                     onAction={() => {
-                      const target = document.getElementById("full-movies-vault-grid");
-                      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                      setShowAllHomeMovies(true);
+                      if (movies.length <= 24) loadMoreMovies();
+                      setTimeout(() => {
+                        const target = document.getElementById("full-movies-catalog-grid");
+                        if (target) target.scrollIntoView({ behavior: isTvModeLayout ? "auto" : "smooth", block: "start" });
+                      }, 60);
                     }}
                     onSelect={stableSelectMovie}
                     onToggleTrack={stableToggleTrack}
@@ -14014,7 +14292,34 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               </div>
             )}
 
-            {/* Browse All Titles Grid */}
+            {/* Browse All Titles Grid (Direct scroll destination for View More Movies) */}
+            <div id="full-movies-catalog-grid" className="scroll-mt-24 space-y-3">
+              {isDefaultHome && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <div>
+                    <h4 className="text-base sm:text-lg font-black text-white font-display tracking-tight">Full Movies Catalog</h4>
+                    <p className="text-xs text-slate-400">Use Filters to browse Nollywood, Black Cinema, Zombie, Marvel, DC, Horror &amp; more</p>
+                  </div>
+                  <CatalogFilterModal
+                    title="Filter Full Movies"
+                    options={MOVIE_FILTER_OPTIONS}
+                    activeGenre={activeMovieGenre}
+                    activeSort={activeMovieSort}
+                    isTvMode={isTvModeLayout}
+                    accent="cyan"
+                    onSelect={(genreId, sortVal) => {
+                      setActiveMovieGenre(genreId);
+                      setActiveMovieSort(sortVal);
+                      setShowAllHomeMovies(true);
+                    }}
+                    onReset={() => {
+                      setActiveMovieGenre("");
+                      setActiveMovieSort("");
+                    }}
+                  />
+                </div>
+              )}
+            </div>
             {isMoviesLoading ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
                 <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
@@ -14392,6 +14697,25 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               updateEmbedServer={updateEmbedServer}
               vidsrcMeDomainSuffix={vidsrcMeDomainSuffix}
               onCycleVidsrcMeMirror={handleCycleVidsrcMeMirror}
+              remoteFeedRequest={remoteArenaFeedReq}
+              onCastFeedToTv={(feed) => {
+                if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+                  setActivePlayerTitle(feed.name);
+                  sendRemoteAction({
+                    media: {
+                      id: feed.id,
+                      type: feed.channelGroup === "Arena Kids" ? "arena_kids" : "arena_tv",
+                      title: feed.name,
+                      url: feed.streamUrl
+                    },
+                    playbackState: "playing",
+                    currentTime: 0,
+                    command: "media"
+                  });
+                  setCastActiveNotification(`Sent "${feed.name}" to Smart TV`);
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }
+              }}
             />
             <Suspense fallback={<div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-sky-400 mx-auto" /></div>}>
               <ArenaTvShowsCatalog
@@ -14443,6 +14767,25 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               updateEmbedServer={updateEmbedServer}
               vidsrcMeDomainSuffix={vidsrcMeDomainSuffix}
               onCycleVidsrcMeMirror={handleCycleVidsrcMeMirror}
+              remoteFeedRequest={remoteArenaFeedReq}
+              onCastFeedToTv={(feed) => {
+                if (isTvConnected && tvPairCode && connectedTvRole === "remote") {
+                  setActivePlayerTitle(feed.name);
+                  sendRemoteAction({
+                    media: {
+                      id: feed.id,
+                      type: feed.channelGroup === "Arena Kids" ? "arena_kids" : "arena_tv",
+                      title: feed.name,
+                      url: feed.streamUrl
+                    },
+                    playbackState: "playing",
+                    currentTime: 0,
+                    command: "media"
+                  });
+                  setCastActiveNotification(`Sent "${feed.name}" to Smart TV`);
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }
+              }}
             />
             <Suspense fallback={<div className="py-12 text-center"><Loader2 className="w-7 h-7 animate-spin text-sky-400 mx-auto" /></div>}>
               <JKidsShowsCatalog
@@ -15949,109 +16292,73 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <p className="text-xs text-gray-500 font-mono">Auto embedded bypass players</p>
             </div>
 
-            {/* Genre & Sort Filter Row */}
+            {/* Modern TV Series Filters: Filter Popup + Top Quick Picks */}
             {searchQuery.trim() === "" && (
-              <div className="space-y-4 bg-neutral-950/40 p-4 border border-white/5 rounded-2xl">
-                <div className="flex items-center justify-between flex-wrap gap-3">
-                  <div className="flex items-center space-x-2">
-                    <Tv className="w-4 h-4 text-sky-400 animate-pulse" />
-                    <span className="text-xs uppercase font-mono tracking-wider text-gray-300 font-extrabold">
-                      🏷️ Series Explorer & Genres
-                    </span>
-                  </div>
-                  {/* Sorting Toggles */}
-                  <div className="flex items-center space-x-1 bg-black/40 border border-white/5 p-0.5 rounded-lg text-[10px]">
+              <div className="flex flex-wrap items-center gap-2 bg-neutral-950/40 p-3 sm:p-4 border border-white/10 rounded-2xl">
+                <CatalogFilterModal
+                  title="Filter Full TV Series"
+                  options={TV_FILTER_OPTIONS}
+                  activeGenre={activeTvGenre}
+                  activeSort={activeTvSort}
+                  isTvMode={isTvModeLayout}
+                  accent="sky"
+                  onSelect={(genreId, sortVal) => {
+                    setActiveTvGenre(genreId);
+                    setActiveTvSort(sortVal);
+                  }}
+                  onReset={() => {
+                    setActiveTvGenre("");
+                    setActiveTvSort("");
+                  }}
+                />
+                {[
+                  { id: "", label: "All Series", sort: "" as const },
+                  { id: "nollywood", label: "Nollywood", sort: "" as const },
+                  { id: "black_shows", label: "Black Series", sort: "" as const },
+                  { id: "", label: "Latest 2025/2026", sort: "latest" as const },
+                  { id: "zombie", label: "Zombie", sort: "" as const },
+                  { id: "highschool", label: "High School", sort: "" as const },
+                  { id: "marvel", label: "Marvel", sort: "" as const },
+                  { id: "dc", label: "DC", sort: "" as const }
+                ].map((pill) => {
+                  const isSelected =
+                    (pill.sort === "latest" && activeTvSort === "latest") ||
+                    (pill.sort === "" && activeTvSort !== "latest" && activeTvGenre === pill.id);
+                  return (
                     <button
-                      onClick={() => { setActiveTvSort(""); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "" ? "bg-sky-500 text-black shadow" : "text-gray-300 hover:text-white"}`}
+                      key={`tv-pill-${pill.label}`}
+                      type="button"
+                      onClick={() => {
+                        if (pill.sort === "latest") {
+                          setActiveTvSort("latest");
+                          setActiveTvGenre("");
+                        } else {
+                          setActiveTvGenre(pill.id);
+                          setActiveTvSort("");
+                        }
+                      }}
+                      className={`min-h-[42px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 border ${
+                        isSelected
+                          ? "bg-sky-500 text-slate-950 border-sky-400 font-extrabold"
+                          : "bg-[#101826] border-white/10 text-slate-300 hover:text-white hover:border-sky-500/40"
+                      }`}
                     >
-                      🔥 Popular Trending Series
+                      {pill.label}
                     </button>
-                    <button
-                      onClick={() => { setActiveTvSort("latest"); }}
-                      className={`px-3 py-1 rounded-md transition-all cursor-pointer font-bold ${activeTvSort === "latest" ? "bg-sky-500 text-black shadow" : "text-gray-300 hover:text-white"}`}
-                    >
-                      ⚡ Latest 2025/2026 Series
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
-                  <div className="flex items-center space-x-2">
-                    <Filter className="w-4 h-4 text-sky-400 animate-pulse" />
-                    <span className="text-xs font-mono font-extrabold text-gray-200 uppercase tracking-wider">
-                      Filter Series Genre:
-                    </span>
-                  </div>
-
-                  <div className="flex-1 min-w-[220px] max-w-md">
-                    <Modern3DDropdown
-                      id="tv-genre-dropdown"
-                      label="📺 TV Series Genre Filter"
-                      value={activeTvGenre}
-                      theme="blue"
-                      triggerIcon={<Filter className="w-4 h-4 text-sky-400" />}
-                      onChange={(val) => setActiveTvGenre(val)}
-                      options={[
-                        { value: "", label: "All TV Series", icon: "📺", badge: "Default", description: "All popular series & shows" },
-                        { value: "black_shows", label: "Black TV Series & Stars", icon: "✨", badge: "Black Stars", description: "Tyler Perry series, Power, Empire & Bel-Air" },
-                        { value: "highschool", label: "High School & Teen Shows", icon: "🎒", badge: "Teen", description: "Campus drama & high school series" },
-                        { value: "zombie", label: "Zombie & Outbreak Series", icon: "🧟‍♂️", badge: "Horror", description: "Apocalypse & infected outbreak" },
-                        { value: "kingdom", label: "Kingdom & Fantasy Thrones", icon: "👑", badge: "Fantasy", description: "Castles, dragons & dynastic wars" },
-                        { value: "marvel", label: "Marvel Series Universe", icon: "🦸‍♂️", badge: "MCU", description: "Loki, Daredevil, WandaVision" },
-                        { value: "dc", label: "DC Extended Series", icon: "🦇", badge: "DC", description: "Gotham, Peacemaker, The Penguin" },
-                        { value: "warner", label: "Warner Bros & HBO Originals", icon: "🎬", badge: "HBO", description: "House of the Dragon, Succession, Last of Us" },
-                        { value: "erotic", label: "Erotic & Mature Series", icon: "💋", badge: "18+", description: "Sensual drama & mature storylines" },
-                        { value: "adventure", label: "Action & Adventure", icon: "⚔️", badge: "Action", description: "Fast-paced thriller & explosive action" },
-                        { value: "10759|10765", label: "Sci-Fi & Action Series", icon: "🚀", badge: "Sci-Fi", description: "Futuristic tech & extraterrestrial worlds" },
-                        { value: "35", label: "Sitcoms & Comedy", icon: "😂", badge: "Comedy", description: "Hilarious sitcoms & laugh tracks" },
-                        { value: "18", label: "Drama & Suspense", icon: "🎭", badge: "Drama", description: "Character-driven gripping narratives" },
-                        { value: "10765|9648", label: "Horror & Supernatural", icon: "👻", badge: "Spooky", description: "Ghosts, demons & paranormal series" },
-                        { value: "10766|18", label: "Romance Series", icon: "❤️", badge: "Romance", description: "Heartfelt romances & love triangles" },
-                        { value: "9648|80", label: "Crime & Mystery Thrillers", icon: "🔍", badge: "Crime", description: "Detectives, heists & investigations" }
-                      ]}
-                    />
-                  </div>
-
-                  {activeTvGenre && (
-                    <button
-                      onClick={() => setActiveTvGenre("")}
-                      className="px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer"
-                    >
-                      <span>Clear Filter ×</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* TV Quick Genre Pills */}
-                <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none pt-1">
-                  {[
-                    { id: "", label: "All Series", icon: "📺" },
-                    { id: "black_shows", label: "Black Series ✨", icon: "✨" },
-                    { id: "highschool", label: "High School & Teen", icon: "🎒" },
-                    { id: "kingdom", label: "Kingdoms", icon: "👑" },
-                    { id: "marvel", label: "Marvel Series", icon: "🦸‍♂️" },
-                    { id: "35", label: "Comedy / Sitcoms", icon: "😂" },
-                    { id: "10765|9648", label: "Horror / Sci-Fi", icon: "👻" },
-                    { id: "18", label: "Drama", icon: "🎭" }
-                  ].map((pill) => {
-                    const isSelected = activeTvGenre === pill.id;
-                    return (
-                      <button
-                        key={`tv-pill-${pill.id || "all"}`}
-                        onClick={() => setActiveTvGenre(pill.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 border flex items-center space-x-1.5 ${
-                          isSelected
-                            ? "bg-sky-500 text-black border-sky-400/40 font-extrabold shadow-md shadow-sky-500/20 scale-[1.02]"
-                            : "bg-black/60 border-white/10 text-gray-300 hover:text-white hover:border-sky-500/30"
-                        }`}
-                      >
-                        <span>{pill.icon}</span>
-                        <span>{pill.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                  );
+                })}
+                {(activeTvGenre || activeTvSort === "latest") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTvGenre("");
+                      setActiveTvSort("");
+                    }}
+                    className="min-h-[42px] px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold transition-colors cursor-pointer ml-auto"
+                  >
+                    Reset ×
+                  </button>
+                )}
               </div>
             )}
 
@@ -22156,6 +22463,41 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
               <button
                 type="button"
                 onClick={() => {
+                  sendRemoteAction({ command: "fullscreen_enter" });
+                  setCastActiveNotification("Entered Full Screen on TV");
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }}
+                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-sky-300 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
+                title="Enter Full Screen on TV"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sendRemoteAction({ command: "fullscreen_exit" });
+                  setCastActiveNotification("Exited Full Screen on TV");
+                  setTimeout(() => setCastActiveNotification(""), 3000);
+                }}
+                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
+                title="Exit Full Screen on TV"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsVoiceCallOpen(true)}
+                className="w-8 h-8 rounded-full bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 flex items-center justify-center active:scale-95 transition-all outline-none cursor-pointer"
+                title="Talk to AI to control TV"
+              >
+                <Mic className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   sendRemoteAction({ playbackState: "playing", currentTime: 0, command: "reload" });
                   setCastActiveNotification("Sent Instant Reload Signal to Smart TV!");
                   setTimeout(() => setCastActiveNotification(""), 3000);
@@ -22662,6 +23004,115 @@ If you are looking for an exceptionally dedicated, highly versatile, and meticul
             onAddChannel={handleAddChannel}
             onRemoveChannel={handleRemoveChannel}
             siteFeatures={siteFeatures}
+            isTvRemoteActive={Boolean(isTvConnected && tvPairCode && connectedTvRole === "remote")}
+            onTvVoiceCommand={(spoken) => {
+              const lower = spoken.toLowerCase().trim();
+              const isRemote = Boolean(isTvConnected && tvPairCode && connectedTvRole === "remote");
+              const sendTab = (tab: string, label: string) => {
+                if (isRemote) {
+                  sendRemoteAction({ command: "tab", targetTab: tab });
+                  return { handled: true, reply: `Opening ${label} on your TV.` };
+                }
+                switchTabWithAnimation(tab);
+                return { handled: true, reply: `Opening ${label}.`, closeModal: true };
+              };
+              if (/(exit|leave|close|quit)\s+full\s*screen/i.test(lower)) {
+                if (isRemote) {
+                  sendRemoteAction({ command: "fullscreen_exit" });
+                  return { handled: true, reply: "Exited full screen on your TV." };
+                }
+                setIsWebFullscreen(false);
+                void exitAnyFullscreen();
+                return { handled: true, reply: "Exited full screen." };
+              }
+              if (/(enter|go|make|open|put).*full\s*screen|\bfull\s*screen\b/i.test(lower)) {
+                if (isRemote) {
+                  sendRemoteAction({ command: "fullscreen_enter" });
+                  return { handled: true, reply: "Full screen enabled on your TV." };
+                }
+                handleFullscreenToggle();
+                return { handled: true, reply: "Full screen enabled.", closeModal: true };
+              }
+              if (/\b(next\s+channel|channel\s+up)\b/i.test(lower)) {
+                if (isRemote) {
+                  sendRemoteAction({ command: "ch_next" });
+                  return { handled: true, reply: "Switched TV to the next live channel." };
+                }
+                return null;
+              }
+              if (/\b(previous\s+channel|prev\s+channel|channel\s+down)\b/i.test(lower)) {
+                if (isRemote) {
+                  sendRemoteAction({ command: "ch_prev" });
+                  return { handled: true, reply: "Switched TV to the previous live channel." };
+                }
+                return null;
+              }
+              if (isRemote && /\b(pause|freeze)\b/i.test(lower) && lower.split(" ").length <= 4) {
+                setIsPlaying(false);
+                sendRemoteAction({ playbackState: "paused", command: "pause" });
+                return { handled: true, reply: "Paused on your TV." };
+              }
+              if (isRemote && /\b(resume|unpause)\b/i.test(lower) && lower.split(" ").length <= 4) {
+                setIsPlaying(true);
+                sendRemoteAction({ playbackState: "playing", command: "play" });
+                return { handled: true, reply: "Resumed playback on your TV." };
+              }
+              if (isRemote && /\b(stop\s+tv|stop\s+playing|stop\s+playback)\b/i.test(lower)) {
+                setPlayerType(null);
+                setActivePlayerUrl("");
+                setIsPlaying(false);
+                sendRemoteAction({ media: null, playbackState: "paused", currentTime: 0, command: "stop" });
+                return { handled: true, reply: "Stopped playback on your TV." };
+              }
+              if (/\b(wildlife|nature|safari)\b/i.test(lower) && /(open|go|show|switch|watch|tv)/i.test(lower)) {
+                return sendTab("wildlife", "Wildlife Documentaries");
+              }
+              if (/\b(football|soccer|sports?\s*center)\b/i.test(lower) && /(open|go|show|switch|watch|tv)/i.test(lower)) {
+                return sendTab("football_center", "Football Center");
+              }
+              if (/\b(live\s*tv|live\s*channels?)\b/i.test(lower) && /(open|go|show|switch|watch|tv)/i.test(lower)) {
+                return sendTab("channels", "Live TV Channels");
+              }
+              if (/\b(arena\s*kids|kids\s*tv|nick\s*jr)\b/i.test(lower) && /(open|go|show|switch|watch|tv)/i.test(lower)) {
+                return sendTab("j_kids", "Arena Kids");
+              }
+              if (/\b(nickelodeon|nick\b|arena\s*tv)\b/i.test(lower) && /(open|go|show|switch|watch|play|put|tv)/i.test(lower)) {
+                if (isRemote) {
+                  const feedUrl = lower.includes("jr")
+                    ? "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8"
+                    : lower.includes("spongebob")
+                      ? "https://jmp2.uk/plu-63f87d057533d80008ab9549.m3u8"
+                      : "https://jmp2.uk/plu-5ca673e0d0bd6c2689c94ce3.m3u8";
+                  const feedId = lower.includes("jr") ? "nick_jr_live" : lower.includes("spongebob") ? "spongebob_en_live" : "nickelodeon_live_hd";
+                  const feedName = lower.includes("jr") ? "Nick Jr. USA" : lower.includes("spongebob") ? "SpongeBob SquarePants" : "Nickelodeon USA";
+                  sendRemoteAction({
+                    media: { id: feedId, type: "arena_tv", title: feedName, url: feedUrl },
+                    playbackState: "playing",
+                    currentTime: 0,
+                    command: "media"
+                  });
+                  return { handled: true, reply: `Playing ${feedName} on your TV.` };
+                }
+                return sendTab("arena_tv", "Arena TV");
+              }
+              // Match any named Live TV channel (e.g. "play Inooro TV", "switch to BBC News", "watch K24")
+              const chanMatch = iptvChannelsRef.current.find((c: any) => {
+                const nm = String(c?.name || "").toLowerCase();
+                if (!nm) return false;
+                const core = nm.replace(/\(.*?\)/g, "").replace(/\b(live|hd|tv|kenya|direct|1080p|720p)\b/g, "").trim();
+                return core.length >= 3 && lower.includes(core);
+              });
+              if (chanMatch && /(play|watch|switch|put|open)/i.test(lower)) {
+                handleSelectLiveChannel(chanMatch, !isRemote);
+                if (!isRemote) switchTabWithAnimation("channels");
+                return {
+                  handled: true,
+                  reply: isRemote ? `Playing ${chanMatch.name} on your TV.` : `Playing ${chanMatch.name}.`,
+                  closeModal: !isRemote
+                };
+              }
+              return null;
+            }}
           />
         </Suspense>
       )}

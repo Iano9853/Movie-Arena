@@ -41,6 +41,8 @@ interface SuperAiVoiceModalProps {
   siteFeatures?: any;
   currentEmbedServer?: string;
   activePlayerTitle?: string;
+  isTvRemoteActive?: boolean;
+  onTvVoiceCommand?: (text: string) => { handled: boolean; reply?: string; closeModal?: boolean } | null;
 }
 
 interface VoiceTurn {
@@ -107,7 +109,9 @@ export default function SuperAiVoiceModal({
   onFixStream,
   onToggleFeature,
   onAddChannel,
-  siteFeatures
+  siteFeatures,
+  isTvRemoteActive = false,
+  onTvVoiceCommand
 }: SuperAiVoiceModalProps) {
   const [conversationState, setConversationState] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
   const [userTranscript, setUserTranscript] = useState("");
@@ -469,6 +473,42 @@ export default function SuperAiVoiceModal({
         return;
       }
 
+      // Intercept instant TV Remote & player control commands BEFORE cloud auth check so paired users get zero-latency control
+      if (onTvVoiceCommand) {
+        const quickResult = onTvVoiceCommand(text);
+        if (quickResult && quickResult.handled) {
+          const quickReply = quickResult.reply || (isTvRemoteActive ? "Done! Sent that command to your TV." : "Done!");
+          playAudioTone("action");
+          setAiSpokenText(quickReply);
+          setTurns((prev) => [
+            ...prev,
+            {
+              role: "assistant",
+              text: quickReply,
+              time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            }
+          ]);
+          if (quickResult.closeModal) {
+            const safety = setTimeout(() => {
+              if (isComponentActiveRef.current) onClose();
+            }, 1800);
+            speakText(quickReply, () => {
+              clearTimeout(safety);
+              if (isComponentActiveRef.current) onClose();
+            });
+          } else {
+            speakText(quickReply, () => {
+              if (isComponentActiveRef.current && isHandsFree && !isMicMuted) {
+                setTimeout(() => {
+                  if (isComponentActiveRef.current) startListening();
+                }, 300);
+              }
+            });
+          }
+          return;
+        }
+      }
+
       // Query Gemini Voice Chat API (wait for auth hydration to avoid early 401s)
       const idToken = await getValidIdToken(auth);
       if (!idToken && !executiveToken) {
@@ -477,6 +517,7 @@ export default function SuperAiVoiceModal({
         setTurns(prev => [...prev, { role: "assistant", text: guestReply, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }]);
         return;
       }
+
       const res = await fetch("/api/ai/voice-chat", {
         method: "POST",
         headers: { 

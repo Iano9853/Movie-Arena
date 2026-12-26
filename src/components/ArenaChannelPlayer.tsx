@@ -43,6 +43,8 @@ interface ArenaChannelPlayerProps {
   updateEmbedServer?: (server: string) => void;
   vidsrcMeDomainSuffix?: string;
   onCycleVidsrcMeMirror?: () => void;
+  onCastFeedToTv?: (feed: { id: string; name: string; streamUrl: string; channelGroup: "Arena TV" | "Arena Kids" }) => void;
+  remoteFeedRequest?: { id?: string; url?: string; name?: string; seq: number } | null;
 }
 
 interface ResolvedEpisodeMeta {
@@ -57,7 +59,9 @@ export default function ArenaChannelPlayer({
   initialChannel,
   currentEmbedServer,
   getEmbedIframeUrl,
-  updateEmbedServer
+  updateEmbedServer,
+  onCastFeedToTv,
+  remoteFeedRequest
 }: ArenaChannelPlayerProps) {
   const [activeChannel, setActiveChannel] = useState<"Arena TV" | "Arena Kids">(initialChannel || "Arena TV");
   const insideSandboxedHost = isInsideIframe();
@@ -131,7 +135,8 @@ export default function ArenaChannelPlayer({
   );
 
   const isTvDeviceEnv = typeof window !== "undefined" && (isSmartTvBrowser() || isTvModeRequestedInUrl());
-  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(() => isTvDeviceEnv);
+  // Prefer HLS.js first on Smart TVs because Pluto/Amagi v5 demuxed Nick/Kids streams break on native TV <video> decoders
+  const [preferNativeHls, setPreferNativeHls] = useState<boolean>(false);
   const decoderFlipTriedRef = useRef<boolean>(false);
   const videoContainerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -146,6 +151,8 @@ export default function ArenaChannelPlayer({
     setSelectedLiveFeed(feeds[0]);
     setUseProxyMirror(shouldAutoProxyArenaFeed(feeds[0]?.streamUrl || ""));
     failedFeedsRef.current.clear();
+    decoderFlipTriedRef.current = false;
+    triedProxyFlipRef.current = false;
     setHlsError(null);
 
     const fresh = getLivePlaylistItem(activeChannel);
@@ -157,6 +164,41 @@ export default function ArenaChannelPlayer({
     setEpisodeElapsedSeconds(0);
     setReloadNonce((n) => n + 1);
   }, [activeChannel]);
+
+  // Apply remote phone-to-TV feed switch (Nickelodeon, Nick Jr., SpongeBob, Kids, etc.)
+  useEffect(() => {
+    if (!remoteFeedRequest || (!remoteFeedRequest.id && !remoteFeedRequest.url)) return;
+    const allFeeds = [...ARENA_TV_LIVE_HLS_FEEDS, ...ARENA_KIDS_LIVE_HLS_FEEDS];
+    const matched = allFeeds.find(
+      (f) =>
+        (remoteFeedRequest.id && f.id === remoteFeedRequest.id) ||
+        (remoteFeedRequest.url && f.streamUrl === remoteFeedRequest.url)
+    );
+    const targetFeed: KidsLiveStreamFeed | null =
+      matched ||
+      (remoteFeedRequest.url
+        ? {
+            id: remoteFeedRequest.id || `remote_${remoteFeedRequest.seq}`,
+            name: remoteFeedRequest.name || "Live Channel",
+            badge: "REMOTE TV",
+            streamUrl: remoteFeedRequest.url
+          }
+        : null);
+    if (!targetFeed) return;
+    autoFailoverCountRef.current = 0;
+    triedProxyFlipRef.current = false;
+    decoderFlipTriedRef.current = false;
+    setBroadcastMode("live_hls");
+    setUseProxyMirror(shouldAutoProxyArenaFeed(targetFeed.streamUrl));
+    setPreferNativeHls(false);
+    setIsLiveArmed(true);
+    setSelectedLiveFeed(targetFeed);
+    setHlsError(null);
+    setReloadNonce((n) => n + 1);
+    setTimeout(() => {
+      videoContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  }, [remoteFeedRequest?.seq]);
 
   const activeSlot = liveData.playlist[selectedSlotIndex] || liveData.activeItem;
   const tmdbId = activeSlot.tmdbId;
@@ -940,10 +982,18 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
+                      decoderFlipTriedRef.current = false;
+                      setPreferNativeHls(false);
                       setUseProxyMirror(shouldAutoProxyArenaFeed(feed.streamUrl));
                       setIsLiveArmed(true);
                       setSelectedLiveFeed(feed);
                       setHlsError(null);
+                      onCastFeedToTv?.({
+                        id: feed.id,
+                        name: feed.name,
+                        streamUrl: feed.streamUrl,
+                        channelGroup: activeChannel
+                      });
                     }}
                     className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer touch-manipulation shrink-0 flex items-center gap-1.5 ${
                       active
@@ -999,13 +1049,21 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
+                      decoderFlipTriedRef.current = false;
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const prevIdx = idx <= 0 ? activeFeedList.length - 1 : idx - 1;
                       const nextFeed = activeFeedList[prevIdx];
+                      setPreferNativeHls(false);
                       setUseProxyMirror(shouldAutoProxyArenaFeed(nextFeed.streamUrl));
                       setIsLiveArmed(true);
                       setSelectedLiveFeed(nextFeed);
                       setHlsError(null);
+                      onCastFeedToTv?.({
+                        id: nextFeed.id,
+                        name: nextFeed.name,
+                        streamUrl: nextFeed.streamUrl,
+                        channelGroup: activeChannel
+                      });
                     }}
                     className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center gap-1 cursor-pointer touch-manipulation"
                     aria-label="Previous Live Feed"
@@ -1018,13 +1076,21 @@ export default function ArenaChannelPlayer({
                     onClick={() => {
                       autoFailoverCountRef.current = 0;
                       triedProxyFlipRef.current = false;
+                      decoderFlipTriedRef.current = false;
                       const idx = activeFeedList.findIndex((f) => f.id === selectedLiveFeed.id);
                       const nextIdx = (idx + 1) % activeFeedList.length;
                       const nextFeed = activeFeedList[nextIdx];
+                      setPreferNativeHls(false);
                       setUseProxyMirror(shouldAutoProxyArenaFeed(nextFeed.streamUrl));
                       setIsLiveArmed(true);
                       setSelectedLiveFeed(nextFeed);
                       setHlsError(null);
+                      onCastFeedToTv?.({
+                        id: nextFeed.id,
+                        name: nextFeed.name,
+                        streamUrl: nextFeed.streamUrl,
+                        channelGroup: activeChannel
+                      });
                     }}
                     className={`min-h-[34px] px-2.5 py-1 rounded-lg font-black flex items-center gap-1 cursor-pointer touch-manipulation ${
                       isKidsChannel ? "bg-sky-500 text-black" : "bg-sky-500 text-black"

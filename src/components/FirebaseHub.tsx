@@ -115,10 +115,35 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
     }
   };
 
+  const coupledRoomUnsubRef = React.useRef<(() => void) | null>(null);
+
+  const attachCoupledRoomListener = (roomId: string, onError: (err: any) => void) => {
+    if (coupledRoomUnsubRef.current) {
+      try { coupledRoomUnsubRef.current(); } catch {}
+      coupledRoomUnsubRef.current = null;
+    }
+    coupledRoomUnsubRef.current = onSnapshot(doc(db, "rooms", roomId), (snap) => {
+      if (snap.exists()) {
+        const currentRoomState = { id: snap.id, ...snap.data() } as CouplingRoom;
+        setActiveRoom(currentRoomState);
+      }
+    }, onError);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (coupledRoomUnsubRef.current) {
+        try { coupledRoomUnsubRef.current(); } catch {}
+        coupledRoomUnsubRef.current = null;
+      }
+    };
+  }, []);
+
   const handleAutoJoinRoom = async (roomId: string) => {
     if (!roomId || !roomId.trim()) return;
+    const cleanRoomId = roomId.trim();
     try {
-      const dSnap = await getDoc(doc(db, "rooms", roomId.trim()));
+      const dSnap = await getDoc(doc(db, "rooms", cleanRoomId));
       if (dSnap.exists()) {
         const roomData = dSnap.data() as CouplingRoom;
         const updatedMembers = [...(roomData.members || [])];
@@ -126,17 +151,12 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
         if (!updatedMembers.includes(userEmail)) {
           updatedMembers.push(userEmail);
         }
-        await updateDoc(doc(db, "rooms", roomId.trim()), { members: updatedMembers });
-        
-        onSnapshot(doc(db, "rooms", roomId.trim()), (snap) => {
-          if (snap.exists()) {
-            const currentRoomState = { id: snap.id, ...snap.data() } as CouplingRoom;
-            setActiveRoom(currentRoomState);
-          }
-        }, (err) => {
+        await updateDoc(doc(db, "rooms", cleanRoomId), { members: updatedMembers });
+
+        attachCoupledRoomListener(cleanRoomId, (err) => {
           console.error("Coupled room snapshot error:", err);
         });
-        
+
         // Remove room query parameter to clean up browser address bar
         window.history.replaceState({}, document.title, window.location.pathname);
       }
@@ -171,6 +191,7 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
   const [confirmBackupZip, setConfirmBackupZip] = useState(false);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [adminUsersError, setAdminUsersError] = useState<string | null>(null);
 
   // Current logged in user profile sync listener
   useEffect(() => {
@@ -311,9 +332,10 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
     return () => clearInterval(interval);
   }, [user]);
 
-  // Load Admin/Staff lists with robust error handlers
+  // Load Admin/Staff lists with robust error handlers (keyed on uid/role so 60s heartbeat updates do not re-subscribe collections)
   useEffect(() => {
     if (profile?.role === "admin") {
+      setAdminUsersError(null);
       const unsubUsers = onSnapshot(collection(db, "users"), (snap) => {
         const list: UserProfile[] = [];
         let employees = 0;
@@ -324,8 +346,10 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
         });
         setAdminUsers(list);
         setEmployeeCount(employees);
+        setAdminUsersError(null);
       }, (err) => {
         logFirestoreError(err, OperationType.LIST, "users");
+        setAdminUsersError("Unable to load registered users. Confirm you are signed in with a verified admin email.");
       });
 
       const unsubPayments = onSnapshot(collection(db, "payments"), (snap) => {
@@ -349,7 +373,7 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
         unsubPayments();
         unsubTickets();
       };
-    } else if (profile?.role === "employee") {
+    } else if (profile?.role === "employee" && profile?.uid) {
       // Employees sync support tickets assigned to them with robust error handler
       const unsubEmpTickets = onSnapshot(
         query(collection(db, "support"), where("assignedToUid", "==", profile.uid)),
@@ -364,7 +388,7 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
       );
       return () => unsubEmpTickets();
     }
-  }, [profile]);
+  }, [profile?.uid, profile?.role]);
 
   // Handle User Registration -> Email Verification Mandatory
   const handleRegister = async (e: React.FormEvent) => {
@@ -629,12 +653,7 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
         await updateDoc(doc(db, "rooms", joiningRoomId.trim()), { members: updatedMembers });
         
         // Setup Firestore listener to update playing screen on deviation
-        onSnapshot(doc(db, "rooms", joiningRoomId.trim()), (snap) => {
-          if (snap.exists()) {
-            const currentRoomState = { id: snap.id, ...snap.data() } as CouplingRoom;
-            setActiveRoom(currentRoomState);
-          }
-        }, (err) => {
+        attachCoupledRoomListener(joiningRoomId.trim(), (err) => {
           logFirestoreError(err, OperationType.GET, `rooms/${joiningRoomId.trim()}`);
         });
         setSuccessMsg(`Successfully connected to ${roomData.hostName}'s Coupled Room!`);
@@ -647,6 +666,10 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
   };
 
   const handleLeaveRoom = () => {
+    if (coupledRoomUnsubRef.current) {
+      try { coupledRoomUnsubRef.current(); } catch {}
+      coupledRoomUnsubRef.current = null;
+    }
     setActiveRoom(null);
   };
 
@@ -1513,7 +1536,7 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
                     if (!u.lastActiveAt) return false;
                     const diff = (Date.now() - new Date(u.lastActiveAt).getTime()) / 60000;
                     return diff <= 5;
-                  }).length || 1}
+                  }).length}
                 </span>
                 <span className="text-gray-500 text-xs ml-1.5">active now</span>
               </div>
@@ -1597,7 +1620,9 @@ export default function FirebaseHub({ onPlaySong, moviesList, onProfileSync, sho
                     );
                   })}
                   {adminUsers.length === 0 && (
-                    <p className="text-center text-xs text-gray-600 py-6">No users found in database.</p>
+                    <p className={`text-center text-xs py-6 ${adminUsersError ? "text-rose-400" : "text-gray-500"}`}>
+                      {adminUsersError || "No user profile records returned yet. Auth-only signups without a profile doc appear in Firebase Console."}
+                    </p>
                   )}
                 </div>
               </div>

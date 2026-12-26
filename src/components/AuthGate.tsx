@@ -21,8 +21,7 @@ import {
   Download,
   Clock,
   Send,
-  Smartphone,
-  Cake
+  Smartphone
 } from "lucide-react";
 import { auth, db, googleProvider } from "../lib/firebase";
 import { 
@@ -58,7 +57,6 @@ interface AuthGateProps {
   onAuthenticated: (user: any, profile: any) => void;
   onInstallApp?: (e?: React.MouseEvent) => void;
   isPwaStandalone?: boolean;
-  onOpenBirthdayTribute?: () => void;
   onPromoTrigger?: (context: "signup" | "login") => void;
   onEnterTvMode?: () => void;
 }
@@ -72,7 +70,7 @@ const AVATARS = [
   { id: "toon_hero", emoji: "🎨", label: "Toon Master", bg: "from-sky-500 to-sky-500" },
 ];
 
-export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone, onOpenBirthdayTribute, onPromoTrigger, onEnterTvMode }: AuthGateProps) {
+export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalone, onPromoTrigger, onEnterTvMode }: AuthGateProps) {
   // Modes: 'signup' (Create Account), 'login' (Sign In), 'forgot' (Reset Password), 'signup_celebration' (3D Ticket), 'verify_pending' (Verify Email Screen)
   const [authMode, setAuthMode] = useState<"signup" | "login" | "forgot" | "signup_celebration" | "verify_pending">("signup");
   
@@ -641,8 +639,8 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
         {/* Elegant Slate-Navy Cinema Card Frame */}
         <div className="relative rounded-3xl bg-[#101826] border border-white/10 p-6 sm:p-8 shadow-2xl overflow-hidden">
           
-          {/* Quick Top Action Strip: Smart TV Mode + Install App + Birthday Tribute */}
-          {(onInstallApp || onOpenBirthdayTribute || onEnterTvMode) && (
+          {/* Quick Top Action Strip: Smart TV Mode + Install App */}
+          {(onInstallApp || onEnterTvMode) && (
             <div className="flex flex-col gap-3 pb-4 mb-5 border-b border-white/10">
               {onEnterTvMode && (
                 <button
@@ -677,18 +675,6 @@ export default function AuthGate({ onAuthenticated, onInstallApp, isPwaStandalon
                       <Smartphone className="w-4 h-4 shrink-0" />
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>{isPwaStandalone ? "App Installed" : "Install App"}</span>
-                    </button>
-                  )}
-                  {onOpenBirthdayTribute && (
-                    <button
-                      id="authgate-birthday-tribute-btn"
-                      type="button"
-                      onClick={onOpenBirthdayTribute}
-                      className="min-h-[40px] p-2 rounded-xl bg-gradient-to-br from-sky-500/20 to-sky-500/20 hover:from-sky-500/35 hover:to-sky-500/35 border border-sky-400/40 text-sky-300 hover:text-sky-200 flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 shadow-md"
-                      title="Happy Birthday Alphonsa Nthenya (Nov 25)"
-                      aria-label="Open Birthday Shoutout for Alphonsa Nthenya"
-                    >
-                      <Cake className="w-4 h-4" />
                     </button>
                   )}
                 </div>

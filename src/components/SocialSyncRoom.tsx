@@ -81,7 +81,154 @@ interface SyncRoomProps {
   onConnectTvCode?: (code: string) => void;
   onOpenTvGuide?: () => void;
   onPlaybackStateChange?: (isWatching: boolean) => void;
+  isTvMode?: boolean;
+  isTvRemoteActive?: boolean;
+  tvPairCode?: string;
+  liveChannels?: any[];
+  remotePartyRequest?: { code: string; seq: number } | null;
+  remoteChatMessage?: { id: string; sender: string; message: string; ts: number } | null;
+  onSendTvPartyCommand?: (payload: {
+    command: "watch_party" | "room_chat";
+    watchPartyCode?: string;
+    chatMessage?: { sender: string; message: string };
+    media?: { id: string; type: string; title: string } | null;
+  }) => void;
 }
+
+type PartyPickerTab = "movies" | "cartoons" | "live" | "football" | "wildlife";
+
+function extractYoutubeEmbedUrl(raw: string): string | null {
+  if (!raw) return null;
+  if (/youtube(-nocookie)?\.com\/embed\//i.test(raw)) {
+    return raw.includes("autoplay=") ? raw : `${raw}${raw.includes("?") ? "&" : "?"}autoplay=1&playsinline=1&rel=0`;
+  }
+  const m = raw.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,15})/i);
+  if (m?.[1]) return `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&playsinline=1&rel=0`;
+  return null;
+}
+
+const WatchPartyLivePlayer = ({
+  url,
+  title,
+  isTvMode = false
+}: {
+  url: string;
+  title: string;
+  isTvMode?: boolean;
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [useProxy, setUseProxy] = useState(isTvMode);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const ytEmbed = extractYoutubeEmbedUrl(url);
+  const isDirectVideo = /\.(mp4|webm)(\?|$)/i.test(url);
+
+  useEffect(() => {
+    setUseProxy(isTvMode);
+    setPlayerError(null);
+  }, [url, isTvMode]);
+
+  useEffect(() => {
+    if (!url || ytEmbed || isDirectVideo) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    let destroyed = false;
+    let hlsInstance: any = null;
+    const srcUrl = useProxy
+      ? `/api/proxy-m3u8?${isTvMode ? "tv=1&" : ""}url=${encodeURIComponent(url)}`
+      : url;
+
+    const startPlayback = async () => {
+      try {
+        const mod = await import("hls.js");
+        const Hls = mod.default;
+        if (destroyed || !videoRef.current) return;
+        if (Hls && Hls.isSupported()) {
+          hlsInstance = new Hls({
+            enableWorker: !isTvMode,
+            lowLatencyMode: false,
+            backBufferLength: isTvMode ? 10 : 25,
+            maxBufferLength: isTvMode ? 18 : 30
+          });
+          hlsInstance.loadSource(srcUrl);
+          hlsInstance.attachMedia(videoRef.current);
+          hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+            videoRef.current?.play().catch(() => {});
+          });
+          hlsInstance.on(Hls.Events.ERROR, (_e: any, data: any) => {
+            if (!data?.fatal || destroyed) return;
+            if (!useProxy) {
+              setUseProxy(true);
+            } else if (videoRef.current?.canPlayType("application/vnd.apple.mpegurl")) {
+              hlsInstance?.destroy();
+              videoRef.current.src = srcUrl;
+              videoRef.current.play().catch(() => {});
+            } else {
+              setPlayerError("Live stream paused or unavailable. Try reloading or picking another channel.");
+            }
+          });
+        } else if (videoRef.current.canPlayType("application/vnd.apple.mpegurl")) {
+          videoRef.current.src = srcUrl;
+          videoRef.current.play().catch(() => {});
+        } else {
+          setPlayerError("This browser does not support HLS live playback.");
+        }
+      } catch {
+        if (!destroyed && !useProxy) setUseProxy(true);
+        else if (!destroyed) setPlayerError("Could not start live stream player.");
+      }
+    };
+
+    void startPlayback();
+    return () => {
+      destroyed = true;
+      try { hlsInstance?.destroy(); } catch {}
+    };
+  }, [url, ytEmbed, isDirectVideo, useProxy, isTvMode]);
+
+  if (ytEmbed) {
+    return (
+      <iframe
+        key={`wp-yt-${ytEmbed}`}
+        src={ytEmbed}
+        className="w-full h-full border-0"
+        allowFullScreen
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        title={title}
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+    );
+  }
+
+  if (playerError) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] p-6 text-center gap-3">
+        <p className="text-sm font-bold text-white">{playerError}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setPlayerError(null);
+            setUseProxy((v) => !v);
+          }}
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-sky-500 text-slate-950 font-bold text-xs cursor-pointer"
+        >
+          Retry Stream ({useProxy ? "Direct" : "TV Proxy"})
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <video
+      ref={videoRef}
+      src={isDirectVideo ? url : undefined}
+      controls
+      autoPlay
+      playsInline
+      className="w-full h-full bg-black object-contain"
+    />
+  );
+};
 
 const CINEMATIC_ADJECTIVES = [
   "Golden",
@@ -187,11 +334,38 @@ const AudioBubblePlayer = ({ src, duration }: { src: string; duration?: number }
   );
 };
 
-export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, initialRoomId, onConnectTvCode, onOpenTvGuide, onPlaybackStateChange }: SyncRoomProps) {
+export default function SocialSyncRoom({
+  onPlayMovie: _onPlayMovie,
+  moviesList,
+  initialRoomId,
+  onConnectTvCode,
+  onOpenTvGuide,
+  onPlaybackStateChange,
+  isTvMode = false,
+  isTvRemoteActive = false,
+  tvPairCode = "",
+  liveChannels = [],
+  remotePartyRequest = null,
+  remoteChatMessage = null,
+  onSendTvPartyCommand
+}: SyncRoomProps) {
   const insideIframe = isInsideIframe();
+  const supportsVoiceNotes =
+    !isTvMode &&
+    typeof window !== "undefined" &&
+    typeof MediaRecorder !== "undefined" &&
+    Boolean(navigator?.mediaDevices?.getUserMedia);
 
   const [mode, setMode] = useState<"hub" | "room" | "tv-receiver" | "remote-controller">("hub");
   const [hubTab, setHubTab] = useState<"party" | "cast">("party");
+  const [pickerTab, setPickerTab] = useState<PartyPickerTab>("movies");
+  const [extraPool, setExtraPool] = useState<Record<Exclude<PartyPickerTab, "movies">, any[]>>({
+    cartoons: [],
+    live: [],
+    football: [],
+    wildlife: []
+  });
+  const [isExtraLoading, setIsExtraLoading] = useState(false);
 
   // Identity
   const [hostName, setHostName] = useState(() => {
@@ -408,12 +582,153 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
     return () => clearTimeout(timer);
   }, [remoteSearchQuery, mode, dedupeMediaList]);
 
+  // Load Cartoons / Live TV / Football / Wildlife feeds on demand for Watch Party
+  useEffect(() => {
+    if (pickerTab === "movies") return;
+    if (pickerTab === "live" && Array.isArray(liveChannels) && liveChannels.length > 0) {
+      setExtraPool((prev) => ({
+        ...prev,
+        live: liveChannels.slice(0, 60).map((c: any) => ({
+          id: String(c.id || c.name),
+          title: c.name || "Live TV",
+          name: c.name || "Live TV",
+          media_type: "movie",
+          streamKind: "live",
+          streamUrl: c.servers?.server1 || c.streamUrl || "",
+          poster_path: null,
+          logo: c.logo || "/movie_arena_icon.webp",
+          overview: `${c.country || "Live"} • ${c.category || "Channel"}`
+        }))
+      }));
+      return;
+    }
+    if (extraPool[pickerTab].length > 0) return;
+    let cancelled = false;
+    setIsExtraLoading(true);
+    const endpoint =
+      pickerTab === "cartoons"
+        ? "/api/cartoons/popular?page=1"
+        : pickerTab === "live"
+          ? "/api/iptv/channels?country=ALL"
+          : pickerTab === "football"
+            ? "/api/sports/scrape-live?category=football&limit=40"
+            : "/api/wildlife/documentaries";
+    fetch(endpoint)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        let mapped: any[] = [];
+        if (pickerTab === "cartoons") {
+          mapped = (Array.isArray(data.results) ? data.results : []).slice(0, 30).map((c: any) => ({
+            ...c,
+            streamKind: "cartoon"
+          }));
+        } else if (pickerTab === "live") {
+          mapped = (Array.isArray(data.channels) ? data.channels : []).slice(0, 60).map((c: any) => ({
+            id: String(c.id || c.name),
+            title: c.name || "Live TV",
+            name: c.name || "Live TV",
+            media_type: "movie",
+            streamKind: "live",
+            streamUrl: c.servers?.server1 || c.streamUrl || "",
+            logo: c.logo || "/movie_arena_icon.webp",
+            overview: `${c.country || "Live"} • ${c.category || "Channel"}`
+          }));
+        } else if (pickerTab === "football") {
+          const tvChans = (Array.isArray(data.tvChannels) ? data.tvChannels : []).map((t: any) => ({
+            id: String(t.id || t.name),
+            title: t.name || t.title || "Football Live",
+            name: t.name || t.title || "Football Live",
+            media_type: "movie",
+            streamKind: "football",
+            streamUrl: t.streamUrl || "",
+            logo: t.logo || "/movie_arena_icon.webp",
+            overview: t.badge || "24/7 Football TV"
+          }));
+          const liveMatches = (Array.isArray(data.matches) ? data.matches : [])
+            .filter((m: any) => m?.streamUrl || m?.streams?.[0]?.url)
+            .slice(0, 20)
+            .map((m: any) => ({
+              id: String(m.id || m.title),
+              title: m.title || `${m.homeTeam || ""} vs ${m.awayTeam || ""}`.trim() || "Live Match",
+              name: m.title || "Live Match",
+              media_type: "movie",
+              streamKind: "football",
+              streamUrl: m.streamUrl || m.streams?.[0]?.url || "",
+              logo: "/movie_arena_icon.webp",
+              overview: m.league || "Live Match"
+            }));
+          mapped = [...tvChans, ...liveMatches];
+        } else if (pickerTab === "wildlife") {
+          mapped = (Array.isArray(data.documentaries) ? data.documentaries : []).slice(0, 24).map((d: any) => ({
+            id: String(d.id || d.title),
+            title: d.title || "Wildlife 4K",
+            name: d.title || "Wildlife 4K",
+            media_type: "movie",
+            streamKind: "wildlife",
+            streamUrl: d.streamUrl || d.videoUrl || (d.sources?.[0]?.url) || "",
+            logo: d.thumbnail || d.poster || "/movie_arena_icon.webp",
+            overview: d.category || "4K Wildlife Live"
+          }));
+        }
+        setExtraPool((prev) => ({ ...prev, [pickerTab]: mapped }));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsExtraLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pickerTab, liveChannels]);
+
   // Auto-join room from invite URL ?room=123456
   useEffect(() => {
     if (initialRoomId && initialRoomId.trim() && mode === "hub") {
       handleJoinRoomWithCode(initialRoomId.trim());
     }
   }, [initialRoomId]);
+
+  // Auto-join room when paired Phone opens a Watch Party
+  const lastRemotePartySeqRef = useRef<number>(0);
+  useEffect(() => {
+    if (!remotePartyRequest?.code || !remotePartyRequest.seq) return;
+    if (remotePartyRequest.seq === lastRemotePartySeqRef.current) return;
+    lastRemotePartySeqRef.current = remotePartyRequest.seq;
+    const clean = remotePartyRequest.code.trim().toUpperCase();
+    setJoinCodeInput(clean);
+    if (auth.currentUser) {
+      void handleJoinRoomWithCode(clean);
+    } else {
+      // Guest TV mode: display paired room immediately so Phone-relayed messages appear live
+      setActiveRoomId(clean);
+      setRoomData((prev: any) => prev || { id: clean, hostName: "Phone Remote", title: `Watch Party #${clean}`, mediaType: "movie", playbackState: "playing" });
+      setMode("room");
+      showNotice(`Opened Watch Party #${clean} from paired phone!`, "success");
+    }
+  }, [remotePartyRequest?.seq]);
+
+  // Receive real-time chat messages relayed from a paired Phone
+  const lastRemoteChatIdRef = useRef<string>("");
+  useEffect(() => {
+    if (!remoteChatMessage?.id || remoteChatMessage.id === lastRemoteChatIdRef.current) return;
+    lastRemoteChatIdRef.current = remoteChatMessage.id;
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === remoteChatMessage.id || (m.sender === remoteChatMessage.sender && m.message === remoteChatMessage.message && Date.now() - remoteChatMessage.ts < 3000))) {
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          id: remoteChatMessage.id,
+          sender: remoteChatMessage.sender,
+          message: remoteChatMessage.message,
+          type: "text",
+          timestamp: remoteChatMessage.ts
+        }
+      ];
+    });
+  }, [remoteChatMessage?.id]);
 
   // Hydrate TV show seasons when room has a TV show active
   useEffect(() => {
@@ -561,14 +876,18 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
     const isTvShow = Boolean(target.first_air_date || (target.name && !target.title));
     const title = (target.title || target.name || "Watch Party Cinema").slice(0, 200);
     const uid = auth.currentUser.uid;
+    const streamKind = (target as any).streamKind || (isTvShow ? "tv" : "movie");
+    const streamUrl = typeof (target as any).streamUrl === "string" ? (target as any).streamUrl : "";
 
-    const initialRoom = {
+    const initialRoom: Record<string, any> = {
       id: code,
       hostUid: uid,
       hostName,
       title,
       mediaId: target.id,
       mediaType: isTvShow ? "tv" : "movie",
+      streamKind,
+      ...(streamUrl ? { streamUrl: streamUrl.slice(0, 1000) } : {}),
       season: isTvShow ? 1 : null,
       episode: isTvShow ? 1 : null,
       overview: (target.overview || "").slice(0, 500),
@@ -606,6 +925,13 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       setIsMirrorMode(false);
       setSandboxEmbedOverride(false);
       setMode("room");
+      if (isTvRemoteActive && onSendTvPartyCommand) {
+        onSendTvPartyCommand({
+          command: "watch_party",
+          watchPartyCode: code,
+          media: { id: code, type: "watch_party", title }
+        });
+      }
       showNotice(`Room #${code} is live! Share the code with friends.`, "success");
     } catch (err: any) {
       logFirestoreError(err, OperationType.CREATE, `rooms/${code}`);
@@ -664,6 +990,13 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       setIsMirrorMode(false);
       setSandboxEmbedOverride(false);
       setMode("room");
+      if (isTvRemoteActive && onSendTvPartyCommand) {
+        onSendTvPartyCommand({
+          command: "watch_party",
+          watchPartyCode: cleanCode,
+          media: { id: cleanCode, type: "watch_party", title: String(roomPayload?.title || `Watch Party #${cleanCode}`) }
+        });
+      }
       showNotice(`Joined Watch Room #${cleanCode}!`, "success");
     } catch (err: any) {
       showNotice(err?.message || "Could not join room. Check your connection.", "error");
@@ -699,9 +1032,11 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
     }
   };
 
-  const handleSwitchRoomMedia = async (movie: Movie) => {
+  const handleSwitchRoomMedia = async (movie: any) => {
     const isTvShow = Boolean(movie.first_air_date || (movie.name && !movie.title));
     const title = (movie.title || movie.name || "Watch Party Cinema").slice(0, 200);
+    const streamKind = movie.streamKind || (isTvShow ? "tv" : "movie");
+    const streamUrl = typeof movie.streamUrl === "string" ? movie.streamUrl.slice(0, 1000) : "";
     setIsMirrorMode(false);
     setSandboxEmbedOverride(false);
     setShowInRoomPicker(false);
@@ -711,6 +1046,8 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       title,
       mediaId: movie.id,
       mediaType: isTvShow ? "tv" : "movie",
+      streamKind,
+      streamUrl,
       season: isTvShow ? 1 : null,
       episode: isTvShow ? 1 : null,
       overview: (movie.overview || "").slice(0, 500),
@@ -754,12 +1091,34 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
     }
   };
 
-  // Send Text Message
+  // Send Text Message (also relays live to paired TV when Phone Remote is connected)
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const text = newMessage.trim();
-    if (!text || !activeRoomId || !auth.currentUser) return;
+    if (!text || !activeRoomId) return;
     setNewMessage("");
+
+    if (isTvRemoteActive && onSendTvPartyCommand) {
+      onSendTvPartyCommand({
+        command: "room_chat",
+        chatMessage: {
+          sender: hostName.slice(0, 64),
+          message: text.slice(0, 500)
+        }
+      });
+    }
+
+    if (!auth.currentUser) {
+      if (isTvRemoteActive) {
+        setChatMessages((prev) => [
+          ...prev,
+          { id: `local_${Date.now()}`, sender: hostName, message: text, type: "text", timestamp: Date.now() }
+        ]);
+      } else {
+        showNotice("Sign in to send chat messages in this Watch Party.", "error");
+      }
+      return;
+    }
 
     try {
       await addDoc(collection(db, "rooms", activeRoomId, "chats"), {
@@ -771,7 +1130,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
       });
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       updateDoc(doc(db, "rooms", activeRoomId), { typingUsers: [] }).catch(() => {});
-    } catch (err: any) {
+    } catch {
       showNotice("Message failed to send.", "error");
     }
   };
@@ -1009,7 +1368,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl backdrop-blur-xl ${
+            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl ${isTvMode ? "" : "backdrop-blur-xl"} ${
               notice.tone === "error"
                 ? "bg-red-950/95 border-red-500/40 text-red-200"
                 : notice.tone === "success"
@@ -1093,7 +1452,7 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   type="button"
                   onClick={() => setHubTab("cast")}
                   className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    hubTab === "cast" ? "bg-sky-500 text-black font-bold" : "text-zinc-400 hover:text-black"
+                    hubTab === "cast" ? "bg-sky-500 text-black font-bold" : "text-zinc-400 hover:text-white"
                   }`}
                 >
                   <Tv className="w-3.5 h-3.5" />
@@ -1173,7 +1532,34 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                   </div>
                 )}
 
-                {/* Quick-Pick Grid (Immediate posters, no blank states) */}
+                {/* Content Category Switcher (Movies, Series, Cartoons, Live TV, Football, Wildlife) */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {([
+                    { id: "movies", label: "Movies & Series" },
+                    { id: "cartoons", label: "Cartoons & Anime" },
+                    { id: "live", label: "Live TV" },
+                    { id: "football", label: "Football" },
+                    { id: "wildlife", label: "Wildlife" }
+                  ] as const).map((tab) => (
+                    <button
+                      key={`wp-cat-${tab.id}`}
+                      type="button"
+                      onClick={() => {
+                        setPickerTab(tab.id);
+                        setSearchQuery("");
+                      }}
+                      className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                        pickerTab === tab.id
+                          ? "bg-sky-500 text-slate-950 border-sky-400"
+                          : "bg-[#131a28] hover:bg-[#1a2438] text-zinc-300 border-white/10"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Quick-Pick Grid (Immediate posters, smooth page scrolling) */}
                 <div>
                   <div className="flex items-center justify-between mb-2.5">
                     <span className="text-xs font-semibold text-zinc-400">
@@ -1181,51 +1567,74 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                         ? isSearching
                           ? "Searching catalog..."
                           : `Results for "${searchQuery.trim()}"`
-                        : "Quick-Pick Trending Movies"}
+                        : pickerTab === "movies"
+                          ? "Quick-Pick Trending Movies & Series"
+                          : pickerTab === "cartoons"
+                            ? "Cartoons & Animation"
+                            : pickerTab === "live"
+                              ? "Live TV Channels (Kenya & World)"
+                              : pickerTab === "football"
+                                ? "Football Channels & Live Matches"
+                                : "4K Wildlife Live Feeds"}
                     </span>
+                    {isExtraLoading && <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" />}
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
-                    {(searchQuery.trim() ? searchResults : displayPool).map((m, idx) => {
-                      const isSel = selectedMovie?.id === m.id;
-                      const poster = resolvePosterUrl(m.poster_path || null, "w185");
-                      const mType = (m as any).media_type || (m.first_air_date || (m.name && !m.title) ? "tv" : "movie");
-                      return (
-                        <button
-                          key={`hub_${mType}_${m.id}_${idx}`}
-                          type="button"
-                          onClick={() => setSelectedMovie(m)}
-                          className={`group text-left rounded-xl overflow-hidden border transition-all cursor-pointer bg-[#080a10] ${
-                            isSel
-                              ? "border-sky-400 ring-2 ring-sky-400/30"
-                              : "border-white/10 hover:border-white/30"
-                          }`}
-                        >
-                          <div className="aspect-[2/3] bg-zinc-900 relative overflow-hidden">
-                            {poster ? (
-                              <img
-                                src={poster}
-                                alt={m.title || m.name || "Poster"}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                                loading="lazy"
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] text-zinc-400">
-                                {m.title || m.name}
-                              </div>
-                            )}
-                            {isSel && (
-                              <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500 text-black flex items-center justify-center shadow">
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              </div>
-                            )}
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                    {(() => {
+                      const qLower = searchQuery.trim().toLowerCase();
+                      const sourceItems =
+                        pickerTab === "movies"
+                          ? (qLower ? searchResults : displayPool)
+                          : extraPool[pickerTab].filter((it: any) => !qLower || String(it.title || it.name || "").toLowerCase().includes(qLower));
+                      if (sourceItems.length === 0) {
+                        return (
+                          <div className="col-span-full py-8 text-center text-xs text-zinc-500">
+                            {isExtraLoading ? "Loading streams..." : "No items found in this category yet."}
                           </div>
-                          <p className="text-[11px] font-medium text-zinc-200 truncate p-1.5">
-                            {m.title || m.name}
-                          </p>
-                        </button>
-                      );
-                    })}
+                        );
+                      }
+                      return sourceItems.slice(0, 24).map((m: any, idx: number) => {
+                        const isSel = selectedMovie?.id === m.id;
+                        const poster = resolvePosterUrl(m.poster_path || null, "w185") || m.logo || "";
+                        const mType = m.streamKind || m.media_type || (m.first_air_date || (m.name && !m.title) ? "tv" : "movie");
+                        return (
+                          <button
+                            key={`hub_${mType}_${m.id}_${idx}`}
+                            type="button"
+                            onClick={() => setSelectedMovie(m)}
+                            className={`group text-left rounded-xl overflow-hidden border transition-colors cursor-pointer bg-[#080a10] ${
+                              isSel
+                                ? "border-sky-400 ring-2 ring-sky-400/30"
+                                : "border-white/10 hover:border-white/30"
+                            }`}
+                          >
+                            <div className={`${pickerTab === "movies" || pickerTab === "cartoons" ? "aspect-[2/3]" : "aspect-[16/10]"} bg-zinc-900 relative overflow-hidden flex items-center justify-center`}>
+                              {poster ? (
+                                <img
+                                  src={poster}
+                                  alt={m.title || m.name || "Poster"}
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] text-zinc-400">
+                                  {m.title || m.name}
+                                </div>
+                              )}
+                              {isSel && (
+                                <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-sky-500 text-black flex items-center justify-center shadow">
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                </div>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-medium text-zinc-200 truncate p-1.5">
+                              {m.title || m.name}
+                            </p>
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1519,6 +1928,12 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       </button>
                     </div>
                   )
+                ) : roomData?.streamUrl && ["live", "football", "wildlife", "arena_tv", "arena_kids"].includes(String(roomData?.streamKind || "")) ? (
+                  <WatchPartyLivePlayer
+                    url={String(roomData.streamUrl)}
+                    title={roomData?.title || "Live Watch Party"}
+                    isTvMode={isTvMode}
+                  />
                 ) : activeEmbedUrl ? (
                   insideIframe && !sandboxEmbedOverride ? (
                     <div className="w-full h-full flex flex-col items-center justify-center bg-[#090c14] text-center p-5 sm:p-8 gap-4">
@@ -1558,18 +1973,19 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     </div>
                   ) : (
                     <iframe
-                      key={`sync-frame-${activeRoomId}-${roomData?.mediaId}-${roomData?.season || 1}-${roomData?.episode || 1}-${roomData?.videoServer || "autoembed"}`}
+                      key={`sync-frame-${activeRoomId}-${roomData?.mediaId}-${roomData?.season || 1}-${roomData?.episode || 1}-${roomData?.videoServer || "autoembed"}-${isTvMode ? "safe" : "std"}`}
                       src={activeEmbedUrl}
                       className="w-full h-full border-0"
                       allowFullScreen
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                      sandbox={isTvMode ? "allow-scripts allow-same-origin allow-forms allow-presentation" : undefined}
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                       title={roomData?.title || "Watch Party Player"}
                       referrerPolicy="no-referrer-when-downgrade"
                     />
                   )
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-sm text-zinc-400">
-                    Pick a movie below to start streaming.
+                    Pick a movie, series, cartoon, Live TV, or football match below.
                   </div>
                 )}
 
@@ -1718,45 +2134,77 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                       </div>
                     </div>
 
-                {/* Inline Movie Switcher Drawer inside the Room */}
+                {/* Inline Switcher Drawer inside the Room (All Content Types) */}
                 {showInRoomPicker && (
                   <div className="pt-2 border-t border-white/10 space-y-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {([
+                        { id: "movies", label: "Movies/Series" },
+                        { id: "cartoons", label: "Cartoons" },
+                        { id: "live", label: "Live TV" },
+                        { id: "football", label: "Football" },
+                        { id: "wildlife", label: "Wildlife" }
+                      ] as const).map((tab) => (
+                        <button
+                          key={`inroom-cat-${tab.id}`}
+                          type="button"
+                          onClick={() => {
+                            setPickerTab(tab.id);
+                            setInRoomSearchQuery("");
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            pickerTab === tab.id
+                              ? "bg-sky-500 text-slate-950 border-sky-400"
+                              : "bg-[#111827] text-zinc-300 border-white/10 hover:text-white"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="relative">
                       <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={inRoomSearchQuery}
                         onChange={(e) => setInRoomSearchQuery(e.target.value)}
-                        placeholder="Search any movie or show to switch for everyone..."
+                        placeholder={`Search ${pickerTab === "movies" ? "movies or shows" : pickerTab} to switch for everyone...`}
                         className="w-full min-h-[42px] bg-[#07090e] border border-white/15 rounded-xl pl-9 pr-4 text-xs text-white focus:outline-none"
                       />
                     </div>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-56 overflow-y-auto">
-                      {(inRoomSearchQuery.trim() ? inRoomSearchResults : displayPool.slice(0, 12)).map((m, idx) => {
-                        const poster = resolvePosterUrl(m.poster_path || null, "w185");
-                        const mType = (m as any).media_type || (m.first_air_date || (m.name && !m.title) ? "tv" : "movie");
-                        return (
-                          <button
-                            key={`switch_${mType}_${m.id}_${idx}`}
-                            type="button"
-                            onClick={() => handleSwitchRoomMedia(m)}
-                            className="text-left rounded-lg overflow-hidden border border-white/10 hover:border-sky-400 bg-[#080a10] cursor-pointer transition-colors"
-                          >
-                            <div className="aspect-[2/3] bg-zinc-900">
-                              {poster ? (
-                                <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center p-1.5 text-[10px] text-center text-zinc-400">
-                                  {m.title || m.name}
-                                </div>
-                              )}
-                            </div>
-                            <p className="text-[10px] text-zinc-200 truncate p-1.5">{m.title || m.name}</p>
-                          </button>
-                        );
-                      })}
-                      {isInRoomSearching && (
-                        <div className="col-span-full py-4 text-center text-xs text-zinc-400">Searching...</div>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {(() => {
+                        const qLower = inRoomSearchQuery.trim().toLowerCase();
+                        const list =
+                          pickerTab === "movies"
+                            ? (qLower ? inRoomSearchResults : displayPool.slice(0, 12))
+                            : extraPool[pickerTab].filter((it: any) => !qLower || String(it.title || it.name || "").toLowerCase().includes(qLower)).slice(0, 18);
+                        return list.map((m: any, idx: number) => {
+                          const poster = resolvePosterUrl(m.poster_path || null, "w185") || m.logo || "";
+                          const mType = m.streamKind || m.media_type || (m.first_air_date || (m.name && !m.title) ? "tv" : "movie");
+                          return (
+                            <button
+                              key={`switch_${mType}_${m.id}_${idx}`}
+                              type="button"
+                              onClick={() => handleSwitchRoomMedia(m)}
+                              className="text-left rounded-lg overflow-hidden border border-white/10 hover:border-sky-400 bg-[#080a10] cursor-pointer transition-colors"
+                            >
+                              <div className={`${pickerTab === "movies" || pickerTab === "cartoons" ? "aspect-[2/3]" : "aspect-[16/10]"} bg-zinc-900`}>
+                                {poster ? (
+                                  <img src={poster} alt={m.title || m.name || ""} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center p-1.5 text-[10px] text-center text-zinc-400">
+                                    {m.title || m.name}
+                                  </div>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-zinc-200 truncate p-1.5">{m.title || m.name}</p>
+                            </button>
+                          );
+                        });
+                      })()}
+                      {(isInRoomSearching || isExtraLoading) && (
+                        <div className="col-span-full py-4 text-center text-xs text-zinc-400">Loading...</div>
                       )}
                     </div>
                   </div>
@@ -1766,15 +2214,23 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
               })()}
             </div>
 
-            {/* Right: Streamlined Live Party Chat (4 cols) */}
-            <div className="lg:col-span-4 bg-[#0d1018] border border-white/10 rounded-2xl flex flex-col h-[460px] lg:h-[560px] overflow-hidden">
-              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
-                <span className="text-sm font-bold text-white">Party Chat</span>
-                <span className="text-xs text-zinc-400">{Math.max(1, roomUsers.length)} online</span>
+            {/* Right: Streamlined Live Party Chat (4 cols, never locks outer page scroll) */}
+            <div className="lg:col-span-4 bg-[#0d1018] border border-white/10 rounded-2xl flex flex-col min-h-[300px] max-h-[440px] lg:max-h-[600px] lg:h-[560px]">
+              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <span className="text-sm font-bold text-white block">Party Chat</span>
+                  {isTvRemoteActive && tvPairCode && (
+                    <span className="text-[10px] text-emerald-400 font-semibold block">Synced to TV #{tvPairCode}</span>
+                  )}
+                  {isTvMode && (
+                    <span className="text-[10px] text-sky-400 font-semibold block">Pair phone to type faster &amp; send VNs</span>
+                  )}
+                </div>
+                <span className="text-xs text-zinc-400 shrink-0">{Math.max(1, roomUsers.length)} online</span>
               </div>
 
-              {/* Scrollable Messages */}
-              <div ref={chatScrollRef} className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-2.5">
+              {/* Scrollable Messages (chains scroll cleanly to the page on mobile/TV) */}
+              <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
                 {chatMessages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center text-xs text-zinc-500 px-4">
                     <p>No messages yet. Say hi or drop a reaction below.</p>
@@ -1881,26 +2337,36 @@ export default function SocialSyncRoom({ onPlayMovie: _onPlayMovie, moviesList, 
                     <Smile className="w-4 h-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleToggleVoiceRecord}
-                    className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                      isRecordingAudio
-                        ? "bg-red-600 text-white"
-                        : "bg-white/5 hover:bg-white/10 text-zinc-300"
-                    }`}
-                    title={isRecordingAudio ? `Stop (${recordingSeconds}s)` : "Record voice note"}
-                    aria-label={isRecordingAudio ? "Stop recording" : "Record voice note"}
-                  >
-                    {isRecordingAudio ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                  </button>
+                  {supportsVoiceNotes ? (
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceRecord}
+                      className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                        isRecordingAudio
+                          ? "bg-red-600 text-white"
+                          : "bg-white/5 hover:bg-white/10 text-zinc-300"
+                      }`}
+                      title={isRecordingAudio ? `Stop (${recordingSeconds}s)` : "Record voice note"}
+                      aria-label={isRecordingAudio ? "Stop recording" : "Record voice note"}
+                    >
+                      {isRecordingAudio ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
+                  ) : null}
 
                   <input
                     ref={chatInputRef}
                     type="text"
                     value={newMessage}
                     onChange={(e) => handleTypingChange(e.target.value)}
-                    placeholder={isRecordingAudio ? `Recording ${recordingSeconds}s...` : "Write a message..."}
+                    placeholder={
+                      isRecordingAudio
+                        ? `Recording ${recordingSeconds}s...`
+                        : isTvRemoteActive
+                          ? "Type here to send live to TV..."
+                          : isTvMode
+                            ? "Type or use paired phone..."
+                            : "Write a message..."
+                    }
                     className="flex-1 min-h-[44px] bg-[#131724] border border-white/10 focus:border-sky-500/60 rounded-xl px-3.5 text-xs text-white placeholder-zinc-500 focus:outline-none"
                   />
 

@@ -18,7 +18,14 @@ const NO_CORS_STREAM_HOSTS: readonly string[] = [
   "bamusa-naturetime-emea-eng-rakuten.amagi.tv", // Serengeti & Savannah Kingdoms
   "jmp2.uk", // Pluto TV redirector (redirects to ipv4.pluto.tv with restricted CORS)
   "pluto.tv",
-  "sportsgrid-tribal.amagi.tv" // SportsGrid Live 1080p (omits CORS header)
+  "sportsgrid-tribal.amagi.tv", // SportsGrid Live 1080p (omits CORS header)
+  "d3i6upqaqzosi1.cloudfront.net", // TG Junior Kids (omits CORS header)
+  "zoomoo-samsungau.amagi.tv", // ZooMoo Animal Kids (omits CORS header)
+  "moonbug-rokuus.amagi.tv", // Moonbug Kids 1080p (omits CORS header)
+  "lds-timeline-rakuten.amagi.tv", // History Hit 1080p (omits CORS header)
+  "appletree-mytimeuk-rakuten.amagi.tv", // MyTime Movie Network UK (omits CORS header)
+  "appletree-mytimeau-samsung.amagi.tv", // MyTime Movie Network AU (omits CORS header)
+  "bbstv.ug" // BBS TV Uganda (omits CORS header)
 ];
 
 const NO_CORS_HOST_SET = new Set(NO_CORS_STREAM_HOSTS);

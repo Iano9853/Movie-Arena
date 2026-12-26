@@ -686,7 +686,15 @@ interface SyncRoomState {
   } | null;
   playbackState: "playing" | "paused";
   currentTime: number;
-  command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media";
+  command?: "play" | "pause" | "reload" | "seek" | "stop" | "server" | "media" | "fullscreen_enter" | "fullscreen_exit" | "tab" | "ch_prev" | "ch_next" | "watch_party" | "room_chat";
+  targetTab?: string;
+  watchPartyCode?: string;
+  chatMessage?: {
+    id: string;
+    sender: string;
+    message: string;
+    ts: number;
+  };
   commandSeq?: number;
   lastUpdated: number;
   tvActive?: boolean;
@@ -824,7 +832,7 @@ app.get("/api/sync/poll/:room", (req, res) => {
 
 // POST /api/sync/action
 app.post("/api/sync/action", (req, res) => {
-  const { room, media, currentTime, playbackState, pair, deviceName, command, server } = req.body || {};
+  const { room, media, currentTime, playbackState, pair, deviceName, command, server, targetTab } = req.body || {};
   const rawCleanRoom = typeof room === "string" || typeof room === "number" ? String(room).trim() : "";
   const cleanRoom = /^\d[\d\s-]{4,10}\d$/.test(rawCleanRoom) ? rawCleanRoom.replace(/\D/g, "") : rawCleanRoom;
   if (!cleanRoom || !ROOM_ID_REGEX.test(cleanRoom)) {
@@ -857,9 +865,48 @@ app.post("/api/sync/action", (req, res) => {
   }
 
   let bumpedCommand = false;
-  const allowedCommands = new Set(["play", "pause", "reload", "seek", "stop", "server", "media"]);
+  const allowedCommands = new Set([
+    "play",
+    "pause",
+    "reload",
+    "seek",
+    "stop",
+    "server",
+    "media",
+    "fullscreen_enter",
+    "fullscreen_exit",
+    "tab",
+    "ch_prev",
+    "ch_next",
+    "watch_party",
+    "room_chat"
+  ]);
   if (typeof command === "string" && allowedCommands.has(command)) {
     existing.command = command as SyncRoomState["command"];
+    if (command === "tab" && typeof targetTab === "string" && /^[a-z0-9_]{2,32}$/i.test(targetTab.trim())) {
+      existing.targetTab = targetTab.trim().slice(0, 32);
+    }
+    if (command === "watch_party") {
+      const wpCode = String((req.body as any)?.watchPartyCode || media?.id || "").trim().toUpperCase();
+      if (ROOM_ID_REGEX.test(wpCode)) {
+        existing.watchPartyCode = wpCode;
+      }
+      existing.remoteConnected = true;
+    }
+    if (command === "room_chat") {
+      const rawChat = (req.body as any)?.chatMessage;
+      const msgText = typeof rawChat?.message === "string" ? rawChat.message.trim().slice(0, 500) : "";
+      const senderText = typeof rawChat?.sender === "string" && rawChat.sender.trim() ? rawChat.sender.trim().slice(0, 64) : "Phone Remote";
+      if (msgText) {
+        existing.chatMessage = {
+          id: `rc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          sender: senderText,
+          message: msgText,
+          ts: Date.now()
+        };
+      }
+      existing.remoteConnected = true;
+    }
     bumpedCommand = true;
   }
 
@@ -4170,6 +4217,64 @@ app.get("/api/movies/popular", async (req, res) => {
         } catch (err) {}
       }
 
+      // THEMATIC CATEGORY 9: Nollywood (Nigerian Cinema — huge multi-page catalog)
+      else if (genre === "nollywood" || genre === "nigeria" || genre === "african") {
+        const seen = new Set(results.map((r: any) => String(r.id)));
+        const addUnique = (items: any[]) => {
+          for (const m of items) {
+            if (m && m.id && !seen.has(String(m.id)) && isMovieReleased(m.release_date)) {
+              seen.add(String(m.id));
+              results.push({ ...m, media_type: "movie" });
+            }
+          }
+        };
+        const pageNum = Math.max(1, Number(queryParam) || 1);
+        const startPage = (pageNum - 1) * 2 + 1;
+        const discoverUrls = [
+          `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&with_origin_country=NG&sort_by=popularity.desc&page=${startPage}`,
+          `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&with_origin_country=NG&sort_by=popularity.desc&page=${startPage + 1}`,
+          ...(pageNum === 1
+            ? [`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&with_origin_country=NG&sort_by=primary_release_date.desc&vote_count.gte=1&page=1`]
+            : [])
+        ];
+        const discoverResponses = await Promise.allSettled(discoverUrls.map((u) => fetch(u).then((r) => r.json())));
+        for (const resp of discoverResponses) {
+          if (resp.status === "fulfilled" && Array.isArray(resp.value?.results)) {
+            addUnique(resp.value.results);
+          }
+        }
+        if (pageNum === 1) {
+          const nollyHits = [
+            "A Tribe Called Judah",
+            "Gangs of Lagos",
+            "The Black Book",
+            "Anikulapo",
+            "Jagun Jagun",
+            "King of Boys",
+            "Brotherhood",
+            "The Wedding Party",
+            "Breath of Life",
+            "Merry Men",
+            "Chief Daddy",
+            "Omo Ghetto",
+            "Sugar Rush",
+            "Living in Bondage",
+            "Lisabi"
+          ];
+          const hitResponses = await Promise.allSettled(
+            nollyHits.map((q) =>
+              fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=1`).then((r) => r.json())
+            )
+          );
+          for (const resp of hitResponses) {
+            if (resp.status === "fulfilled" && Array.isArray(resp.value?.results)) {
+              const first = resp.value.results.filter((m: any) => m && m.poster_path).slice(0, 2);
+              addUnique(first);
+            }
+          }
+        }
+      }
+
       // STANDARD TMDB GENRE IDs / SORT BY LATEST
       else {
         let discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${queryParam}&include_adult=false`;
@@ -5370,6 +5475,55 @@ app.get("/api/tv/popular", async (req, res) => {
               }
             });
           } catch (e) {}
+        }
+      }
+
+      // THEMATIC CATEGORY 9: Nollywood & Nigerian Series
+      else if (genre === "nollywood" || genre === "nigeria" || genre === "african") {
+        const seen = new Set(results.map((r: any) => String(r.id)));
+        const addUnique = (items: any[]) => {
+          for (const s of items) {
+            if (s && s.id && !seen.has(String(s.id)) && isTvReleased(s.first_air_date)) {
+              seen.add(String(s.id));
+              results.push({ ...s, media_type: "tv", title: s.name || s.title });
+            }
+          }
+        };
+        const pageNum = Math.max(1, Number(page) || 1);
+        const startPage = (pageNum - 1) * 2 + 1;
+        const tvUrls = [
+          `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&with_origin_country=NG&sort_by=popularity.desc&page=${startPage}`,
+          `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&with_origin_country=NG&sort_by=popularity.desc&page=${startPage + 1}`
+        ];
+        const discResps = await Promise.allSettled(tvUrls.map((u) => fetch(u).then((r) => r.json())));
+        for (const resp of discResps) {
+          if (resp.status === "fulfilled" && Array.isArray(resp.value?.results)) {
+            addUnique(resp.value.results);
+          }
+        }
+        if (pageNum === 1) {
+          const nollyTvQueries = [
+            "King of Boys",
+            "Blood Sisters",
+            "Shanty Town",
+            "Far From Home",
+            "Flawsome",
+            "Anikulapo",
+            "Seven Doors",
+            "Diiche",
+            "The Smart Money Woman",
+            "Young, Famous & African"
+          ];
+          const hitResps = await Promise.allSettled(
+            nollyTvQueries.map((q) =>
+              fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=1`).then((r) => r.json())
+            )
+          );
+          for (const resp of hitResps) {
+            if (resp.status === "fulfilled" && Array.isArray(resp.value?.results)) {
+              addUnique(resp.value.results.filter((s: any) => s && s.poster_path).slice(0, 2));
+            }
+          }
         }
       }
 
@@ -11417,41 +11571,24 @@ app.post("/api/auth/send-verification-email", requireFirebaseAuth, async (req, r
 // 📡 STABLE PREMIUM WORLDWIDE MATCH PLAYLISTS & fallback SEEDS
 // ==========================================
 const BULLETPROOF_CHANNELS: any[] = [
-  // KENYA 🇰🇪 — Genuine 24/7 Live Broadcasts Only (Zero Fake Cross-Channel Backups, Zero YouTube Loops!)
-  {
-    id: "citizen_tv_ke",
-    name: "Citizen TV Kenya (Official Live Broadcast)",
-    group: "Kenyan Live TV",
-    logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
-    category: "News",
-    country: "KE",
-    youtubeHandle: "@KenyaCitizenTV",
-    youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g",
-    officialPageUrl: "https://citizen.digital/tv/citizen-tv-15",
-    servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
-      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g"
-    }
-  },
+  // KENYA 🇰🇪 — Verified 24/7 Direct HLS Streams First (Zero YouTube Loops!)
   {
     id: "inooro_tv_ke",
-    name: "Inooro TV Kenya (24/7 Direct HD)",
+    name: "Inooro TV Kenya (Direct HD)",
     group: "Kenyan Live TV",
     logo: "https://i.imgur.com/5qFJtmo.png",
     streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8",
     category: "News",
     country: "KE",
     youtubeChannelId: "UCZlNMLTVNxzwB0axilK-rDw",
-    officialPageUrl: "https://citizen.digital/tv/inooro-tv-14",
     servers: {
       server1: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8",
-      server2: "https://citizen.digital/tv/inooro-tv-14"
+      server2: "https://kamemetv.co.ke/hls/ktv.m3u8"
     }
   },
   {
     id: "k24_tv_kenya",
-    name: "K24 TV Kenya (24/7 Direct HD)",
+    name: "K24 TV Kenya (Direct 1080p)",
     group: "Kenyan Live TV",
     logo: "https://i.imgur.com/SUjo6Bm.png",
     streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8",
@@ -11461,29 +11598,26 @@ const BULLETPROOF_CHANNELS: any[] = [
     youtubeChannelId: "UCt3SE-Mvs3WwP7UW-PiFdqQ",
     servers: {
       server1: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8",
-      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCt3SE-Mvs3WwP7UW-PiFdqQ"
+      server2: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8"
     }
   },
   {
-    id: "ntv_kenya",
-    name: "NTV Kenya (Official Broadcast)",
+    id: "kameme_tv_ke",
+    name: "Kameme TV Kenya (Direct 1080p)",
     group: "Kenyan Live TV",
-    logo: "/movie_arena_512.png",
-    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0",
+    logo: "https://i.imgur.com/z0yttDX.png",
+    streamUrl: "https://kamemetv.co.ke/hls/ktv.m3u8",
     category: "News",
     country: "KE",
-    youtubeHandle: "@NTVKenyaOnline",
-    youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg",
-    officialPageUrl: "https://ntvkenya.co.ke/live",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0",
-      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg"
+      server1: "https://kamemetv.co.ke/hls/ktv.m3u8",
+      server2: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8"
     }
   },
   {
     id: "akili_kids_ke",
-    name: "Akili Kids! TV Kenya (24/7 Live)",
-    group: "Kids & Family",
+    name: "Akili Kids! TV Kenya (Direct 720p)",
+    group: "Kenyan Live TV",
     logo: "https://i.imgur.com/xFm2co6.png",
     streamUrl: "https://m6.livecdn.io/akilikids.co.ke/akilikids.smil/playlist.m3u8",
     category: "Kids",
@@ -11494,8 +11628,99 @@ const BULLETPROOF_CHANNELS: any[] = [
     }
   },
   {
+    id: "ppp_tv_ke",
+    name: "PPP TV Kenya (Direct 1080p)",
+    group: "Kenyan Live TV",
+    logo: "https://i.imgur.com/m0Qdisc.png",
+    streamUrl: "https://video.pppfan.com/hls/master.m3u8",
+    category: "Entertainment",
+    country: "KE",
+    servers: {
+      server1: "https://video.pppfan.com/hls/master.m3u8"
+    }
+  },
+  {
+    id: "morning_cloud_tv_ke",
+    name: "Morning Cloud TV Kenya (Direct 720p)",
+    group: "Kenyan Live TV",
+    logo: "https://i.imgur.com/Lxfd2ip.png",
+    streamUrl: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8",
+    category: "Entertainment",
+    country: "KE",
+    servers: {
+      server1: "https://livecdn.live247stream.com/mc/tv/playlist.m3u8",
+      server2: "https://viewmedia7219.bozztv.com/wmedia/viewmedia100/web_026/Stream/playlist.m3u8"
+    }
+  },
+  {
+    id: "meru_tv_ke",
+    name: "MERU TV Kenya (Direct 720p)",
+    group: "Kenyan Live TV",
+    logo: "https://i.imgur.com/EPmWNfz.jpg",
+    streamUrl: "https://goliveafrica.media:9998/live/628e5c1991061/index.m3u8",
+    category: "News",
+    country: "KE",
+    servers: {
+      server1: "https://goliveafrica.media:9998/live/628e5c1991061/index.m3u8"
+    }
+  },
+  {
+    id: "capuchin_tv_ke",
+    name: "Capuchin TV Kenya (Direct)",
+    group: "Kenyan Live TV",
+    logo: "https://i.imgur.com/VCDSjX7.png",
+    streamUrl: "https://goliveafrica.media:9998/live/64227f58b8413/index.m3u8",
+    category: "Entertainment",
+    country: "KE",
+    servers: {
+      server1: "https://goliveafrica.media:9998/live/64227f58b8413/index.m3u8"
+    }
+  },
+  {
+    id: "younib_media_tv_ke",
+    name: "YOUNIB Media TV Kenya (Direct 720p)",
+    group: "Kenyan Live TV",
+    logo: "https://i.imgur.com/LtiPOYG.jpg",
+    streamUrl: "https://goliveafrica.media:9998/live/6257fbe7383d6/index.m3u8",
+    category: "Entertainment",
+    country: "KE",
+    servers: {
+      server1: "https://goliveafrica.media:9998/live/6257fbe7383d6/index.m3u8"
+    }
+  },
+  {
+    id: "citizen_tv_ke",
+    name: "Citizen TV Kenya (Official Web Live)",
+    group: "Kenyan Live TV",
+    logo: "https://lh3.googleusercontent.com/p/AF1QipPCq8eA606h5M4G0Qp4C_4z9Z_f69NOniMvVIsi=w1080-h608-p-no-v0",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g",
+    category: "News",
+    country: "KE",
+    youtubeHandle: "@KenyaCitizenTV",
+    youtubeChannelId: "UChBQgieUidXV1CmDxSdRm3g",
+    officialPageUrl: "https://citizen.digital/tv/citizen-tv-15",
+    servers: {
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UChBQgieUidXV1CmDxSdRm3g"
+    }
+  },
+  {
+    id: "ntv_kenya",
+    name: "NTV Kenya (Official Web Live)",
+    group: "Kenyan Live TV",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0",
+    category: "News",
+    country: "KE",
+    youtubeHandle: "@NTVKenyaOnline",
+    youtubeChannelId: "UCqBJ47FjJcl61fmSbcadAVg",
+    officialPageUrl: "https://ntvkenya.co.ke/live",
+    servers: {
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCqBJ47FjJcl61fmSbcadAVg&autoplay=1&rel=0"
+    }
+  },
+  {
     id: "ktn_news_ke",
-    name: "KTN News Kenya (Official Broadcast)",
+    name: "KTN News Kenya (Official Web Live)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCKVsdeoHExltrWMuK0hOWmg",
@@ -11509,7 +11734,7 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "ramogi_tv_ke",
-    name: "Ramogi TV Kenya (Official Broadcast)",
+    name: "Ramogi TV Kenya (Official Web Live)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg",
@@ -11519,13 +11744,12 @@ const BULLETPROOF_CHANNELS: any[] = [
     youtubeChannelId: "UCmKXJ4C59JjVVJ-axXfpJcg",
     officialPageUrl: "https://citizen.digital/tv/ramogi-tv-13",
     servers: {
-      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg",
-      server2: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg"
+      server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCmKXJ4C59JjVVJ-axXfpJcg"
     }
   },
   {
     id: "tv47_kenya",
-    name: "TV47 Kenya (Official Broadcast)",
+    name: "TV47 Kenya (Official Web Live)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UC_zA9UIWE1fB-jfFk_DBSYw",
@@ -11539,7 +11763,7 @@ const BULLETPROOF_CHANNELS: any[] = [
   },
   {
     id: "kbc_channel1_ke",
-    name: "KBC Channel 1 Kenya (Official Broadcast)",
+    name: "KBC Channel 1 Kenya (Official Web Live)",
     group: "Kenyan Live TV",
     logo: "/movie_arena_512.png",
     streamUrl: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCypNjM5hP1qcUqQZe57jNfg",
@@ -11549,6 +11773,44 @@ const BULLETPROOF_CHANNELS: any[] = [
     youtubeChannelId: "UCypNjM5hP1qcUqQZe57jNfg",
     servers: {
       server1: "https://www.youtube-nocookie.com/embed/live_stream?channel=UCypNjM5hP1qcUqQZe57jNfg"
+    }
+  },
+
+  // EAST AFRICA & AFRICA NEIGHBORS 🌍 (Verified Live Direct HLS)
+  {
+    id: "bukedde_tv1_ug",
+    name: "Bukedde TV 1 Uganda (Direct HD)",
+    group: "East Africa TV",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://stream.hydeinnovations.com/bukedde1flussonic/index.m3u8",
+    category: "News",
+    country: "UG",
+    servers: {
+      server1: "https://stream.hydeinnovations.com/bukedde1flussonic/index.m3u8"
+    }
+  },
+  {
+    id: "bbs_tv_ug",
+    name: "BBS TV Uganda (Direct Live)",
+    group: "East Africa TV",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://bbstv.ug/hls/ch01/index.m3u8",
+    category: "News",
+    country: "UG",
+    servers: {
+      server1: "https://bbstv.ug/hls/ch01/index.m3u8"
+    }
+  },
+  {
+    id: "capetown_tv_za",
+    name: "Cape Town TV South Africa (Direct)",
+    group: "Africa Live TV",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://cdn.freevisiontv.co.za/sttv/smil:ctv.stream.smil/playlist.m3u8",
+    category: "Entertainment",
+    country: "ZA",
+    servers: {
+      server1: "https://cdn.freevisiontv.co.za/sttv/smil:ctv.stream.smil/playlist.m3u8"
     }
   },
 
@@ -11610,11 +11872,11 @@ const BULLETPROOF_CHANNELS: any[] = [
     name: "DW News English 1080p",
     group: "Global News",
     logo: "/movie_arena_512.png",
-    streamUrl: "https://amg01644-amg01644c1-amgplt0343.playout.now3.amagi.tv/ts-eu-w1-n2/playlist/amg01644-amg01644c1-amgplt0343/playlist.m3u8",
+    streamUrl: "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8",
     category: "News",
     country: "DE",
     servers: {
-      server1: "https://amg01644-amg01644c1-amgplt0343.playout.now3.amagi.tv/ts-eu-w1-n2/playlist/amg01644-amg01644c1-amgplt0343/playlist.m3u8",
+      server1: "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8",
       server2: "https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8"
     }
   },
@@ -12930,6 +13192,430 @@ const BULLETPROOF_CHANNELS: any[] = [
     servers: {
       server1: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8"
     }
+  },
+
+  // ADDITIONAL LIVE-VERIFIED ENGLISH INTERNATIONAL CHANNELS (Dec 2026 Probe — All HTTP 200 #EXTM3U)
+  {
+    id: "baby_shark_tv_en",
+    name: "Baby Shark TV Kids 1080p",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://newidco-babysharktv-1-us.roku.wurl.tv/playlist.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://newidco-babysharktv-1-us.roku.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "happykids_tv_en",
+    name: "HappyKids Live 1080p (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://dil9xdvretp0f.cloudfront.net/index.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://dil9xdvretp0f.cloudfront.net/index.m3u8"
+    }
+  },
+  {
+    id: "lego_channel_en",
+    name: "LEGO Channel Live 1080p (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://dltiqboxjw21d.cloudfront.net/index.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://dltiqboxjw21d.cloudfront.net/index.m3u8"
+    }
+  },
+  {
+    id: "mr_bean_animated_en",
+    name: "Mr. Bean Animated 1080p (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg00627-amg00627c23-samsung-au-4110.playouts.now.amagi.tv/playlist.m3u8",
+    category: "Kids",
+    country: "UK",
+    servers: {
+      server1: "https://amg00627-amg00627c23-samsung-au-4110.playouts.now.amagi.tv/playlist.m3u8",
+      server2: "https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "mr_bean_live_en",
+    name: "Mr. Bean Classic Live Action 1080p",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8",
+    category: "Kids",
+    country: "UK",
+    servers: {
+      server1: "https://amg00627-amg00627c39-samsung-gb-5569.playouts.now.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "yugioh_en_hd",
+    name: "Yu-Gi-Oh! Live 1080p (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg01796-amg01796c19-rakuten-gb-7486.playouts.now.amagi.tv/playlist/amg01796-fastmediafast-yugioh2en-rakutengb/playlist.m3u8",
+    category: "Kids",
+    country: "UK",
+    servers: {
+      server1: "https://amg01796-amg01796c19-rakuten-gb-7486.playouts.now.amagi.tv/playlist/amg01796-fastmediafast-yugioh2en-rakutengb/playlist.m3u8"
+    }
+  },
+  {
+    id: "moonbug_kids_en",
+    name: "Moonbug Kids 1080p (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://moonbug-rokuus.amagi.tv/playlist.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://moonbug-rokuus.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "pbs_kids_mountain_en",
+    name: "PBS Kids Mountain 1080p",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://livestream.pbskids.org/out/v1/3fe3030a2c8045a3932f4289d9eba3e6/mst.m3u8",
+    category: "Kids",
+    country: "US",
+    servers: {
+      server1: "https://livestream.pbskids.org/out/v1/3fe3030a2c8045a3932f4289d9eba3e6/mst.m3u8"
+    }
+  },
+  {
+    id: "nick_jr_ca_en",
+    name: "Nick Jr. Canada Live (English)",
+    group: "Kids & Cartoons",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://jmp2.uk/plu-62bdb75c3afd1200079146a6.m3u8",
+    category: "Kids",
+    country: "CA",
+    servers: {
+      server1: "https://jmp2.uk/plu-62bdb75c3afd1200079146a6.m3u8",
+      server2: "https://jmp2.uk/plu-5ca6748a37b88b269472dad9.m3u8"
+    }
+  },
+  {
+    id: "action_hollywood_movies",
+    name: "Action Hollywood Movies 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://cdn-apse1-prod.tsv2.amagi.tv/linear/amg01076-lightningintern-actionhollywood-samsungnz/playlist.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://cdn-apse1-prod.tsv2.amagi.tv/linear/amg01076-lightningintern-actionhollywood-samsungnz/playlist.m3u8"
+    }
+  },
+  {
+    id: "great_movies_uk",
+    name: "GREAT! Movies UK 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg01753-narrativeuk-amg01753c3-lg-gb-1833.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-greatmovies-lggb/playlist.m3u8",
+    category: "Movies",
+    country: "UK",
+    servers: {
+      server1: "https://amg01753-narrativeuk-amg01753c3-lg-gb-1833.playouts.now.amagi.tv/playlist/amg01753-narrativeuk-greatmovies-lggb/playlist.m3u8"
+    }
+  },
+  {
+    id: "hallmark_movies_more",
+    name: "Hallmark Movies & More 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://dbrb49pjoymg4.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod_default_xumo-ams-aws/master.m3u8?ads.xumo_channelId=99991709",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://dbrb49pjoymg4.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod_default_xumo-ams-aws/master.m3u8?ads.xumo_channelId=99991709"
+    }
+  },
+  {
+    id: "gravitas_movies_hd",
+    name: "Gravitas Movies 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://d6dg3ebeih71x.cloudfront.net/Gravitas_Movies.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://d6dg3ebeih71x.cloudfront.net/Gravitas_Movies.m3u8"
+    }
+  },
+  {
+    id: "artflix_movie_classics",
+    name: "ARTFLIX Movie Classics 720p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amogonetworx-artflix-1-nl.samsung.wurl.tv/playlist.m3u8",
+    category: "Movies",
+    country: "INT",
+    servers: {
+      server1: "https://amogonetworx-artflix-1-nl.samsung.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "dust_scifi_movies",
+    name: "DUST Sci-Fi Movies 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://dqi7ayt2o24fn.cloudfront.net/playlist.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://dqi7ayt2o24fn.cloudfront.net/playlist.m3u8"
+    }
+  },
+  {
+    id: "grjngo_western_movies",
+    name: "Grjngo Western Movies 720p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amogonetworx-grjngo-3-dk.samsung.wurl.tv/playlist.m3u8",
+    category: "Movies",
+    country: "INT",
+    servers: {
+      server1: "https://amogonetworx-grjngo-3-dk.samsung.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "maverick_black_cinema",
+    name: "Maverick Black Cinema 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://maverick-maverick-black-cinema-3-us.roku.wurl.tv/playlist.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://maverick-maverick-black-cinema-3-us.roku.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "made_in_hollywood_tv",
+    name: "Made In Hollywood 720p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://connection3-ent-nz.samsung.wurl.tv/playlist.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://connection3-ent-nz.samsung.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "nolly_africa_movies",
+    name: "Nolly Africa Movies 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg02784-amg02784c2-amgplt0002.playout.now3.amagi.tv/ts-eu-w1-n2/playlist/amg02784-amg02784c2-amgplt0002/playlist.m3u8",
+    category: "Movies",
+    country: "NG",
+    servers: {
+      server1: "https://amg02784-amg02784c2-amgplt0002.playout.now3.amagi.tv/ts-eu-w1-n2/playlist/amg02784-amg02784c2-amgplt0002/playlist.m3u8"
+    }
+  },
+  {
+    id: "outersphere_scifi_tv",
+    name: "OuterSphere Sci-Fi 1080p",
+    group: "Movies & Cinema",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://d3o593mz1glx8d.cloudfront.net/OuterSphere_US.m3u8",
+    category: "Movies",
+    country: "US",
+    servers: {
+      server1: "https://d3o593mz1glx8d.cloudfront.net/OuterSphere_US.m3u8"
+    }
+  },
+  {
+    id: "reuters_news_uk",
+    name: "Reuters Live News 1080p",
+    group: "Global News",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg00453-reuters-amg00453c1-rakuten-uk-2110.playouts.now.amagi.tv/playlist/amg00453-reuters-reuters-rakutenuk/playlist.m3u8",
+    category: "News",
+    country: "UK",
+    servers: {
+      server1: "https://amg00453-reuters-amg00453c1-rakuten-uk-2110.playouts.now.amagi.tv/playlist/amg00453-reuters-reuters-rakutenuk/playlist.m3u8"
+    }
+  },
+  {
+    id: "india_today_news",
+    name: "India Today English Live",
+    group: "Global News",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://indiatodaylive.akamaized.net/hls/live/2014320/indiatoday/indiatodaylive/playlist.m3u8",
+    category: "News",
+    country: "IN",
+    servers: {
+      server1: "https://indiatodaylive.akamaized.net/hls/live/2014320/indiatoday/indiatodaylive/playlist.m3u8"
+    }
+  },
+  {
+    id: "crime_360_doc",
+    name: "Crime 360 Documentaries 1080p",
+    group: "Documentary & Discovery",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://f82e592c.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fQ3JpbWUzNjBfSExT/playlist.m3u8",
+    category: "Documentary",
+    country: "US",
+    servers: {
+      server1: "https://f82e592c.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fQ3JpbWUzNjBfSExT/playlist.m3u8"
+    }
+  },
+  {
+    id: "history_hit_doc",
+    name: "History Hit Live 1080p",
+    group: "Documentary & Discovery",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://lds-timeline-rakuten.amagi.tv/playlist.m3u8",
+    category: "Documentary",
+    country: "UK",
+    servers: {
+      server1: "https://lds-timeline-rakuten.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "eurovision_sport_hd",
+    name: "Eurovision Sport Live 1080p",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://amg26268-amg26268c34-amgplt0018.playout.now3.amagi.tv/ts-us-e2-n1/playlist/amg26268-amg26268c34-amgplt0018/playlist.m3u8"
+    }
+  },
+  {
+    id: "flohockey_sports",
+    name: "FloHockey Live 1080p",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg02278-amg02278c2-flosports-worldwide-9916.playouts.now.amagi.tv/playlist.m3u8",
+    category: "Sports",
+    country: "US",
+    servers: {
+      server1: "https://amg02278-amg02278c2-flosports-worldwide-9916.playouts.now.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "floracing_sports",
+    name: "FloRacing Motorsport 1080p",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amg02278-amg02278c1-flosports-worldwide-7592.playouts.now.amagi.tv/playlist.m3u8",
+    category: "Sports",
+    country: "US",
+    servers: {
+      server1: "https://amg02278-amg02278c1-flosports-worldwide-7592.playouts.now.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "fifa_plus_women",
+    name: "FIFA+ Women Football 720p",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://cffda8ff.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9GSUZBUGx1c3dvbWVuX0hMUw/playlist.m3u8",
+    category: "Sports",
+    country: "INT",
+    servers: {
+      server1: "https://cffda8ff.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9GSUZBUGx1c3dvbWVuX0hMUw/playlist.m3u8"
+    }
+  },
+  {
+    id: "dd_sports_live",
+    name: "DD Sports Live 1080p",
+    group: "Sports Network",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
+    category: "Sports",
+    country: "IN",
+    servers: {
+      server1: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8"
+    }
+  },
+  {
+    id: "california_music_channel",
+    name: "California Music Channel 1080p",
+    group: "Music & Concerts",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://cmc-cmctv-cineverse.amagi.tv/playlist.m3u8",
+    category: "Music",
+    country: "US",
+    servers: {
+      server1: "https://cmc-cmctv-cineverse.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "abc_tv_plus_au",
+    name: "ABC TV Plus Live (English)",
+    group: "Entertainment",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://c.mjh.nz/abc-tv-plus.m3u8",
+    category: "Entertainment",
+    country: "AU",
+    servers: {
+      server1: "https://c.mjh.nz/abc-tv-plus.m3u8"
+    }
+  },
+  {
+    id: "allblk_gems_us",
+    name: "ALLBLK Gems Entertainment 1080p",
+    group: "Entertainment",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://amc-allblk-gems-1-us.vizio.wurl.tv/playlist.m3u8",
+    category: "Entertainment",
+    country: "US",
+    servers: {
+      server1: "https://amc-allblk-gems-1-us.vizio.wurl.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "best_of_dr_phil",
+    name: "Best of Dr. Phil 1080p",
+    group: "Entertainment",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://44afb29d.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRHJQaGlsX0hMUw/playlist.m3u8",
+    category: "Entertainment",
+    country: "US",
+    servers: {
+      server1: "https://44afb29d.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/Vml6aW9fRHJQaGlsX0hMUw/playlist.m3u8"
+    }
+  },
+  {
+    id: "circle_country_tv",
+    name: "Circle Entertainment 1080p",
+    group: "Entertainment",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://circle-roku.amagi.tv/playlist.m3u8",
+    category: "Entertainment",
+    country: "US",
+    servers: {
+      server1: "https://circle-roku.amagi.tv/playlist.m3u8"
+    }
+  },
+  {
+    id: "american_crime_channel",
+    name: "American Crime Channel 720p",
+    group: "Entertainment",
+    logo: "/movie_arena_512.png",
+    streamUrl: "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883104",
+    category: "Entertainment",
+    country: "US",
+    servers: {
+      server1: "https://d39g1vxj2ef6in.cloudfront.net/v1/master/3fec3e5cac39a52b2132f9c66c83dae043dc17d4/prod-rakuten-stitched/master.m3u8?ads.xumo_channelId=88883104"
+    }
   }
 ];
 
@@ -13441,6 +14127,7 @@ app.get("/api/iptv/channels", async (req, res) => {
       const chCategory = (c.category || "ENTERTAINMENT").toUpperCase();
       const matchCountry =
         country === "ALL" ||
+        (country === "INT" && chCountry !== "KE") ||
         chCountry === country ||
         (country === "UK" && chCountry === "GB");
       const matchCategory = category === "ALL" || chCategory === category;
@@ -13486,105 +14173,118 @@ app.get("/api/iptv/channels", async (req, res) => {
 
     const baseChannels = rawBaseChannels.map(resolveChannelFast);
 
-    let scraped: any[] = [];
-    if (country !== "ALL" && country !== "INT") {
-      const m3uCode = country === "UK" ? "gb" : country.toLowerCase();
-      scraped = await scrapeCountryIptv(m3uCode);
-    } else if (category === "SPORTS") {
-      scraped = await scrapeSportsCategoryIptv();
-    } else if (category !== "ALL") {
-      const playlistText = await getIptvCategoryPlaylist(category.toLowerCase());
-      if (playlistText) {
-        const lines = playlistText.split("\n");
-        let cur: any = null;
-        for (const line of lines) {
-          if (scraped.length >= 60) break;
-          const trimmed = line.trim();
-          if (trimmed.startsWith("#EXTINF:")) {
-            const logoMatch = trimmed.match(/tvg-logo="([^"]+)"/);
-            const groupMatch = trimmed.match(/group-title="([^"]+)"/);
-            const parsedName = extractExtinfChannelName(trimmed, `${category} Channel`);
-            cur = {
-              id: `iptv_cat_${scraped.length}`,
-              name: parsedName,
-              group: groupMatch ? groupMatch[1] : `${category} Live TV`,
-              logo: logoMatch ? logoMatch[1] : "/movie_arena_512.png",
-              category
-            };
-          } else if (trimmed.startsWith("https://") && cur) {
-            cur.streamUrl = trimmed;
-            cur.servers = { server1: trimmed };
-            scraped.push(cur);
-            cur = null;
-          }
-        }
-      }
-    }
-
-    const DEAD_IPTV_HOSTS = [
-      "stream.ecbroadcasting.ke",
-      "23.237.104.106",
-      "skynews-lh.akamaihd.net",
-      "dwstream4-lh.akamaihd.net",
-      "liveproduswest.bloomberg.com",
-      "nhkworld.akamaized.net",
-      "nasa-i.akamaihd.net",
-      "fash1043.cloudycdn.systems",
-      "goliveafrica.media",
-      "streamer02.nbo1.angani.co",
-      "ap02.iqplay.tv",
-      "stream-server9-jupiter.muxlive.com",
-      "cdn.liveplustv.com",
-      "rundle.tv",
-      "saruman1.",
-      "wonvt.st",
-      "aftermind.xyz",
-      "15plusmg.ru",
-      "soultv.com.br",
-      "tvabierta.net",
-      "bulgariatv.workers.dev",
-      "mgv-awapa",
-      "nxplay.com.br",
-      "relentlessinnovations.net",
-      "vietprocast.app",
-      "tarangplus.in",
-      "ichibansys.com",
-      "abnvideos.com",
-      "alterna.ar",
-      "afrafhls.wns.live",
-      "b-tr1.planetcast.in",
-      "r.il.cdn-redge.media/livehls/oil/freetv",
-      "dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ",
-      "tv360.bitel.com.pe",
-      "cbcsports-live.lg.mncdn.com",
-      "livestream.lumpentv.com.ar",
-      "d3svnrf3rmq619.cloudfront.net",
-      "d2a6g6zgxepbwi.cloudfront.net",
-      "pb-wm04vonaerv0k.akamaized.net"
-    ];
-
-    const filteredScrapedRaw = scraped
-      .filter((ch: any) =>
-        typeof ch.streamUrl === "string" &&
-        ch.streamUrl.startsWith("https://") &&
-        !/\[geo-blocked\]/i.test(String(ch.name || "")) &&
-        !DEAD_IPTV_HOSTS.some((bad) => ch.streamUrl.includes(bad))
-      )
-      .filter((ch: any) => {
-        const chCat = (ch.category || "ENTERTAINMENT").toUpperCase();
-        const matchCat = category === "ALL" || chCat === category;
-        const matchSearch =
-          !search ||
-          (ch.name || "").toLowerCase().includes(search) ||
-          (ch.group || "").toLowerCase().includes(search);
-        return matchCat && matchSearch;
-      });
-
-    // Probe scraped channels live (cached 20 mins) so dead/403/401/offline IPTV links are omitted
     const probeKey = `${country}:${category}:${search ? "s" : "all"}`;
-    const filteredScraped = filteredScrapedRaw.length > 0
-      ? await filterReachableScrapedChannels(filteredScrapedRaw, probeKey, 40)
-      : [];
+    const cachedBatch = verifiedIptvBatchCache[probeKey];
+    const isCacheFresh = Boolean(cachedBatch && Date.now() - cachedBatch.checkedAt < 20 * 60 * 1000);
+    const filteredScraped: any[] = cachedBatch ? cachedBatch.channels : [];
+
+    // Trigger non-blocking background scrape & live reachability probe when cache is cold/stale
+    if (!isCacheFresh && (country !== "ALL" && country !== "INT" || category !== "ALL")) {
+      void (async () => {
+        try {
+          let scraped: any[] = [];
+          if (country !== "ALL" && country !== "INT") {
+            const m3uCode = country === "UK" ? "gb" : country.toLowerCase();
+            scraped = await scrapeCountryIptv(m3uCode);
+          } else if (category === "SPORTS") {
+            scraped = await scrapeSportsCategoryIptv();
+          } else if (category !== "ALL") {
+            const playlistText = await getIptvCategoryPlaylist(category.toLowerCase());
+            if (playlistText) {
+              const lines = playlistText.split("\n");
+              let cur: any = null;
+              for (const line of lines) {
+                if (scraped.length >= 60) break;
+                const trimmed = line.trim();
+                if (trimmed.startsWith("#EXTINF:")) {
+                  const logoMatch = trimmed.match(/tvg-logo="([^"]+)"/);
+                  const groupMatch = trimmed.match(/group-title="([^"]+)"/);
+                  const parsedName = extractExtinfChannelName(trimmed, `${category} Channel`);
+                  cur = {
+                    id: `iptv_cat_${scraped.length}`,
+                    name: parsedName,
+                    group: groupMatch ? groupMatch[1] : `${category} Live TV`,
+                    logo: logoMatch ? logoMatch[1] : "/movie_arena_512.png",
+                    category
+                  };
+                } else if (trimmed.startsWith("https://") && cur) {
+                  cur.streamUrl = trimmed;
+                  cur.servers = { server1: trimmed };
+                  scraped.push(cur);
+                  cur = null;
+                }
+              }
+            }
+          }
+
+          const DEAD_IPTV_HOSTS = [
+            "stream.ecbroadcasting.ke",
+            "23.237.104.106",
+            "skynews-lh.akamaihd.net",
+            "dwstream4-lh.akamaihd.net",
+            "liveproduswest.bloomberg.com",
+            "nhkworld.akamaized.net",
+            "nasa-i.akamaihd.net",
+            "fash1043.cloudycdn.systems",
+            "streamer02.nbo1.angani.co",
+            "ap02.iqplay.tv",
+            "stream-server9-jupiter.muxlive.com",
+            "cdn.liveplustv.com",
+            "rundle.tv",
+            "saruman1.",
+            "wonvt.st",
+            "aftermind.xyz",
+            "15plusmg.ru",
+            "soultv.com.br",
+            "tvabierta.net",
+            "bulgariatv.workers.dev",
+            "mgv-awapa",
+            "nxplay.com.br",
+            "relentlessinnovations.net",
+            "vietprocast.app",
+            "tarangplus.in",
+            "ichibansys.com",
+            "abnvideos.com",
+            "alterna.ar",
+            "afrafhls.wns.live",
+            "b-tr1.planetcast.in",
+            "r.il.cdn-redge.media/livehls/oil/freetv",
+            "dai.google.com/linear/hls/event/7f3Wv6f7QEKfQna22jHqLQ",
+            "tv360.bitel.com.pe",
+            "cbcsports-live.lg.mncdn.com",
+            "livestream.lumpentv.com.ar",
+            "d3svnrf3rmq619.cloudfront.net",
+            "d2a6g6zgxepbwi.cloudfront.net",
+            "pb-wm04vonaerv0k.akamaized.net"
+          ];
+
+          const filteredScrapedRaw = scraped
+            .filter((ch: any) =>
+              typeof ch.streamUrl === "string" &&
+              ch.streamUrl.startsWith("https://") &&
+              !/\[geo-blocked\]/i.test(String(ch.name || "")) &&
+              !DEAD_IPTV_HOSTS.some((bad) => ch.streamUrl.includes(bad))
+            )
+            .filter((ch: any) => {
+              const chCat = (ch.category || "ENTERTAINMENT").toUpperCase();
+              const matchCat = category === "ALL" || chCat === category;
+              const matchSearch =
+                !search ||
+                (ch.name || "").toLowerCase().includes(search) ||
+                (ch.group || "").toLowerCase().includes(search);
+              return matchCat && matchSearch;
+            });
+
+          if (filteredScrapedRaw.length > 0) {
+            await filterReachableScrapedChannels(filteredScrapedRaw, probeKey, 36);
+          } else {
+            verifiedIptvBatchCache[probeKey] = { channels: [], checkedAt: Date.now() };
+          }
+        } catch {
+          // Keep curated response healthy
+        }
+      })();
+    }
 
     const seenNames = new Set<string>();
     const seenUrls = new Set<string>();
@@ -13606,7 +14306,7 @@ app.get("/api/iptv/channels", async (req, res) => {
       seenNames.add(key);
       if (urlKey) seenUrls.add(urlKey);
       combined.push(safeCh);
-      if (combined.length >= 100) break;
+      if (combined.length >= 140) break;
     }
 
     const rawVip = BULLETPROOF_CHANNELS.filter((c) =>
@@ -15341,9 +16041,18 @@ app.get("/api/proxy-m3u8", async (req, res) => {
       }
     }
 
-    // For Smart TVs on master playlists, put the fastest-loading stream variant first so video appears in ~1s instead of buffering 6MB+ 1080p chunks
+    // For Smart TVs on master playlists, sort VIDEO variants from lowest-stable to highest so playback starts fast without ever putting audio-only variants first
     if (isMasterPlaylist && preferFastTvStart && variantBlocks.length > 1) {
-      variantBlocks.sort((a, b) => a.bandwidth - b.bandwidth);
+      const isVideoVariant = (linesArr: string[]) => {
+        const meta = linesArr[0] || "";
+        return /RESOLUTION=\d+x\d+/i.test(meta) || /avc1|hev1|hvc1|vp09|av01/i.test(meta);
+      };
+      variantBlocks.sort((a, b) => {
+        const aVid = isVideoVariant(a.lines) ? 0 : 1;
+        const bVid = isVideoVariant(b.lines) ? 0 : 1;
+        if (aVid !== bVid) return aVid - bVid;
+        return a.bandwidth - b.bandwidth;
+      });
     }
 
     const rewrittenLines: string[] = isMasterPlaylist

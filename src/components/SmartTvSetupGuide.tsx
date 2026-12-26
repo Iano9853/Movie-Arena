@@ -20,7 +20,11 @@ import {
   RotateCcw,
   RotateCw,
   Square,
-  Server
+  Server,
+  Maximize2,
+  Minimize2,
+  Mic,
+  ChevronLeft
 } from "lucide-react";
 import { isTvBackKeyEvent } from "../lib/smartTv";
 
@@ -77,6 +81,13 @@ interface SmartTvSetupGuideProps {
   castNotification: string;
   currentServerLabel?: string;
   onOpenServerSelector?: () => void;
+  onEnterFullscreen?: () => void;
+  onExitFullscreen?: () => void;
+  onPrevChannel?: () => void;
+  onNextChannel?: () => void;
+  onSendTab?: (tab: string) => void;
+  onOpenAiVoice?: () => void;
+  onTriggerInstall?: () => Promise<boolean> | boolean | void;
 }
 
 export default function SmartTvSetupGuide({
@@ -105,13 +116,21 @@ export default function SmartTvSetupGuide({
   onDisconnectTv,
   castNotification,
   currentServerLabel,
-  onOpenServerSelector
+  onOpenServerSelector,
+  onEnterFullscreen,
+  onExitFullscreen,
+  onPrevChannel,
+  onNextChannel,
+  onSendTab,
+  onOpenAiVoice,
+  onTriggerInstall
 }: SmartTvSetupGuideProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterCategory, setFilterCategory] = useState<"all" | "browser" | "companion" | "cast" | "box">("all");
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [activeMethodIdx, setActiveMethodIdx] = useState<number>(0);
   const [copiedPopupLink, setCopiedPopupLink] = useState(false);
+  const [showTvInstallHelp, setShowTvInstallHelp] = useState(false);
 
   const tvGuides: TvBrandGuide[] = useMemo(
     () => [
@@ -727,15 +746,55 @@ export default function SmartTvSetupGuide({
                 Use this link with <span className="font-mono text-cyan-300">/?role=tv</span> — it loads directly on every TV browser without a 404 error.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onCopyLink(tvUrl, "TV link copied!")}
-              className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs cursor-pointer shrink-0 flex items-center gap-1.5"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy Link</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onCopyLink(tvUrl, "TV link copied!")}
+                className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs cursor-pointer shrink-0 flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Link</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const usedNative = await onTriggerInstall?.();
+                  if (!usedNative) setShowTvInstallHelp(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs cursor-pointer shrink-0 flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <span>Install / Pin on TV</span>
+              </button>
+            </div>
           </div>
+          {showTvInstallHelp && (
+            <div className="bg-[#0b111d] border border-sky-500/35 rounded-2xl p-4 space-y-2.5 text-xs text-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-black text-white flex items-center gap-2">
+                  <Download className="w-4 h-4 text-sky-400" />
+                  <span>How to Save / Install on TV Without Chrome&apos;s 3-Dots Menu</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowTvInstallHelp(false)}
+                  className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+                  aria-label="Close TV install guide"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-slate-300 leading-relaxed">
+                Chrome on Android TV / Google TV hides the desktop 3-dots menu, so the normal &ldquo;Install App&rdquo; option does not appear there. Use one of these options instead:
+              </p>
+              <ul className="space-y-1.5 list-disc pl-4 text-slate-300">
+                <li><strong className="text-white">Android TV / Google TV (Best):</strong> Open <strong>TV Bro</strong> or <strong>BrowseHere</strong> browser from Play Store, visit <span className="font-mono text-cyan-300">{tvUrl}</span>, then press <strong>Bookmarks / Pin to Home</strong>.</li>
+                <li><strong className="text-white">Samsung TV:</strong> Inside Samsung <strong>Internet</strong>, press the <strong>Star</strong> icon or Menu &rarr; <strong>Add to Bookmarks</strong>.</li>
+                <li><strong className="text-white">LG TV:</strong> Inside <strong>Web Browser</strong>, press Menu &rarr; <strong>Add to Bookmarks / Pin to Home</strong>.</li>
+                <li><strong className="text-white">Phone Shortcut:</strong> Keep Movie Arena installed on your phone and pair via the 6-digit TV PIN — no typing on TV needed.</li>
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* RIGHT (5 Cols): Connect Phone to TV (Live Remote & PIN Pairing) */}
@@ -826,6 +885,87 @@ export default function SmartTvSetupGuide({
                 )}
               </div>
 
+              {(onEnterFullscreen || onExitFullscreen || onPrevChannel || onNextChannel) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {onEnterFullscreen && (
+                    <button
+                      type="button"
+                      onClick={onEnterFullscreen}
+                      className="py-2.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Full Screen</span>
+                    </button>
+                  )}
+                  {onExitFullscreen && (
+                    <button
+                      type="button"
+                      onClick={onExitFullscreen}
+                      className="py-2.5 bg-white/10 hover:bg-white/15 border border-white/10 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5 text-zinc-300" />
+                      <span>Exit Full</span>
+                    </button>
+                  )}
+                  {onPrevChannel && (
+                    <button
+                      type="button"
+                      onClick={onPrevChannel}
+                      className="py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev CH</span>
+                    </button>
+                  )}
+                  {onNextChannel && (
+                    <button
+                      type="button"
+                      onClick={onNextChannel}
+                      className="py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <span>Next CH</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {onSendTab && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Send Hub to TV:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: "movies", label: "Movies" },
+                      { id: "channels", label: "Live TV" },
+                      { id: "football_center", label: "Football" },
+                      { id: "wildlife", label: "Wildlife" },
+                      { id: "arena_tv", label: "Nick / Arena TV" },
+                      { id: "j_kids", label: "Kids" }
+                    ].map((hub) => (
+                      <button
+                        key={hub.id}
+                        type="button"
+                        onClick={() => onSendTab(hub.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-400/40 text-xs font-bold text-slate-200 hover:text-white cursor-pointer transition-colors"
+                      >
+                        {hub.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {onOpenAiVoice && (
+                <button
+                  type="button"
+                  onClick={onOpenAiVoice}
+                  className="w-full min-h-[44px] px-4 py-2.5 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Mic className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span>Talk to AI to Control TV</span>
+                </button>
+              )}
+
               {onOpenServerSelector && (
                 <button
                   type="button"
@@ -848,7 +988,7 @@ export default function SmartTvSetupGuide({
                   onClick={onBrowseMovies}
                   className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-black uppercase cursor-pointer"
                 >
-                  Browse Movies to Play
+                  Browse Movies
                 </button>
                 <button
                   type="button"
