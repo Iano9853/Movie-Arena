@@ -1,4 +1,4 @@
-const CACHE_NAME = 'movie-arena-pwa-v18-20261223';
+const CACHE_NAME = 'movie-arena-pwa-v19-20261226';
 const STATIC_ICONS = [
   '/manifest.json?v=5',
   '/movie_arena_icon.webp',

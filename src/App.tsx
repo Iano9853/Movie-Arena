@@ -4990,6 +4990,7 @@ export default function App() {
   const activePlayerUrlRef = useRef<string>("");
   const playerTypeRef = useRef<string | null>(null);
   const didRunFilterEffectRef = useRef<boolean>(false);
+  const skipNextCatalogEffectRef = useRef<boolean>(false);
   const moviesRequestSeqRef = useRef<number>(0);
   const tvRequestSeqRef = useRef<number>(0);
   const playRequestSeqRef = useRef<number>(0);
@@ -5628,6 +5629,10 @@ export default function App() {
   useEffect(() => {
     if (!didRunFilterEffectRef.current) {
       didRunFilterEffectRef.current = true;
+      return;
+    }
+    if (skipNextCatalogEffectRef.current) {
+      skipNextCatalogEffectRef.current = false;
       return;
     }
 
@@ -6643,31 +6648,51 @@ export default function App() {
 
   const applyMovieFilter = (genreId: string, sortVal: "latest" | "" = "", scrollToGrid = true) => {
     const nextGenre = sortVal === "latest" ? "" : genreId;
+    const willChangeEffectDeps =
+      debouncedSearchQuery !== "" || activeMovieGenre !== nextGenre || activeMovieSort !== sortVal;
+    if (willChangeEffectDeps) {
+      skipNextCatalogEffectRef.current = true;
+    }
     setSearchQuery("");
     setDebouncedSearchQuery("");
     setActiveMovieGenre(nextGenre);
     setActiveMovieSort(sortVal);
     setShowAllHomeMovies(true);
-    fetchMovies("", nextGenre, sortVal);
+    void fetchMovies("", nextGenre, sortVal);
     if (scrollToGrid) {
       setTimeout(() => {
         const el = document.getElementById("full-movies-catalog-grid");
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!el) return;
+        try {
+          el.scrollIntoView({ behavior: isTvModeLayout ? "auto" : "smooth", block: "start" });
+        } catch {
+          try { el.scrollIntoView(true); } catch {}
+        }
       }, 60);
     }
   };
 
   const applyTvFilter = (genreId: string, sortVal: "latest" | "" = "", scrollToGrid = true) => {
     const nextGenre = sortVal === "latest" ? "" : genreId;
+    const willChangeEffectDeps =
+      debouncedSearchQuery !== "" || activeTvGenre !== nextGenre || activeTvSort !== sortVal;
+    if (willChangeEffectDeps) {
+      skipNextCatalogEffectRef.current = true;
+    }
     setSearchQuery("");
     setDebouncedSearchQuery("");
     setActiveTvGenre(nextGenre);
     setActiveTvSort(sortVal);
-    fetchTvShows("", nextGenre, sortVal);
+    void fetchTvShows("", nextGenre, sortVal);
     if (scrollToGrid) {
       setTimeout(() => {
         const el = document.getElementById("full-tv-catalog-grid");
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!el) return;
+        try {
+          el.scrollIntoView({ behavior: isTvModeLayout ? "auto" : "smooth", block: "start" });
+        } catch {
+          try { el.scrollIntoView(true); } catch {}
+        }
       }, 60);
     }
   };
@@ -14218,10 +14243,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   </span>
                 </div>
                 <button
-                  onClick={() => {
-                    setActiveMovieGenre("");
-                    setActiveMovieSort("");
-                  }}
+                  type="button"
+                  onClick={() => applyMovieFilter("", "", false)}
                   className="px-3 py-1 bg-cyan-500/15 hover:bg-cyan-500 border border-cyan-500/30 text-cyan-300 hover:text-slate-950 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                 >
                   Reset Filter ×

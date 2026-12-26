@@ -120,11 +120,11 @@ export default function CatalogFilterModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className={`fixed inset-0 z-[10050] bg-black/80 flex items-center justify-center p-3 sm:p-5 ${isTvMode ? "" : "backdrop-blur-sm"}`}
+      className={`fixed inset-0 z-[10050] bg-black/80 flex items-center justify-center p-3 sm:p-5 pointer-events-auto ${isTvMode ? "" : "backdrop-blur-sm"}`}
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-[#0d1422] border border-white/15 rounded-3xl shadow-2xl overflow-hidden text-left"
+        className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-[#0d1422] border border-white/15 rounded-3xl shadow-2xl overflow-hidden text-left pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
@@ -139,15 +139,18 @@ export default function CatalogFilterModal({
           </div>
           <button
             type="button"
-            onClick={() => setOpen(false)}
-            className="min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+            }}
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 touch-manipulation"
             aria-label="Close filters"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-5">
           {groups.map((group) => {
             const items = options.filter((o) => o.group === group);
             if (items.length === 0) return null;
@@ -169,11 +172,12 @@ export default function CatalogFilterModal({
                         data-tv-autofocus={group === "featured" && idx === 0 ? "true" : undefined}
                         autoFocus={isTvMode && group === "featured" && idx === 0}
                         aria-pressed={isSelected}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onSelect(opt.id, opt.sort === "latest" ? "latest" : "");
                           setOpen(false);
                         }}
-                        className={`text-left p-3 rounded-2xl border transition-colors cursor-pointer flex flex-col justify-between gap-1 min-h-[68px] ${
+                        className={`text-left p-3 rounded-2xl border transition-colors cursor-pointer flex flex-col justify-between gap-1 min-h-[68px] touch-manipulation ${
                           isSelected
                             ? activeChipClass
                             : "bg-[#121b2e] hover:bg-[#192640] border-white/10 text-white"
@@ -210,20 +214,24 @@ export default function CatalogFilterModal({
         <div className="px-5 py-3.5 border-t border-white/10 bg-[#090e18] flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               onReset();
               setOpen(false);
             }}
             disabled={!hasActiveFilter}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Filters</span>
           </button>
           <button
             type="button"
-            onClick={() => setOpen(false)}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-white hover:bg-slate-200 text-slate-950 text-xs font-black cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+            }}
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-white hover:bg-slate-200 text-slate-950 text-xs font-black cursor-pointer touch-manipulation"
           >
             Done
           </button>
@@ -236,8 +244,11 @@ export default function CatalogFilterModal({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${accentBtnClass}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 touch-manipulation ${accentBtnClass}`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
