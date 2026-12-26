@@ -486,6 +486,7 @@ export default function App() {
     setDebouncedSearchQuery("");
     setActiveMovieGenre("");
     setActiveMovieSort("");
+    setShowAllHomeMovies(false);
     setTabHistory((hist) => {
       if (hist.length === 0) {
         setActiveTab("movies");
@@ -497,7 +498,7 @@ export default function App() {
       return nextHist;
     });
     if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { window.scrollTo(0, 0); }
     }
   }, []);
 
@@ -508,8 +509,9 @@ export default function App() {
     setDebouncedSearchQuery("");
     setActiveMovieGenre("");
     setActiveMovieSort("");
+    setShowAllHomeMovies(false);
     if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { window.scrollTo(0, 0); }
     }
   }, []);
 
@@ -13853,7 +13855,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* MOVIES & ARENA HOME TAB */}
         {activeTab === "movies" && (() => {
           const topMatch = orderedMatches[0];
-          const isDefaultHome = !searchQuery.trim() && !activeMovieGenre && activeMovieSort === "";
+          const isDefaultHome = !searchQuery.trim() && !activeMovieGenre && activeMovieSort === "" && !showAllHomeMovies;
           const quickLiveChannels = (iptvChannels.length > 0 ? iptvChannels : [
             { id: "inooro_tv_ke", name: "Inooro TV Kenya", shortLabel: "Inooro TV", badge: "INOORO", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/5qFJtmo.png", streamUrl: "https://live-onesignal.royalmedia.co.ke/live/T-MxRsFebq6zx7k2QFMbLw.m3u8" },
             { id: "k24_tv_kenya", name: "K24 TV HD", shortLabel: "K24 TV", badge: "K24", group: "Kenyan Live TV", category: "News", logo: "https://i.imgur.com/SUjo6Bm.png", streamUrl: "https://livecdn.premiumfree.tv/afxpstr/K24Backup/index.m3u8" },
@@ -13888,6 +13890,11 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       setDebouncedSearchQuery("");
                       setActiveMovieGenre("");
                       setActiveMovieSort("");
+                      setShowAllHomeMovies(false);
+                      void fetchMovies("", "", "");
+                      if (typeof window !== "undefined") {
+                        try { window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" }); } catch { window.scrollTo(0, 0); }
+                      }
                     }}
                     className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-cyan-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
                   >
@@ -13905,7 +13912,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <span className="text-slate-300 font-medium truncate">
                     {searchQuery.trim()
                       ? `Search Results for "${searchQuery.trim()}"`
-                      : `Filter: ${getActiveFilterLabel(MOVIE_FILTER_OPTIONS, activeMovieGenre, activeMovieSort)}`}
+                      : activeMovieGenre || activeMovieSort === "latest"
+                        ? `Full Movies · Filter: ${getActiveFilterLabel(MOVIE_FILTER_OPTIONS, activeMovieGenre, activeMovieSort)}`
+                        : "Full Movies Catalog"}
                   </span>
                 </div>
               </div>
@@ -14034,7 +14043,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             </div>
 
             {/* TRACKED PROGRAMMES STATUS DASHBOARD */}
-            {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && (
+            {trackedProgrammes && trackedProgrammes.length > 0 && isDefaultHome && (
               <div className="bg-[#101826] p-4 border border-white/10 rounded-2xl space-y-3 animate-fadeIn">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
@@ -14219,8 +14228,16 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <button
                 type="button"
                 onClick={() => {
+                  const enteringFullSection = isDefaultHome;
                   setShowAllHomeMovies(true);
-                  loadMoreMovies();
+                  if (!enteringFullSection) {
+                    loadMoreMovies();
+                  } else {
+                    if (movies.length <= 24) loadMoreMovies();
+                    if (typeof window !== "undefined") {
+                      try { window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" }); } catch { window.scrollTo(0, 0); }
+                    }
+                  }
                 }}
                 disabled={isMoreMoviesLoading}
                 className="min-h-[42px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs sm:text-sm font-extrabold cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -14282,10 +14299,9 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     onAction={() => {
                       setShowAllHomeMovies(true);
                       if (movies.length <= 24) loadMoreMovies();
-                      setTimeout(() => {
-                        const target = document.getElementById("full-movies-catalog-grid");
-                        if (target) target.scrollIntoView({ behavior: isTvModeLayout ? "auto" : "smooth", block: "start" });
-                      }, 60);
+                      if (typeof window !== "undefined") {
+                        try { window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" }); } catch { window.scrollTo(0, 0); }
+                      }
                     }}
                     onSelect={stableSelectMovie}
                     onToggleTrack={stableToggleTrack}
@@ -14419,13 +14435,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                       {(searchQuery.trim() !== "" || activeMovieGenre !== "" || activeMovieSort !== "") && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSearchQuery("");
-                            setDebouncedSearchQuery("");
-                            setActiveMovieGenre("");
-                            setActiveMovieSort("");
-                            fetchMovies("", "", "");
-                          }}
+                          onClick={() => applyMovieFilter("", "", false)}
                           className="min-h-[44px] px-4 py-2.5 bg-[#0a0f18] hover:bg-white/10 border border-white/15 text-slate-200 font-bold text-xs rounded-xl cursor-pointer transition-colors"
                         >
                           Reset Filters
@@ -14468,7 +14478,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           {hasHiddenHomeMovies && (
                             <button
                               type="button"
-                              onClick={() => setShowAllHomeMovies(true)}
+                              onClick={() => {
+                                setShowAllHomeMovies(true);
+                                if (typeof window !== "undefined") {
+                                  try { window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" }); } catch { window.scrollTo(0, 0); }
+                                }
+                              }}
                               className="px-6 py-3.5 bg-[#101826] hover:bg-[#152033] text-cyan-300 border border-cyan-400/40 font-extrabold text-xs uppercase tracking-wider rounded-xl transition-colors cursor-pointer shadow-lg active:scale-95"
                             >
                               Show All {movies.length} Titles
@@ -14476,8 +14491,12 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                           )}
                           <button
                             onClick={() => {
+                              const enteringFullSection = isDefaultHome;
                               setShowAllHomeMovies(true);
                               loadMoreMovies();
+                              if (enteringFullSection && typeof window !== "undefined") {
+                                try { window.scrollTo({ top: 0, behavior: isTvModeLayout ? "auto" : "smooth" }); } catch { window.scrollTo(0, 0); }
+                              }
                             }}
                             disabled={isMoreMoviesLoading}
                             className="px-8 py-3.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs uppercase tracking-wider rounded-xl transition-colors cursor-pointer shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
@@ -14838,6 +14857,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* 🎨 DEDICATED CARTOONS SECTION */}
         {(activeTab === "cartoons" || activeTab === "animations") && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-emerald-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-emerald-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-emerald-300 font-bold truncate">Cartoons &amp; Animation</span>
+            </div>
             <Section3DSearchBar
               sectionId="cartoons"
               title="Cartoons & Animated Features Zone 🎨"
@@ -16103,6 +16133,17 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
         {/* TV SHOWS TAB */}
         {activeTab === "tv" && (
           <div className="space-y-8 animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 bg-[#101826] border border-sky-500/25 rounded-2xl px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0a0f18] hover:bg-sky-500 hover:text-slate-950 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-sky-300 font-bold truncate">TV Shows &amp; Series</span>
+            </div>
             {/* 3D Animated TV Shows Search Console */}
             <Section3DSearchBar
               sectionId="tv"
@@ -16129,7 +16170,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
             />
 
             {/* TRACKED PROGRAMMES STATUS DASHBOARD */}
-            {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && (
+            {trackedProgrammes && trackedProgrammes.length > 0 && searchQuery.trim() === "" && !activeTvGenre && activeTvSort !== "latest" && (
               <div className="bg-neutral-950/40 p-4 border border-sky-500/10 rounded-2xl space-y-3 animate-fadeIn">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center space-x-2">
