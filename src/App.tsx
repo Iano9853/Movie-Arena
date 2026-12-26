@@ -6080,7 +6080,7 @@ export default function App() {
     try {
       const endpoint = query 
         ? `/api/movies/search?query=${encodeURIComponent(query)}&page=1` 
-        : `/api/movies/popular?page=1&genre=${genreFilter}&sort=${sortFilter}`;
+        : `/api/movies/popular?page=1&genre=${encodeURIComponent(genreFilter)}&sort=${encodeURIComponent(sortFilter)}`;
       const res = await fetchWithColdStartRetry(endpoint);
       const data = await safeReadJson(res, {} as any);
       if (reqSeq !== moviesRequestSeqRef.current) return;
@@ -6638,6 +6638,37 @@ export default function App() {
       if (reqSeq === tvRequestSeqRef.current) {
         setIsTvLoading(false);
       }
+    }
+  };
+
+  const applyMovieFilter = (genreId: string, sortVal: "latest" | "" = "", scrollToGrid = true) => {
+    const nextGenre = sortVal === "latest" ? "" : genreId;
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    setActiveMovieGenre(nextGenre);
+    setActiveMovieSort(sortVal);
+    setShowAllHomeMovies(true);
+    fetchMovies("", nextGenre, sortVal);
+    if (scrollToGrid) {
+      setTimeout(() => {
+        const el = document.getElementById("full-movies-catalog-grid");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  };
+
+  const applyTvFilter = (genreId: string, sortVal: "latest" | "" = "", scrollToGrid = true) => {
+    const nextGenre = sortVal === "latest" ? "" : genreId;
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    setActiveTvGenre(nextGenre);
+    setActiveTvSort(sortVal);
+    fetchTvShows("", nextGenre, sortVal);
+    if (scrollToGrid) {
+      setTimeout(() => {
+        const el = document.getElementById("full-tv-catalog-grid");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     }
   };
 
@@ -13849,9 +13880,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <span className="text-slate-300 font-medium truncate">
                     {searchQuery.trim()
                       ? `Search Results for "${searchQuery.trim()}"`
-                      : activeMovieSort === "latest"
-                        ? "Latest 2025/2026 Releases"
-                        : `Category Filter: ${activeMovieGenre}`}
+                      : `Filter: ${getActiveFilterLabel(MOVIE_FILTER_OPTIONS, activeMovieGenre, activeMovieSort)}`}
                   </span>
                 </div>
               </div>
@@ -13948,15 +13977,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                 activeSort={activeMovieSort}
                 isTvMode={isTvModeLayout}
                 accent="cyan"
-                onSelect={(genreId, sortVal) => {
-                  setActiveMovieGenre(genreId);
-                  setActiveMovieSort(sortVal);
-                  setShowAllHomeMovies(true);
-                }}
-                onReset={() => {
-                  setActiveMovieGenre("");
-                  setActiveMovieSort("");
-                }}
+                onSelect={(genreId, sortVal) => applyMovieFilter(genreId, sortVal, true)}
+                onReset={() => applyMovieFilter("", "", false)}
               />
               {[
                 { id: "", label: "All Movies", sort: "" as const },
@@ -13973,16 +13995,7 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                   <button
                     key={pill.label}
                     type="button"
-                    onClick={() => {
-                      if (pill.sort === "latest") {
-                        setActiveMovieSort("latest");
-                        setActiveMovieGenre("");
-                      } else {
-                        setActiveMovieGenre(pill.id);
-                        setActiveMovieSort("");
-                      }
-                      setShowAllHomeMovies(true);
-                    }}
+                    onClick={() => applyMovieFilter(pill.id, pill.sort, true)}
                     className={`min-h-[42px] px-3.5 py-1.5 rounded-xl font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
                       isActive
                         ? "bg-cyan-500 text-slate-950 font-bold"
@@ -14307,15 +14320,8 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
                     activeSort={activeMovieSort}
                     isTvMode={isTvModeLayout}
                     accent="cyan"
-                    onSelect={(genreId, sortVal) => {
-                      setActiveMovieGenre(genreId);
-                      setActiveMovieSort(sortVal);
-                      setShowAllHomeMovies(true);
-                    }}
-                    onReset={() => {
-                      setActiveMovieGenre("");
-                      setActiveMovieSort("");
-                    }}
+                    onSelect={(genreId, sortVal) => applyMovieFilter(genreId, sortVal, true)}
+                    onReset={() => applyMovieFilter("", "", false)}
                   />
                 </div>
               )}
@@ -16292,75 +16298,56 @@ Alternatively, you can get quick manual resolutions from our founder and CEO **I
               <p className="text-xs text-gray-500 font-mono">Auto embedded bypass players</p>
             </div>
 
-            {/* Modern TV Series Filters: Filter Popup + Top Quick Picks */}
-            {searchQuery.trim() === "" && (
-              <div className="flex flex-wrap items-center gap-2 bg-neutral-950/40 p-3 sm:p-4 border border-white/10 rounded-2xl">
-                <CatalogFilterModal
-                  title="Filter Full TV Series"
-                  options={TV_FILTER_OPTIONS}
-                  activeGenre={activeTvGenre}
-                  activeSort={activeTvSort}
-                  isTvMode={isTvModeLayout}
-                  accent="sky"
-                  onSelect={(genreId, sortVal) => {
-                    setActiveTvGenre(genreId);
-                    setActiveTvSort(sortVal);
-                  }}
-                  onReset={() => {
-                    setActiveTvGenre("");
-                    setActiveTvSort("");
-                  }}
-                />
-                {[
-                  { id: "", label: "All Series", sort: "" as const },
-                  { id: "nollywood", label: "Nollywood", sort: "" as const },
-                  { id: "black_shows", label: "Black Series", sort: "" as const },
-                  { id: "", label: "Latest 2025/2026", sort: "latest" as const },
-                  { id: "zombie", label: "Zombie", sort: "" as const },
-                  { id: "highschool", label: "High School", sort: "" as const },
-                  { id: "marvel", label: "Marvel", sort: "" as const },
-                  { id: "dc", label: "DC", sort: "" as const }
-                ].map((pill) => {
-                  const isSelected =
-                    (pill.sort === "latest" && activeTvSort === "latest") ||
-                    (pill.sort === "" && activeTvSort !== "latest" && activeTvGenre === pill.id);
-                  return (
-                    <button
-                      key={`tv-pill-${pill.label}`}
-                      type="button"
-                      onClick={() => {
-                        if (pill.sort === "latest") {
-                          setActiveTvSort("latest");
-                          setActiveTvGenre("");
-                        } else {
-                          setActiveTvGenre(pill.id);
-                          setActiveTvSort("");
-                        }
-                      }}
-                      className={`min-h-[42px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 border ${
-                        isSelected
-                          ? "bg-sky-500 text-slate-950 border-sky-400 font-extrabold"
-                          : "bg-[#101826] border-white/10 text-slate-300 hover:text-white hover:border-sky-500/40"
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
-                {(activeTvGenre || activeTvSort === "latest") && (
+            {/* Modern TV Series Filters: Filter Popup + Top Quick Picks (always visible so users can switch from search to any filter) */}
+            <div id="full-tv-catalog-grid" className="scroll-mt-24 flex flex-wrap items-center gap-2 bg-neutral-950/40 p-3 sm:p-4 border border-white/10 rounded-2xl">
+              <CatalogFilterModal
+                title="Filter Full TV Series"
+                options={TV_FILTER_OPTIONS}
+                activeGenre={activeTvGenre}
+                activeSort={activeTvSort}
+                isTvMode={isTvModeLayout}
+                accent="sky"
+                onSelect={(genreId, sortVal) => applyTvFilter(genreId, sortVal, true)}
+                onReset={() => applyTvFilter("", "", false)}
+              />
+              {[
+                { id: "", label: "All Series", sort: "" as const },
+                { id: "nollywood", label: "Nollywood", sort: "" as const },
+                { id: "black_shows", label: "Black Series", sort: "" as const },
+                { id: "", label: "Latest 2025/2026", sort: "latest" as const },
+                { id: "zombie", label: "Zombie", sort: "" as const },
+                { id: "highschool", label: "High School", sort: "" as const },
+                { id: "marvel", label: "Marvel", sort: "" as const },
+                { id: "dc", label: "DC", sort: "" as const }
+              ].map((pill) => {
+                const isSelected =
+                  (pill.sort === "latest" && activeTvSort === "latest") ||
+                  (pill.sort === "" && activeTvSort !== "latest" && activeTvGenre === pill.id);
+                return (
                   <button
+                    key={`tv-pill-${pill.label}`}
                     type="button"
-                    onClick={() => {
-                      setActiveTvGenre("");
-                      setActiveTvSort("");
-                    }}
-                    className="min-h-[42px] px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold transition-colors cursor-pointer ml-auto"
+                    onClick={() => applyTvFilter(pill.id, pill.sort, true)}
+                    className={`min-h-[42px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 border ${
+                      isSelected
+                        ? "bg-sky-500 text-slate-950 border-sky-400 font-extrabold"
+                        : "bg-[#101826] border-white/10 text-slate-300 hover:text-white hover:border-sky-500/40"
+                    }`}
                   >
-                    Reset ×
+                    {pill.label}
                   </button>
-                )}
-              </div>
-            )}
+                );
+              })}
+              {(activeTvGenre || activeTvSort === "latest" || searchQuery.trim() !== "") && (
+                <button
+                  type="button"
+                  onClick={() => applyTvFilter("", "", false)}
+                  className="min-h-[42px] px-3 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 rounded-xl text-xs font-bold transition-colors cursor-pointer ml-auto"
+                >
+                  Reset ×
+                </button>
+              )}
+            </div>
 
             {/* TV Search Grid */}
             {isTvLoading ? (

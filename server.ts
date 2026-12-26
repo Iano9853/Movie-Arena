@@ -4275,13 +4275,36 @@ app.get("/api/movies/popular", async (req, res) => {
         }
       }
 
+      // CLEAN GENRE SLUGS FOR MOVIES (supports both slugs and legacy TMDB IDs)
+      else if (genre === "scifi" || genre === "sci-fi" || genre === "28|878") {
+        const discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${queryParam}&include_adult=false&with_genres=878&without_genres=10751,16&vote_count.gte=50&sort_by=popularity.desc`;
+        const response = await fetch(`https://api.themoviedb.org/3/discover/movie?${discoverParams}`);
+        const data = await response.json();
+        results = (data.results || [])
+          .map((m: any) => ({ ...m, media_type: "movie" }))
+          .filter((m: any) => isMovieReleased(m.release_date));
+      } else if (genre === "action_thriller" || genre === "28|53") {
+        const discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${queryParam}&include_adult=false&with_genres=28,53&vote_count.gte=40&sort_by=popularity.desc`;
+        const response = await fetch(`https://api.themoviedb.org/3/discover/movie?${discoverParams}`);
+        const data = await response.json();
+        results = (data.results || [])
+          .map((m: any) => ({ ...m, media_type: "movie" }))
+          .filter((m: any) => isMovieReleased(m.release_date));
+      }
+
       // STANDARD TMDB GENRE IDs / SORT BY LATEST
       else {
         let discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${queryParam}&include_adult=false`;
-        if (genre) discoverParams += `&with_genres=${genre}`;
-        if (year) discoverParams += `&primary_release_year=${year}`;
+        if (genre) {
+          discoverParams += `&with_genres=${encodeURIComponent(genre)}`;
+          if (genre === "35") discoverParams += `&without_genres=27,53&vote_count.gte=50`;
+          else if (genre === "10749") discoverParams += `&without_genres=27,28&vote_count.gte=50`;
+          else if (genre === "27") discoverParams += `&vote_count.gte=25`;
+        }
+        if (year) discoverParams += `&primary_release_year=${encodeURIComponent(year)}`;
         if (sort === "latest") {
-          discoverParams += `&sort_by=primary_release_date.desc&vote_count.gte=10`;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          discoverParams += `&primary_release_date.gte=2025-01-01&primary_release_date.lte=${todayIso}&sort_by=popularity.desc&vote_count.gte=20`;
         } else {
           discoverParams += `&sort_by=popularity.desc`;
         }
@@ -5155,99 +5178,63 @@ app.get("/api/tv/popular", async (req, res) => {
         }
       }
 
-      // THEMATIC CATEGORY 3: Kingdom & Fantasy Thrones
-      else if (genre === "kingdom") {
-        const kTvQueries = ["House of the Dragon", "Game of Thrones", "The Witcher", "The Last Kingdom", "Vikings", "The Lord of the Rings: The Rings of Power", "Shogun"];
-        for (const q of kTvQueries) {
-          try {
-            const sRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=${page}`);
-            const sData = await sRes.json();
-            const sShows = (sData.results || []).map((m: any) => ({ ...m, media_type: "tv" })).filter((m: any) => isTvReleased(m.first_air_date));
-            const seen = new Set(results.map((r: any) => String(r.id)));
-            sShows.forEach((m: any) => {
-              if (!seen.has(String(m.id))) {
-                seen.add(String(m.id));
-                results.push(m);
-              }
-            });
-          } catch (e) {}
+      // Helper to fetch exact curated TV series cleanly without talk-show/anime/BTS noise
+      // (used by kingdom, marvel, dc, warner, erotic, scifi, horror, romance)
+      else if (["kingdom", "marvel", "dc", "warner", "erotic"].includes(genre)) {
+        const queryMap: Record<string, string[]> = {
+          kingdom: ["House of the Dragon", "Game of Thrones", "The Witcher", "The Last Kingdom", "Vikings", "The Rings of Power", "Shogun", "Spartacus", "Merlin", "Marco Polo"],
+          marvel: ["Loki", "WandaVision", "Daredevil", "Moon Knight", "Hawkeye", "Agatha All Along", "The Falcon and The Winter Soldier", "Ms. Marvel", "The Punisher", "Jessica Jones"],
+          dc: ["Peacemaker", "The Penguin", "Gotham", "Arrow", "The Flash", "Titans", "Superman & Lois", "Doom Patrol", "Smallville", "Lucifer"],
+          warner: ["Succession", "The Last of Us", "The White Lotus", "Euphoria", "Chernobyl", "True Detective", "The Sopranos", "The Wire", "Westworld", "Barry"],
+          erotic: ["Sex/Life", "Euphoria", "Elite", "Normal People", "The Idol", "The Affair", "Bridgerton", "Outlander", "Tell Me Lies", "Masters of Sex"]
+        };
+        const noiseRx = /(house that dragons built|enter the house|talk|after\s*show|behind the scenes|making of|special|kurogane|mythical detective|project loki|recap)/i;
+        const pageNum = Math.max(1, Number(page) || 1);
+        const allQueries = queryMap[genre] || [];
+        if (pageNum === 1) {
+          const seen = new Set<string>();
+          const fetched = await Promise.allSettled(
+            allQueries.map((q) =>
+              fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=1`).then((r) => r.json())
+            )
+          );
+          fetched.forEach((resp, idx) => {
+            if (resp.status !== "fulfilled" || !Array.isArray(resp.value?.results)) return;
+            const target = allQueries[idx].toLowerCase();
+            const candidates = resp.value.results
+              .filter((m: any) => m && m.id && m.poster_path && isTvReleased(m.first_air_date))
+              .filter((m: any) => !noiseRx.test(String(m.name || "")))
+              .sort((a: any, b: any) => {
+                const aExact = String(a.name || "").toLowerCase() === target ? 1 : 0;
+                const bExact = String(b.name || "").toLowerCase() === target ? 1 : 0;
+                if (aExact !== bExact) return bExact - aExact;
+                return (b.vote_count || 0) - (a.vote_count || 0);
+              });
+            const pick = candidates[0];
+            if (pick && !seen.has(String(pick.id))) {
+              seen.add(String(pick.id));
+              results.push({ ...pick, media_type: "tv" });
+            }
+          });
         }
-      }
-
-      // THEMATIC CATEGORY 4: Marvel Series
-      else if (genre === "marvel") {
-        const mTvQueries = ["Loki", "WandaVision", "Daredevil", "Moon Knight", "Hawkeye", "Agatha All Along", "The Falcon and The Winter Soldier"];
-        for (const q of mTvQueries) {
-          try {
-            const sRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=${page}`);
-            const sData = await sRes.json();
-            const sShows = (sData.results || []).map((m: any) => ({ ...m, media_type: "tv" })).filter((m: any) => isTvReleased(m.first_air_date));
-            const seen = new Set(results.map((r: any) => String(r.id)));
-            sShows.forEach((m: any) => {
-              if (!seen.has(String(m.id))) {
-                seen.add(String(m.id));
-                results.push(m);
-              }
-            });
-          } catch (e) {}
-        }
-      }
-
-      // THEMATIC CATEGORY 5: DC Extended Series
-      else if (genre === "dc") {
-        const dcTvQueries = ["Peacemaker", "The Penguin", "Gotham", "Arrow", "The Flash", "Titans", "Superman & Lois"];
-        for (const q of dcTvQueries) {
-          try {
-            const sRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=${page}`);
-            const sData = await sRes.json();
-            const sShows = (sData.results || []).map((m: any) => ({ ...m, media_type: "tv" })).filter((m: any) => isTvReleased(m.first_air_date));
-            const seen = new Set(results.map((r: any) => String(r.id)));
-            sShows.forEach((m: any) => {
-              if (!seen.has(String(m.id))) {
-                seen.add(String(m.id));
-                results.push(m);
-              }
-            });
-          } catch (e) {}
-        }
-      }
-
-      // THEMATIC CATEGORY 6: Warner Bros & HBO Originals
-      else if (genre === "warner") {
-        const wbTvQueries = ["House of the Dragon", "Succession", "The Last of Us", "The White Lotus", "Euphoria", "Chernobyl", "True Detective", "The Sopranos"];
-        for (const q of wbTvQueries) {
-          try {
-            const sRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=${page}`);
-            const sData = await sRes.json();
-            const sShows = (sData.results || []).map((m: any) => ({ ...m, media_type: "tv" })).filter((m: any) => isTvReleased(m.first_air_date));
-            const seen = new Set(results.map((r: any) => String(r.id)));
-            sShows.forEach((m: any) => {
-              if (!seen.has(String(m.id))) {
-                seen.add(String(m.id));
-                results.push(m);
-              }
-            });
-          } catch (e) {}
-        }
-      }
-
-      // THEMATIC CATEGORY 7: Erotic & Mature Series
-      else if (genre === "erotic") {
-        const erTvQueries = ["Sex/Life", "Euphoria", "Elite", "Normal People", "The Idol", "The Affair", "Bridgerton"];
-        for (const q of erTvQueries) {
-          try {
-            const sRes = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=${page}`);
-            const sData = await sRes.json();
-            const sShows = (sData.results || []).map((m: any) => ({ ...m, media_type: "tv" })).filter((m: any) => isTvReleased(m.first_air_date));
-            const seen = new Set(results.map((r: any) => String(r.id)));
-            sShows.forEach((m: any) => {
-              if (!seen.has(String(m.id))) {
-                seen.add(String(m.id));
-                results.push(m);
-              }
-            });
-          } catch (e) {}
-        }
+        // Append extra genre-matched discover series for pagination and variety
+        const extraDiscoverUrl =
+          genre === "kingdom"
+            ? `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&with_genres=10765,10759&without_genres=16,10762,10767&vote_count.gte=120&sort_by=popularity.desc`
+            : genre === "erotic"
+              ? `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&with_genres=18&with_keywords=158718|9840&without_genres=16,10762,10764,10767,10766&vote_count.gte=80&sort_by=popularity.desc`
+              : `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&with_genres=${genre === "warner" ? "18,80" : "10759,10765"}&without_genres=16,10762,10764,10767,10766&vote_count.gte=150&sort_by=popularity.desc`;
+        try {
+          const dRes = await fetch(extraDiscoverUrl);
+          const dData = await dRes.json();
+          const seen = new Set(results.map((r: any) => String(r.id)));
+          for (const m of (dData.results || [])) {
+            if (m && m.id && !seen.has(String(m.id)) && isTvReleased(m.first_air_date) && !noiseRx.test(String(m.name || ""))) {
+              seen.add(String(m.id));
+              results.push({ ...m, media_type: "tv" });
+            }
+          }
+        } catch (e) {}
       }
 
       // THEMATIC CATEGORY 8: Black TV Series & Stars (Ruthless, Zatima, All The Queen's Men, The Oval, Power Universe, BMF)
@@ -5527,13 +5514,88 @@ app.get("/api/tv/popular", async (req, res) => {
         }
       }
 
+      // CLEAN TV GENRE SLUGS (also handle legacy pipe-separated TMDB IDs)
+      else if (["scifi", "sci-fi", "10759|10765", "horror", "10765|9648", "romance", "10766|18"].includes(genre)) {
+        const pageNum = Math.max(1, Number(page) || 1);
+        const curatedMap: Record<string, string[]> = {
+          scifi: ["Severance", "Stranger Things", "Dark", "Fallout", "Silo", "Black Mirror", "The Expanse", "Foundation", "3 Body Problem", "Altered Carbon", "Westworld", "Andor"],
+          horror: ["From", "The Haunting of Hill House", "Midnight Mass", "American Horror Story", "Evil", "Hannibal", "Penny Dreadful", "Yellowjackets", "The Fall of the House of Usher", "Chucky", "Bates Motel", "Supernatural"],
+          romance: ["Bridgerton", "The Summer I Turned Pretty", "Normal People", "Heartstopper", "Outlander", "Emily in Paris", "One Day", "Maxton Hall", "Nobody Wants This", "Jane the Virgin", "XO, Kitty", "Crash Landing on You"]
+        };
+        const normalizedKey =
+          genre === "10759|10765" || genre === "sci-fi"
+            ? "scifi"
+            : genre === "10765|9648"
+              ? "horror"
+              : genre === "10766|18"
+                ? "romance"
+                : genre;
+        const seen = new Set<string>();
+        if (pageNum === 1) {
+          const titles = curatedMap[normalizedKey] || [];
+          const resps = await Promise.allSettled(
+            titles.map((q) =>
+              fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY_RESOLVED}&query=${encodeURIComponent(q)}&page=1`).then((r) => r.json())
+            )
+          );
+          resps.forEach((resp, idx) => {
+            if (resp.status !== "fulfilled" || !Array.isArray(resp.value?.results)) return;
+            const target = titles[idx].toLowerCase();
+            const candidates = resp.value.results
+              .filter((m: any) => m && m.id && m.poster_path && isTvReleased(m.first_air_date))
+              .sort((a: any, b: any) => {
+                const aExact = String(a.name || "").toLowerCase() === target ? 1 : 0;
+                const bExact = String(b.name || "").toLowerCase() === target ? 1 : 0;
+                if (aExact !== bExact) return bExact - aExact;
+                return (b.vote_count || 0) - (a.vote_count || 0);
+              });
+            const pick = candidates[0];
+            if (pick && !seen.has(String(pick.id))) {
+              seen.add(String(pick.id));
+              results.push({ ...pick, media_type: "tv" });
+            }
+          });
+        }
+        const discoverUrl =
+          normalizedKey === "scifi"
+            ? `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&with_genres=10765&without_genres=16,10762,10764,10767,10766&with_keywords=9882|4565|9951|310|161176&vote_count.gte=60&sort_by=popularity.desc`
+            : normalizedKey === "horror"
+              ? `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&without_genres=16,10762,10764,10767,10766&with_keywords=12339|6152|10292|9826|3133|162846&vote_count.gte=40&sort_by=popularity.desc`
+              : `https://api.themoviedb.org/3/discover/tv?api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${pageNum}&with_genres=18&without_genres=16,10762,10764,10767,10766,80&with_keywords=9840|9799|158718|250490&vote_count.gte=50&sort_by=popularity.desc`;
+        try {
+          const response = await fetch(discoverUrl);
+          const data = await response.json();
+          for (const m of (data.results || [])) {
+            if (m && m.id && !seen.has(String(m.id)) && isTvReleased(m.first_air_date)) {
+              seen.add(String(m.id));
+              results.push({ ...m, media_type: "tv" });
+            }
+          }
+        } catch (e) {}
+      } else if (genre === "action_thriller" || genre === "10759|80") {
+        const discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${page}&include_adult=false&with_genres=10759,80&without_genres=16,10762,10764,10767,10766&vote_count.gte=60&sort_by=popularity.desc`;
+        const response = await fetch(`https://api.themoviedb.org/3/discover/tv?${discoverParams}`);
+        const data = await response.json();
+        results = (data.results || [])
+          .map((m: any) => ({ ...m, media_type: "tv" }))
+          .filter((m: any) => isTvReleased(m.first_air_date));
+      } else if (genre === "comedy" || genre === "35") {
+        const discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${page}&include_adult=false&with_genres=35&without_genres=16,10762,10764,10767,10763,10766&vote_count.gte=120&sort_by=popularity.desc`;
+        const response = await fetch(`https://api.themoviedb.org/3/discover/tv?${discoverParams}`);
+        const data = await response.json();
+        results = (data.results || [])
+          .map((m: any) => ({ ...m, media_type: "tv" }))
+          .filter((m: any) => isTvReleased(m.first_air_date));
+      }
+
       // STANDARD TMDB TV GENRE IDS
       else {
         let discoverParams = `api_key=${TMDB_API_KEY_RESOLVED}&language=en-US&page=${page}&include_adult=false`;
-        if (genre) discoverParams += `&with_genres=${genre}`;
-        if (year) discoverParams += `&first_air_date_year=${year}`;
+        if (genre) discoverParams += `&with_genres=${encodeURIComponent(genre)}`;
+        if (year) discoverParams += `&first_air_date_year=${encodeURIComponent(year)}`;
         if (sort === "latest") {
-          discoverParams += `&sort_by=first_air_date.desc&vote_count.gte=10`;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          discoverParams += `&first_air_date.gte=2025-01-01&first_air_date.lte=${todayIso}&without_genres=10764,10767,10763,10766&sort_by=popularity.desc&vote_count.gte=20`;
         } else {
           discoverParams += `&sort_by=popularity.desc`;
         }
