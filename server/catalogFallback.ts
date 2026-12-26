@@ -493,6 +493,46 @@ export const CURATED_MOVIES_VAULT: any[] = [
   makeCurated(496243, "tt6751668", "Parasite", "movie", "2019-05-30", "Greed and class discrimination threaten the newly formed symbiotic relationship between the wealthy Park family and the destitute Kim clan.", 8.5, ["thriller", "drama", "kdrama"], { original_language: "ko" }),
   makeCurated(216015, "tt2322441", "Fifty Shades of Grey", "movie", "2015-02-11", "Literature student Anastasia Steele's life changes forever when she meets handsome yet tormented billionaire Christian Grey.", 5.9, ["romance", "drama", "erotic"]),
   makeCurated(664413, "tt10886166", "365 Days", "movie", "2020-02-07", "Massimo is a member of the Sicilian Mafia family and Laura is a sales director whose paths cross in an intense romance.", 7.0, ["romance", "drama", "erotic"]),
+  // Extra Verified Marvel, DC, Zombie & Steamy Romance
+  makeCurated(299536, "tt4154756", "Avengers: Infinity War", "movie", "2018-04-25", "The Avengers and their allies must be willing to sacrifice all in an attempt to defeat the powerful Thanos.", 8.2, ["action", "scifi", "marvel", "blockbuster"]),
+  makeCurated(24428, "tt0848228", "The Avengers", "movie", "2012-04-25", "Earth's mightiest heroes must come together to stop Loki and his alien army from enslaving humanity.", 8.0, ["action", "scifi", "marvel", "blockbuster"]),
+  makeCurated(1726, "tt0371746", "Iron Man", "movie", "2008-04-30", "After being held captive in an Afghan cave, billionaire engineer Tony Stark creates a unique weaponized suit of armor to fight evil.", 7.7, ["action", "scifi", "marvel"]),
+  makeCurated(475557, "tt7286456", "Joker", "movie", "2019-10-02", "In 1981 Gotham City, a struggling stand-up comedian descends into madness and inspires a revolution.", 8.1, ["crime", "drama", "thriller", "dc", "warner"]),
+  makeCurated(272, "tt0372784", "Batman Begins", "movie", "2005-06-10", "After witnessing his parents' death, Bruce Wayne learns the art of fighting to confront injustice in Gotham City.", 7.7, ["action", "crime", "dc", "warner"]),
+  makeCurated(49026, "tt1345836", "The Dark Knight Rises", "movie", "2012-07-16", "Eight years after the Joker's reign of anarchy, Batman returns to defend Gotham from the ruthless terrorist Bane.", 7.8, ["action", "thriller", "dc", "warner"]),
+  makeCurated("tt0993840", "tt0993840", "Army of the Dead", "movie", "2021-05-14", "Following a zombie outbreak in Las Vegas, a group of mercenaries takes the ultimate gamble by venturing into the quarantine zone.", 6.8, ["action", "horror", "zombie"]),
+  makeCurated(747, "tt0365748", "Shaun of the Dead", "movie", "2004-04-09", "A man decides to turn his moribund life around by winning back his ex-girlfriend during a zombie apocalypse.", 7.5, ["comedy", "horror", "zombie"]),
+  makeCurated(581392, "tt8850222", "Peninsula", "movie", "2020-07-15", "Four years after the Korean peninsula is overrun by zombies, a former soldier returns on a perilous mission.", 6.9, ["action", "horror", "zombie", "kdrama"], { original_language: "ko" }),
+  makeCurated("tt0120663", "tt0120663", "Eyes Wide Shut", "movie", "1999-07-16", "A Manhattan doctor embarks on a bizarre, night-long odyssey after his wife's admission of unfulfilled longing.", 7.5, ["drama", "mystery", "thriller", "warner", "erotic"]),
+  makeCurated("tt0103772", "tt0103772", "Basic Instinct", "movie", "1992-03-20", "A violent police detective investigates a brutal murder that might involve a manipulative and seductive novelist.", 7.1, ["mystery", "thriller", "erotic"]),
+  makeCurated("tt4126476", "tt4126476", "After", "movie", "2019-04-12", "A young woman falls for a guy with a dark secret and the two embark on a rocky, passionate relationship.", 6.2, ["romance", "drama", "highschool", "erotic"]),
+  makeCurated("tt4465564", "tt4465564", "Fifty Shades Darker", "movie", "2017-02-09", "While Christian wrestles with his inner demons, Anastasia must confront the anger and envy of the women who came before her.", 6.4, ["romance", "drama", "erotic"]),
+  // Verified Nollywood Cinema Vault
+  makeCurated("tt19704612", "tt19704612", "Gangs of Lagos", "movie", "2023-04-07", "A group of friends grow up on the streets of Isale Eko, Lagos, where street crime and political violence pull them into a deadly gang war.", 7.2, ["nollywood", "black_movies", "action", "crime", "thriller"]),
+  makeCurated("tt24083908", "tt24083908", "The Black Book", "movie", "2023-09-22", "After his son is framed for a kidnapping, a bereaved deacon takes justice into his own hands and fights a corrupt police gang.", 7.3, ["nollywood", "black_movies", "action", "crime", "thriller"]),
+  makeCurated("tt21432050", "tt21432050", "Anikulapo", "movie", "2022-09-30", "After an affair with a queen leads to his demise, a zealous traveler encounters a mystical bird with the power to give him another life.", 7.1, ["nollywood", "black_movies", "drama", "fantasy", "kingdom"]),
+  makeCurated("tt28546464", "tt28546464", "Jagun Jagun", "movie", "2023-08-10", "A young man determined to become a powerful warrior joins an elite army, only to face the wrath of a ruthless warlord.", 7.6, ["nollywood", "black_movies", "action", "drama", "kingdom"]),
+  makeCurated("tt8329618", "tt8329618", "King of Boys", "movie", "2018-10-26", "Alhaja Eniola Salami, a businesswoman and philanthropist with a checkered past, is drawn into a fierce power struggle.", 7.8, ["nollywood", "black_movies", "crime", "drama", "thriller"]),
+  makeCurated("tt29769154", "tt29769154", "A Tribe Called Judah", "movie", "2023-12-15", "A family of five brothers attempts to rob a small mall to raise money for their mother's urgent surgery.", 7.4, ["nollywood", "black_movies", "comedy", "crime", "drama"]),
+  makeCurated("tt19704920", "tt19704920", "Brotherhood", "movie", "2022-09-23", "Two orphaned brothers take opposite sides of the law in Lagos, one becoming a cop and the other a notorious armed robber.", 7.1, ["nollywood", "black_movies", "action", "crime", "thriller"]),
+  makeCurated("tt5978822", "tt5978822", "The Wedding Party", "movie", "2016-12-16", "A lavish Lagos wedding descends into joyful chaos as feuding parents, uninvited guests, and ex-lovers collide.", 7.2, ["nollywood", "black_movies", "comedy", "romance"]),
+  makeCurated("tt21094306", "tt21094306", "Breath of Life", "movie", "2023-12-15", "After a devastating tragedy drains his will to live, a brilliant clergyman finds renewed hope through a young houseman.", 7.6, ["nollywood", "black_movies", "drama"]),
+  makeCurated("tt12539758", "tt12539758", "Living in Bondage: Breaking Free", "movie", "2019-11-08", "An ambitious young man is lured into a shadowy occult brotherhood promising boundless wealth at a terrifying price.", 7.0, ["nollywood", "black_movies", "drama", "thriller", "mystery"]),
+  makeCurated("tt14099462", "tt14099462", "Omo Ghetto: The Saga", "movie", "2020-12-25", "Twin sisters raised in vastly different worlds reunite in hilarious and explosive fashion across Lagos.", 6.9, ["nollywood", "black_movies", "comedy", "action", "crime"]),
+  makeCurated("tt11430264", "tt11430264", "Sugar Rush", "movie", "2019-12-25", "Three sisters accidentally discover $800,000 in cash and must outwit the EFCC and dangerous criminals to stay alive.", 6.8, ["nollywood", "black_movies", "comedy", "crime"]),
+  makeCurated("tt9837502", "tt9837502", "Merry Men: The Real Yoruba Demons", "movie", "2018-09-28", "Four wealthy, charming bachelors in Abuja secretly pull off high-stakes heists to redistribute power.", 6.6, ["nollywood", "black_movies", "comedy", "action"]),
+  makeCurated("tt33255000", "tt33255000", "Lisabi: The Uprising", "movie", "2024-09-27", "The epic story of a legendary Egba warrior who sparks a bold rebellion against the oppressive Oyo Empire.", 7.2, ["nollywood", "black_movies", "action", "drama", "history", "kingdom"]),
+  makeCurated("tt9652322", "tt9652322", "Chief Daddy", "movie", "2018-12-14", "When a billionaire industrialist dies unexpectedly, his eccentric extended family scrambles to fulfill his outrageous will.", 6.5, ["nollywood", "black_movies", "comedy", "drama"]),
+  makeCurated("tt11005162", "tt11005162", "Elevator Baby", "movie", "2019-10-11", "A privileged young man trapped in a stalled Lagos elevator must help a pregnant woman in labor survive the night.", 7.0, ["nollywood", "black_movies", "drama"]),
+  makeCurated("tt11481312", "tt11481312", "Citation", "movie", "2020-11-06", "A bright university student speaks up after a revered professor attempts to assault her, sparking a tense campus reckoning.", 7.0, ["nollywood", "black_movies", "drama", "thriller"]),
+  makeCurated("tt30096240", "tt30096240", "Blood Vessel", "movie", "2023-12-08", "Six friends fleeing a town devastated by oil pollution stow away on a mysterious ship headed for Europe, unaware of its deadly cargo.", 7.1, ["nollywood", "black_movies", "thriller", "drama"]),
+  makeCurated("tt23635786", "tt23635786", "Battle on Buka Street", "movie", "2022-12-16", "Two feuding stepsisters wage a hilarious culinary war after opening competing local eateries side by side.", 7.0, ["nollywood", "black_movies", "comedy", "drama"]),
+  makeCurated("tt9725830", "tt9725830", "Oloture", "movie", "2019-10-02", "A fearless young journalist goes undercover as a sex worker to expose a ruthless human trafficking ring in Lagos.", 6.9, ["nollywood", "black_movies", "crime", "drama", "thriller"]),
+  makeCurated("tt6315898", "tt6315898", "Mami Wata", "movie", "2023-11-01", "When harmony in an oceanside village is threatened by an outsider, two sisters clash over how best to save their people.", 7.1, ["nollywood", "black_movies", "drama", "fantasy", "thriller"]),
+  makeCurated("tt32324146", "tt32324146", "Tòkunbò", "movie", "2024-08-23", "A former car smuggler is forced to deliver a government official's car within three hours or lose his family forever.", 6.7, ["nollywood", "black_movies", "action", "crime", "thriller"]),
+  makeCurated("tt23728818", "tt23728818", "Ijakumo: The Born Again Stripper", "movie", "2022-12-23", "A powerful pastor's past returns to haunt him when his vengeful ex-lover hires a stripper to ruin his empire.", 6.6, ["nollywood", "black_movies", "drama", "thriller"]),
+  makeCurated("tt20604466", "tt20604466", "Glamour Girls", "movie", "2022-06-24", "In a glamorous world of luxury escorts, ambition, betrayal, and a deadly scandal threaten to expose everyone.", 6.4, ["nollywood", "black_movies", "drama", "erotic", "thriller"]),
+  makeCurated("tt13275228", "tt13275228", "Alakada Reloaded", "movie", "2017-05-26", "Yetunde's outrageous lies about her wealth spiral wildly out of control during a glamorous celebrity reality show.", 6.3, ["nollywood", "black_movies", "comedy"]),
 ];
 
 export const CURATED_TV_VAULT: any[] = [
@@ -533,7 +573,52 @@ export const CURATED_TV_VAULT: any[] = [
   makeCurated(96677, "tt2531336", "Lupin", "tv", "2021-01-08", "Inspired by the adventures of Arsène Lupin, gentleman thief Assane Diop sets out to avenge his father for an injustice inflicted by a wealthy family.", 7.8, ["crime", "mystery", "action"], { seasons_count: 3 }),
   makeCurated(2288, "tt0455275", "Prison Break", "tv", "2005-08-29", "Due to a political conspiracy, an innocent man is sent to death row and his only hope is his brother, who makes it his mission to deliberately get himself sent to the same prison.", 8.1, ["action", "crime", "drama"], { seasons_count: 5 }),
   makeCurated(78191, "tt7335184", "You", "tv", "2018-09-09", "A dangerously charming, intensely obsessive young man goes to extreme measures to insert himself into the lives of those he is transfixed by.", 8.0, ["crime", "drama", "mystery"], { seasons_count: 5 }),
-  makeCurated(71446, "tt6468322", "Money Heist", "tv", "2017-05-02", "To carry out the biggest heist in history, a mysterious man called The Professor recruits a band of eight robbers who have a single characteristic: none of them has anything to lose.", 8.3, ["crime", "action", "drama"], { seasons_count: 5 }),
+  makeCurated(71446, "tt6468322", "Money Heist", "tv", "2017-05-02", "To carry out the biggest heist in history, a mysterious man called The Professor recruits a band of eight robbers who have a single characteristic: none of them has anything to lose.", 8.3, ["crime", "action", "drama", "thriller"], { seasons_count: 5 }),
+  // Verified Nollywood Series Vault
+  makeCurated("tt31158597", "tt31158597", "To Kill a Monkey", "tv", "2025-07-18", "Desperate to provide for his family, a struggling Lagos father crosses paths with an old friend who pulls him into the dangerous world of cybercrime.", 8.4, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt35048672", "tt35048672", "Seven Doors", "tv", "2024-12-13", "A Yoruba king must marry six wives from different tribes to unite his realm, unleashing love, betrayal, and ancient intrigue.", 8.1, ["nollywood", "black_shows", "drama", "history", "kingdom"], { seasons_count: 1 }),
+  makeCurated("tt31078762", "tt31078762", "Anikulapo: Rise of the Spectre", "tv", "2024-03-01", "In a race against time, Saro returns from the afterlife on a perilous mission to reclaim his soul and confront old enemies.", 7.5, ["nollywood", "black_shows", "drama", "fantasy", "kingdom"], { seasons_count: 1 }),
+  makeCurated("tt31691317", "tt31691317", "Oloture: The Journey", "tv", "2024-06-28", "Still undercover across West Africa, journalist Oloture faces brutal dangers while fighting to expose a deadly trafficking ring.", 7.4, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt22099034", "tt22099034", "Shanty Town", "tv", "2023-01-20", "A group of women trapped in a ruthless Lagos underworld plot to escape the grip of a feared kingpin.", 7.7, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt19398068", "tt19398068", "Blood Sisters", "tv", "2022-05-05", "Bound by a dangerous secret, best friends Sarah and Kemi are forced to go on the run after a wealthy groom disappears on his wedding day.", 8.1, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt23747008", "tt23747008", "Far from Home", "tv", "2022-12-16", "A charismatic teen wins a scholarship to Nigeria's most prestigious boarding school, but a deadly secret threatens his new life.", 8.0, ["nollywood", "black_shows", "drama", "highschool", "romance"], { seasons_count: 1 }),
+  makeCurated("tt15192042", "tt15192042", "King of Boys: The Return of the King", "tv", "2021-08-27", "Five years after going into exile, Eniola Salami returns to Lagos with her sights set on the governor's seat.", 8.2, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt26450673", "tt26450673", "Flawsome", "tv", "2022-11-10", "Four fiercely loyal friends navigate ambition, romance, heartbreak, and family pressure in modern Lagos.", 7.4, ["nollywood", "black_shows", "drama", "romance"], { seasons_count: 2 }),
+  makeCurated("tt29278939", "tt29278939", "Slum King", "tv", "2023-10-08", "After witnessing a brutal tragedy as a boy, a hardened survivor fights to become the feared king of the streets.", 7.8, ["nollywood", "black_shows", "crime", "drama", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt26689336", "tt26689336", "Wura", "tv", "2023-01-23", "A ruthless mining mogul stops at nothing to protect her empire in Osun State while guarding dark family secrets.", 7.9, ["nollywood", "black_shows", "drama", "romance"], { seasons_count: 2 }),
+  // Verified Marvel, DC, Romance, Horror, Comedy & Warner/HBO Series
+  makeCurated("tt9140560", "tt9140560", "WandaVision", "tv", "2021-01-15", "Wanda Maximoff and Vision live an idyllic suburban life until reality begins to crack around them.", 8.2, ["marvel", "scifi", "mystery", "fantasy"], { seasons_count: 1 }),
+  makeCurated("tt3322312", "tt3322312", "Marvel's Daredevil", "tv", "2015-04-10", "Blinded as a boy, attorney Matt Murdock fights injustice by day and patrols Hell's Kitchen as Daredevil by night.", 8.6, ["marvel", "action", "crime", "thriller"], { seasons_count: 3 }),
+  makeCurated("tt10234724", "tt10234724", "Moon Knight", "tv", "2022-03-30", "Steven Grant discovers he shares a body with mercenary Marc Spector as ancient Egyptian gods collide.", 7.6, ["marvel", "action", "fantasy", "mystery"], { seasons_count: 1 }),
+  makeCurated("tt10160804", "tt10160804", "Hawkeye", "tv", "2021-11-24", "Clint Barton teams up with skilled young archer Kate Bishop to confront enemies from his past before Christmas.", 7.8, ["marvel", "action", "comedy"], { seasons_count: 1 }),
+  makeCurated("tt15571732", "tt15571732", "Agatha All Along", "tv", "2024-09-18", "Powerless witch Agatha Harkness assembles a coven of outcasts to walk the perilous Witches' Road.", 7.4, ["marvel", "fantasy", "horror", "comedy"], { seasons_count: 1 }),
+  makeCurated("tt5675620", "tt5675620", "Marvel's The Punisher", "tv", "2017-11-17", "After exacting revenge on those responsible for his family's murder, Frank Castle uncovers a deeper conspiracy.", 8.2, ["marvel", "action", "crime", "thriller"], { seasons_count: 2 }),
+  makeCurated("tt3749900", "tt3749900", "Gotham", "tv", "2014-09-22", "Detective James Gordon navigates Gotham City's corrupt underworld as future heroes and villains emerge.", 7.8, ["dc", "warner", "crime", "action", "drama"], { seasons_count: 5 }),
+  makeCurated("tt2193021", "tt2193021", "Arrow", "tv", "2012-10-10", "Spoiled billionaire playboy Oliver Queen returns home after five years marooned to fight crime as a hooded vigilante.", 7.5, ["dc", "warner", "action", "crime", "drama"], { seasons_count: 8 }),
+  makeCurated("tt3107288", "tt3107288", "The Flash", "tv", "2014-10-07", "After a particle accelerator explosion gives him super speed, Barry Allen protects Central City from metahumans.", 7.7, ["dc", "warner", "action", "scifi"], { seasons_count: 9 }),
+  makeCurated("tt0279600", "tt0279600", "Smallville", "tv", "2001-10-16", "A young Clark Kent struggles to embrace his destiny while growing up in a small Kansas town.", 8.0, ["dc", "warner", "scifi", "highschool", "drama"], { seasons_count: 10 }),
+  makeCurated("tt11192306", "tt11192306", "Superman & Lois", "tv", "2021-02-23", "Clark Kent and Lois Lane face the stress, pressures, and complexities of being working parents in today's society.", 8.0, ["dc", "warner", "action", "scifi", "drama"], { seasons_count: 4 }),
+  makeCurated("tt4052886", "tt4052886", "Lucifer", "tv", "2016-01-25", "Bored with being Lord of Hell, the devil relocates to Los Angeles, opens a nightclub, and solves crimes with the LAPD.", 8.1, ["dc", "crime", "comedy", "romance", "fantasy"], { seasons_count: 6 }),
+  makeCurated("tt8740790", "tt8740790", "Bridgerton", "tv", "2020-12-25", "The eight close-knit siblings of the Bridgerton family look for love and happiness in Regency London high society.", 8.0, ["romance", "drama", "kingdom", "erotic"], { seasons_count: 3 }),
+  makeCurated("tt9059760", "tt9059760", "Normal People", "tv", "2020-04-26", "Follows Marianne and Connell from their final school days in rural Ireland through college at Trinity.", 8.4, ["romance", "drama", "erotic"], { seasons_count: 1 }),
+  makeCurated("tt3006802", "tt3006802", "Outlander", "tv", "2014-08-09", "A World War II combat nurse is mysteriously swept back in time to 1743 Scotland, where she fights for love and survival.", 8.4, ["romance", "drama", "kingdom", "history"], { seasons_count: 7 }),
+  makeCurated("tt8962124", "tt8962124", "Emily in Paris", "tv", "2020-10-02", "A young American marketing executive lands her dream job in Paris and navigates love, work, and cultural clashes.", 7.5, ["romance", "comedy", "drama"], { seasons_count: 4 }),
+  makeCurated("tt16283804", "tt16283804", "One Day", "tv", "2024-02-08", "After spending graduation night together, Emma and Dexter reunite on the same day every year for twenty years.", 8.1, ["romance", "drama"], { seasons_count: 1 }),
+  makeCurated("tt27792190", "tt27792190", "Maxton Hall: The World Between Us", "tv", "2024-05-09", "Scholarship student Ruby accidentally uncovers an explosive secret at a prestigious private school.", 8.2, ["romance", "drama", "highschool"], { seasons_count: 1 }),
+  makeCurated("tt6763664", "tt6763664", "The Haunting of Hill House", "tv", "2018-10-12", "Flashing between past and present, a fractured family confronts haunting memories of their old home.", 8.6, ["horror", "mystery", "drama"], { seasons_count: 1 }),
+  makeCurated("tt10574558", "tt10574558", "Midnight Mass", "tv", "2021-09-24", "An isolated island community experiences miraculous events and frightening omens after a charismatic priest arrives.", 7.7, ["horror", "mystery", "drama"], { seasons_count: 1 }),
+  makeCurated("tt1844624", "tt1844624", "American Horror Story", "tv", "2011-10-05", "An anthology horror series exploring haunted houses, covens, asylums, and terrifying legends.", 8.0, ["horror", "mystery", "thriller"], { seasons_count: 12 }),
+  makeCurated("tt15567174", "tt15567174", "The Fall of the House of Usher", "tv", "2023-10-12", "To secure their fortune, ruthless siblings face a dark reckoning when their heirs begin dying mysteriously.", 7.9, ["horror", "mystery", "drama"], { seasons_count: 1 }),
+  makeCurated("tt7660850", "tt7660850", "Succession", "tv", "2018-06-03", "The dysfunctional Roy family fights for control of their global media empire as their aging patriarch steps back.", 8.8, ["warner", "drama"], { seasons_count: 4 }),
+  makeCurated("tt13406094", "tt13406094", "The White Lotus", "tv", "2021-07-11", "The exploits of wealthy guests and hotel staff unfold over one transformative week at a luxury resort.", 8.0, ["warner", "comedy", "drama", "mystery"], { seasons_count: 3 }),
+  makeCurated("tt7366338", "tt7366338", "Chernobyl", "tv", "2019-05-06", "In April 1986, a massive explosion at the Chernobyl nuclear plant triggers one of history's worst catastrophes.", 9.3, ["warner", "drama", "history", "thriller"], { seasons_count: 1 }),
+  makeCurated("tt2356777", "tt2356777", "True Detective", "tv", "2014-01-12", "Anthology crime drama following detectives drawn into dark, haunting murder investigations.", 8.9, ["warner", "crime", "mystery", "thriller"], { seasons_count: 4 }),
+  makeCurated("tt0141842", "tt0141842", "The Sopranos", "tv", "1999-01-10", "New Jersey mob boss Tony Soprano juggles family pressures and the ruthless demands of his crime syndicate.", 9.2, ["warner", "crime", "drama"], { seasons_count: 6 }),
+  makeCurated("tt0306414", "tt0306414", "The Wire", "tv", "2002-06-02", "Baltimore's drug scene is examined through the eyes of dealers, detectives, dockworkers, and politicians.", 9.3, ["warner", "crime", "drama"], { seasons_count: 5 }),
+  makeCurated("tt11691774", "tt11691774", "Only Murders in the Building", "tv", "2021-08-31", "Three strangers obsessed with true crime suddenly find themselves wrapped up in a real murder in their building.", 8.1, ["comedy", "mystery", "crime"], { seasons_count: 4 }),
+  makeCurated("tt0386676", "tt0386676", "The Office", "tv", "2005-03-24", "A mockumentary on a group of typical office workers at Dunder Mifflin Paper Company in Scranton.", 9.0, ["comedy"], { seasons_count: 9 }),
+  makeCurated("tt0108778", "tt0108778", "Friends", "tv", "1994-09-22", "Six twenty-somethings navigate careers, friendships, and romance in 1990s Manhattan.", 8.9, ["comedy", "romance", "warner"], { seasons_count: 10 }),
+  makeCurated("tt2467372", "tt2467372", "Brooklyn Nine-Nine", "tv", "2013-09-17", "A brilliant but immature NYPD detective clashes with his stern new commanding officer at the 99th precinct.", 8.4, ["comedy", "crime"], { seasons_count: 8 }),
 ];
 
 export const CURATED_CARTOONS_VAULT: any[] = [
@@ -673,6 +758,30 @@ const TMDB_TO_CINEMETA_GENRE: Record<string, string> = {
   "53": "Thriller",
   "10752": "War",
   "37": "Western",
+  // Clean slug mappings
+  action: "Action",
+  action_thriller: "Action",
+  adventure: "Adventure",
+  animation: "Animation",
+  animations: "Animation",
+  cartoons: "Animation",
+  comedy: "Comedy",
+  crime: "Crime",
+  documentary: "Documentary",
+  drama: "Drama",
+  family: "Family",
+  fantasy: "Fantasy",
+  history: "History",
+  horror: "Horror",
+  music: "Music",
+  mystery: "Mystery",
+  romance: "Romance",
+  scifi: "Sci-Fi",
+  "sci-fi": "Sci-Fi",
+  sci_fi: "Sci-Fi",
+  thriller: "Thriller",
+  war: "War",
+  western: "Western",
 };
 
 export async function fetchCinemetaCatalog(
@@ -682,13 +791,22 @@ export async function fetchCinemetaCatalog(
   const page = Math.max(1, Number(opts.page) || 1);
   const skip = (page - 1) * 20;
   const search = (opts.search || "").trim();
-  const mappedGenre = opts.genre ? TMDB_TO_CINEMETA_GENRE[String(opts.genre)] : undefined;
+  const rawGenre = (opts.genre || "").toLowerCase().trim();
+  const mappedGenre = rawGenre ? TMDB_TO_CINEMETA_GENRE[rawGenre] : undefined;
+
+  // CRITICAL: Never fall through to unfiltered /catalog/.../top.json when a genre filter is unknown!
+  if (rawGenre && !search && !mappedGenre) {
+    return [];
+  }
 
   let path = `/catalog/${type}/top`;
   if (search) {
     path += `/search=${encodeURIComponent(search)}`;
   } else if (mappedGenre) {
     path += `/genre=${encodeURIComponent(mappedGenre)}`;
+    if (skip > 0) {
+      path += `/skip=${skip}`;
+    }
   } else if (skip > 0) {
     path += `/skip=${skip}`;
   }
@@ -1140,95 +1258,191 @@ function paginateList(list: any[], page: number, pageSize = 20): any[] {
   return list.slice(start, start + pageSize);
 }
 
+const NO_CINEMETA_THEMED_GENRES = new Set([
+  "nollywood",
+  "black_movies",
+  "black_shows",
+  "zombie",
+  "kingdom",
+  "highschool",
+  "erotic",
+  "marvel",
+  "dc",
+  "warner",
+]);
+
+function normalizeFallbackGenre(rawGenre: string, kind: "movie" | "tv"): string {
+  const g = String(rawGenre || "").toLowerCase().trim();
+  if (!g) return "";
+
+  const aliasMap: Record<string, string> = {
+    // Legacy pipe-delimited IDs
+    "28|878": "scifi",
+    "878|28": "scifi",
+    "10759|10765": "scifi",
+    "10765|10759": "scifi",
+    "28|53": "action_thriller",
+    "53|28": "action_thriller",
+    "10759|80": "action_thriller",
+    "80|10759": "action_thriller",
+    "10765|9648": "horror",
+    "9648|10765": "horror",
+    "10766|18": "romance",
+    "18|10766": "romance",
+    // Numeric TMDB IDs
+    "28": "action",
+    "10759": "action",
+    "12": "adventure",
+    "16": "animations",
+    "35": "comedy",
+    "80": "crime",
+    "18": "drama",
+    "14": "fantasy",
+    "36": "history",
+    "27": "horror",
+    "9648": "mystery",
+    "10749": "romance",
+    "878": "scifi",
+    "10765": "scifi",
+    "53": "thriller",
+    "10764": "reality",
+    // Text aliases
+    "sci-fi": "scifi",
+    "sci_fi": "scifi",
+    "action&thriller": "action_thriller",
+    "action_and_thriller": "action_thriller",
+    "nigeria": "nollywood",
+    "nigerian": "nollywood",
+    "african": "nollywood",
+    "black_cinema": "black_movies",
+    "black_series": "black_shows",
+    "black": kind === "tv" ? "black_shows" : "black_movies",
+    "teen": "highschool",
+    "high_school": "highschool",
+    "medieval": "kingdom",
+    "hbo": "warner",
+    "warner_bros": "warner",
+    "18+": "erotic",
+    "steamy": "erotic",
+    "adult": "erotic",
+  };
+  return aliasMap[g] || g;
+}
+
+function matchItemsByTag(pool: any[], tag: string): any[] {
+  if (!tag) return pool;
+  if (tag === "action_thriller") {
+    const both = pool.filter((m) => m.categoryTags?.includes("action") && m.categoryTags?.includes("thriller"));
+    const either = pool.filter(
+      (m) =>
+        (m.categoryTags?.includes("action") || m.categoryTags?.includes("thriller")) &&
+        !(m.categoryTags?.includes("action") && m.categoryTags?.includes("thriller"))
+    );
+    return [...both, ...either];
+  }
+  return pool.filter((m) => Array.isArray(m.categoryTags) && m.categoryTags.includes(tag));
+}
+
+function sortByDateDesc(list: any[]): any[] {
+  return [...list].sort((a, b) =>
+    String(b.release_date || b.first_air_date || "").localeCompare(String(a.release_date || a.first_air_date || ""))
+  );
+}
+
 export async function getFallbackMoviesPopular(opts: { page?: number; genre?: string; year?: string; sort?: string }): Promise<any[]> {
   const page = Math.max(1, Number(opts.page) || 1);
-  const genre = (opts.genre || "").toLowerCase().trim();
+  const tag = normalizeFallbackGenre(opts.genre || "", "movie");
 
-  // Thematic filter first
-  let curatedPool = CURATED_MOVIES_VAULT;
-  if (genre) {
-    const genreTagMap: Record<string, string> = {
-      "28": "action", "12": "adventure", "35": "comedy", "80": "crime",
-      "18": "drama", "14": "fantasy", "36": "history", "27": "horror",
-      "9648": "mystery", "10749": "romance", "878": "scifi", "53": "thriller",
-      "16": "animations",
-    };
-    const tag = genreTagMap[genre] || genre;
-    const matched = CURATED_MOVIES_VAULT.filter(
-      (m) =>
-        m.categoryTags?.includes(tag) ||
-        (genre === "black_movies" || genre === "black_cinema" || genre === "black"
-          ? m.categoryTags?.includes("black_movies")
-          : false)
-    );
-    if (matched.length > 0) curatedPool = matched;
+  let curatedPool: any[];
+  if (!tag) {
+    curatedPool = CURATED_MOVIES_VAULT;
+  } else if (tag === "black_movies") {
+    const blackMovies = matchItemsByTag(CURATED_MOVIES_VAULT, "black_movies");
+    const blackShows = matchItemsByTag(CURATED_TV_VAULT, "black_shows");
+    curatedPool = mergeUniqueResults(blackMovies, blackShows);
+  } else if (tag === "highschool") {
+    const hsMovies = matchItemsByTag(CURATED_HIGHSCHOOL_VAULT.filter((i) => i.media_type === "movie"), "highschool");
+    curatedPool = mergeUniqueResults(hsMovies, matchItemsByTag(CURATED_MOVIES_VAULT, "highschool"));
+  } else {
+    curatedPool = matchItemsByTag(CURATED_MOVIES_VAULT, tag);
+  }
 
-    if (genre === "black_movies" || genre === "black_cinema" || genre === "black") {
-      const blackShows = CURATED_TV_VAULT.filter((t) => t.categoryTags?.includes("black_shows"));
-      curatedPool = mergeUniqueResults(blackShows, matched);
-    }
+  if (opts.sort === "latest") {
+    curatedPool = sortByDateDesc(curatedPool);
   }
 
   let live: any[] = [];
-  if (!["black_movies", "black_cinema", "black", "zombie", "kingdom", "highschool", "erotic"].includes(genre)) {
-    live = await fetchCinemetaCatalog("movie", { page, genre });
-  } else if (page > 1) {
-    live = await fetchCinemetaCatalog("movie", { page });
+  if (!tag || !NO_CINEMETA_THEMED_GENRES.has(tag)) {
+    const cinemetaGenre = tag === "action_thriller" ? "action" : tag;
+    live = await fetchCinemetaCatalog("movie", { page, genre: cinemetaGenre || undefined });
+    // Extra safety: prevent non-action/non-thriller leaks when Cinemeta is used
+    if (tag === "action_thriller" && live.length > 0) {
+      live = live.filter((item) => {
+        const gNames = (item.genres || []).map((g: any) => String(g.name || "").toLowerCase());
+        return gNames.length === 0 || gNames.includes("action") || gNames.includes("thriller") || gNames.includes("crime");
+      });
+    }
   }
 
-  const curatedSlice = paginateList(curatedPool, page, 18);
-  const merged = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedSlice, live));
+  const curatedSlice = paginateList(curatedPool, page, 24);
+  const combined = mergeUniqueResults(curatedSlice, live).map((it) => (it ? { ...it } : it));
+  const merged = await enrichCatalogWithTmdbIds(combined);
 
+  let output = merged;
   if (opts.year) {
-    const yFiltered = merged.filter((m) => String(m.release_date || m.first_air_date || "").startsWith(String(opts.year)));
-    if (yFiltered.length > 0) return yFiltered;
+    output = merged.filter((m) => String(m.release_date || m.first_air_date || "").startsWith(String(opts.year)));
   }
   if (opts.sort === "latest") {
-    return [...merged].sort((a, b) =>
-      String(b.release_date || b.first_air_date || "").localeCompare(String(a.release_date || a.first_air_date || ""))
-    );
+    output = sortByDateDesc(output);
   }
-  return merged;
+  return output;
 }
 
 export async function getFallbackTvPopular(opts: { page?: number; genre?: string; year?: string; sort?: string }): Promise<any[]> {
   const page = Math.max(1, Number(opts.page) || 1);
-  const genre = (opts.genre || "").toLowerCase().trim();
+  const tag = normalizeFallbackGenre(opts.genre || "", "tv");
 
-  let curatedPool = CURATED_TV_VAULT;
-  if (genre) {
-    const genreTagMap: Record<string, string> = {
-      "10759": "action", "35": "comedy", "80": "crime", "18": "drama",
-      "10765": "scifi", "9648": "mystery", "10764": "reality",
-    };
-    const tag = genreTagMap[genre] || genre;
-    const pool =
-      genre === "highschool" || genre === "teen"
-        ? CURATED_HIGHSCHOOL_VAULT.filter((i) => i.media_type === "tv")
-        : CURATED_TV_VAULT.filter((s) => s.categoryTags?.includes(tag));
-    if (pool.length > 0) curatedPool = pool;
+  let curatedPool: any[];
+  if (!tag) {
+    curatedPool = CURATED_TV_VAULT;
+  } else if (tag === "highschool") {
+    const hsTv = CURATED_HIGHSCHOOL_VAULT.filter((i) => i.media_type === "tv");
+    const kdHs = CURATED_KDRAMA_VAULT.filter((i) => i.categoryTags?.includes("highschool"));
+    curatedPool = mergeUniqueResults(hsTv, kdHs, matchItemsByTag(CURATED_TV_VAULT, "highschool"));
+  } else if (tag === "zombie" || tag === "kingdom" || tag === "romance") {
+    const kdMatches = matchItemsByTag(CURATED_KDRAMA_VAULT, tag);
+    const hsMatches = tag === "romance" ? matchItemsByTag(CURATED_HIGHSCHOOL_VAULT.filter((i) => i.media_type === "tv"), "romance") : [];
+    curatedPool = mergeUniqueResults(matchItemsByTag(CURATED_TV_VAULT, tag), kdMatches, hsMatches);
+  } else {
+    curatedPool = matchItemsByTag(CURATED_TV_VAULT, tag);
   }
+
+  if (opts.sort === "latest") {
+    curatedPool = sortByDateDesc(curatedPool);
+  }
+
+  const allowCinemeta = !tag || !NO_CINEMETA_THEMED_GENRES.has(tag);
+  const cinemetaGenre = tag === "action_thriller" ? "action" : tag;
 
   const [cinemetaSeries, tvMazeSeries] = await Promise.all([
-    !["black_shows", "black_series", "black", "zombie", "kingdom", "highschool", "erotic"].includes(genre)
-      ? fetchCinemetaCatalog("series", { page, genre })
+    allowCinemeta
+      ? fetchCinemetaCatalog("series", { page, genre: cinemetaGenre || undefined })
       : Promise.resolve([]),
-    page <= 2 && !genre ? fetchTvMazeCatalog({ page }) : Promise.resolve([]),
+    page <= 2 && !tag ? fetchTvMazeCatalog({ page }) : Promise.resolve([]),
   ]);
 
-  const curatedSlice = paginateList(curatedPool, page, 18);
-  const merged = await enrichCatalogWithTmdbIds(mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries));
+  const curatedSlice = paginateList(curatedPool, page, 24);
+  const combined = mergeUniqueResults(curatedSlice, cinemetaSeries, tvMazeSeries).map((it) => (it ? { ...it } : it));
+  const merged = await enrichCatalogWithTmdbIds(combined);
 
+  let output = merged;
   if (opts.year) {
-    const yFiltered = merged.filter((s) => String(s.first_air_date || "").startsWith(String(opts.year)));
-    if (yFiltered.length > 0) return yFiltered;
+    output = merged.filter((s) => String(s.first_air_date || s.release_date || "").startsWith(String(opts.year)));
   }
   if (opts.sort === "latest") {
-    return [...merged].sort((a, b) =>
-      String(b.first_air_date || "").localeCompare(String(a.first_air_date || ""))
-    );
+    output = sortByDateDesc(output);
   }
-  return merged;
+  return output;
 }
 
 export async function getFallbackAnimations(page = 1, query = ""): Promise<any[]> {
